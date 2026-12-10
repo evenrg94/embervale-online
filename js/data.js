@@ -211,7 +211,7 @@ export const MONSTERS = {
   skeleton: { name: 'Barrow Revenant', model: 'biped', color: 0xd7ccc8, accent: 0x76ff03, scale: 1.0, bones: true, blade: true },
   crawler: { name: 'Grave Crawler', model: 'spider', color: 0x424242, accent: 0x76ff03, scale: 1.0 },
   wisp: { name: 'Barrow Wisp', model: 'flyer', color: 0x69f0ae, accent: 0xb9f6ca, scale: 0.8, ranged: true, glow: 0x69f0ae },
-  grimmoss: { name: 'Grimmoss the Barrowlord', model: 'treant', color: 0x33402a, accent: 0x76ff03, scale: 2.6, boss: true, glow: 0x76ff03 },
+  grimmoss: { name: 'Grimmoss the Barrowlord', model: 'treant', color: 0x33402a, accent: 0x76ff03, scale: 1.8, boss: true, glow: 0x76ff03 },
   cgolem: { name: 'Cinder Golem', model: 'golem', color: 0x4e342e, accent: 0xff6d00, scale: 1.2, glow: 0xff6d00 },
   harpy: { name: 'Crag Harpy', model: 'flyer', color: 0x8d6e63, accent: 0xffcc80, scale: 1.0, wings: true },
   gnoll: { name: 'Ashfang Gnoll', model: 'biped', color: 0x795548, accent: 0xff7043, scale: 1.15, ears: true, blade: true },
@@ -219,7 +219,7 @@ export const MONSTERS = {
   thrall: { name: 'Forge Thrall', model: 'biped', color: 0x3e2723, accent: 0xff9100, scale: 1.1, blade: true, glow: 0xff9100 },
   hound: { name: 'Magma Hound', model: 'quad', color: 0x212121, accent: 0xff3d00, scale: 1.1, glow: 0xff3d00, ears: true },
   slag: { name: 'Slag Golem', model: 'golem', color: 0x37302b, accent: 0xffab00, scale: 1.5, glow: 0xffab00 },
-  vulkra: { name: 'Vulkra the Forgemother', model: 'golem', color: 0x2b1d17, accent: 0xff3d00, scale: 3.0, boss: true, glow: 0xff3d00 },
+  vulkra: { name: 'Vulkra the Forgemother', model: 'golem', color: 0x2b1d17, accent: 0xff3d00, scale: 2.0, boss: true, glow: 0xff3d00 },
   gspider: { name: 'Glacier Spider', model: 'spider', color: 0xb3e5fc, accent: 0x01579b, scale: 1.2 },
   wraith: { name: 'Rime Wraith', model: 'flyer', color: 0x90caf9, accent: 0xe3f2fd, scale: 1.1, ranged: true, glow: 0x80d8ff },
   troll: { name: 'Frost Troll', model: 'yeti', color: 0x5c8a9e, accent: 0xe0f7fa, scale: 1.4, tusks: true },
@@ -227,7 +227,7 @@ export const MONSTERS = {
   fknight: { name: 'Frostbound Knight', model: 'biped', color: 0x546e7a, accent: 0x80d8ff, scale: 1.2, blade: true, helm: true, glow: 0x80d8ff },
   wyrm: { name: 'Ice Wyrmling', model: 'drake', color: 0x4fc3f7, accent: 0xe1f5fe, scale: 1.1, ranged: true },
   shade: { name: 'Sepulcher Shade', model: 'flyer', color: 0x263238, accent: 0x80d8ff, scale: 1.1, glow: 0x80d8ff },
-  hollowfrost: { name: 'Hollowfrost the Undying', model: 'biped', color: 0x37474f, accent: 0x84ffff, scale: 3.0, boss: true, blade: true, helm: true, glow: 0x84ffff },
+  hollowfrost: { name: 'Hollowfrost the Undying', model: 'biped', color: 0x37474f, accent: 0x84ffff, scale: 2.2, boss: true, blade: true, helm: true, glow: 0x84ffff },
 };
 
 // ---------- ZONES ----------
