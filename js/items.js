@@ -1,0 +1,187 @@
+// Item generation, stat math, quest helpers. Pure functions (no 3D, no DOM).
+import { CLASSES, SKILLS, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP } from './data.js';
+
+export const state = {}; // shared runtime state (G)
+let uidN = Date.now() % 1e6;
+export const uid = () => (++uidN).toString(36) + Math.random().toString(36).slice(2, 6);
+export const rand = (a, b) => a + Math.random() * (b - a);
+export const randi = (a, b) => Math.floor(rand(a, b + 1));
+export const pick = (a) => a[Math.floor(Math.random() * a.length)];
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ACC = ['necklace', 'earring', 'ring'];
+export const isAcc = (slot) => ACC.includes(slot);
+const ARMOR_MULT = { fighter: 1.4, cleric: 1.15, archer: 0.9, mage: 0.62 };
+const SLOT_ARMOR = { top: 1, pants: 0.75, boots: 0.5, helmet: 0.6 };
+const PRIMARY = { fighter: ['str', 'end'], cleric: ['int', 'spr', 'end'], archer: ['dex', 'end'], mage: ['int', 'spr'] };
+
+// ---------- generation ----------
+// opts: {slot, rarity, lvl, cls, set (set def), tier}
+export function genItem({ slot, rarity = 'white', lvl = 1, cls }) {
+  lvl = clamp(lvl, 1, LEVEL_CAP);
+  const t = tierOf(lvl);
+  const ilvl = Math.max(1, lvl);
+  const it = { uid: uid(), type: 'gear', slot, rarity, lvl: TIERS[t] > lvl ? lvl : Math.max(TIERS[t], Math.min(lvl, TIERS[t] + 6)), plus: 0, stats: {}, buffs: {} };
+  it.lvl = lvl;
+  if (isAcc(slot)) {
+    it.cls = null;
+    it.name = ACC_NAMES[slot][t];
+    const statCount = rarity === 'white' ? 1 : 2;
+    for (let i = 0; i < statCount; i++) { const s = pick(STATS); it.stats[s] = (it.stats[s] || 0) + Math.max(1, Math.round(ilvl * rand(0.25, 0.45))); }
+    const nb = rarity === 'white' ? 0 : rarity === 'green' ? 1 : 2;
+    const keys = Object.keys(BUFFS);
+    for (let i = 0; i < nb; i++) { const k = pick(keys); const [, lo, hi] = BUFFS[k]; it.buffs[k] = +((it.buffs[k] || 0) + Math.max(1, (3 + ilvl) * rand(lo, hi) * (k.endsWith('Regen') ? 0.4 : 0.5))).toFixed(1); }
+    if (rarity === 'green') { const sx = pick(SUFFIXES); it.name += ' ' + sx.n; sx.s.forEach((s) => { it.stats[s] = (it.stats[s] || 0) + Math.max(1, Math.round(ilvl * rand(0.3, 0.55))); }); }
+    return it;
+  }
+  it.cls = cls;
+  const N = GEAR_NAMES[cls];
+  if (slot === 'weapon') {
+    it.name = `${N.mat[t]} ${N.weapon[t % 3]}`;
+    it.dmg = Math.round((6 + ilvl * 3.4) * (rarity === 'green' ? 1.12 : 1) * rand(0.95, 1.05));
+  } else {
+    it.name = `${N.mat[t]} ${N[slot]}`;
+    it.armor = Math.round((4 + ilvl * 2.4) * SLOT_ARMOR[slot] * ARMOR_MULT[cls] * (rarity === 'green' ? 1.1 : 1) * rand(0.95, 1.05));
+  }
+  if (rarity === 'white') {
+    if (Math.random() < 0.5) { const s = pick(PRIMARY[cls]); it.stats[s] = Math.max(1, Math.round(ilvl * rand(0.15, 0.3))); }
+  } else if (rarity === 'green') {
+    const sx = Math.random() < 0.7 ? pick(SUFFIXES.filter((x) => x.s.some((s) => PRIMARY[cls].includes(s)))) : pick(SUFFIXES);
+    it.name += ' ' + sx.n;
+    sx.s.forEach((s) => { it.stats[s] = Math.max(1, Math.round(ilvl * rand(0.45, 0.85))); });
+    if (Math.random() < 0.35) { const s = pick(STATS); it.stats[s] = (it.stats[s] || 0) + Math.max(1, Math.round(ilvl * rand(0.2, 0.4))); }
+  }
+  return it;
+}
+
+export function genSetPiece(cls, tier, slot) {
+  const S = SETS[cls][tier];
+  slot = slot || pick(['top', 'pants', 'boots']);
+  const it = genItem({ slot, rarity: 'white', lvl: S.lvl, cls });
+  it.rarity = 'blue'; it.set = S.key; it.setTier = tier; it.stats = {};
+  const prim = PRIMARY[cls];
+  prim.forEach((s, i) => { it.stats[s] = Math.round(S.lvl * (i === 0 ? 0.95 : 0.6)); });
+  it.armor = Math.round(it.armor * 1.3);
+  const piece = { top: ['Chestguard', 'Vestments', 'Tunic', 'Robes'], pants: ['Legguards', 'Leggings', 'Breeches', 'Trousers'], boots: ['Stompers', 'Sandals', 'Striders', 'Steps'] }[slot][Object.keys(CLASSES).indexOf(cls)];
+  it.name = `${S.name.replace(/^(The )/, '')} ${piece}`;
+  return it;
+}
+
+export function genBossJewel(boss) {
+  const J = pick(BOSS_JEWELS[boss]);
+  return jewelFrom(J);
+}
+export function jewelFrom(J) {
+  return { uid: uid(), type: 'gear', slot: J.slot, rarity: 'blue', lvl: J.lvl, plus: 0, cls: null, name: J.name, stats: { ...J.stats }, buffs: { ...J.buffs }, unique: true };
+}
+
+export function mkCons(key, qty = 1) { return { uid: uid(), type: 'cons', key, qty }; }
+export function mkQuest(key, qty = 1) { return { uid: uid(), type: 'quest', key, qty }; }
+
+export function itemValue(it) {
+  if (it.type === 'cons') { const c = CONSUMABLES[it.key]; return Math.max(1, Math.floor((c.sell ?? c.price / 4))); }
+  if (it.type === 'quest') return 0;
+  return Math.round((it.lvl * 6 + 10) * ({ white: 1, green: 2.6, blue: 7 }[it.rarity]) * (1 + it.plus * 0.35));
+}
+export function itemIcon(it) {
+  if (it.type === 'cons') return CONSUMABLES[it.key].icon;
+  if (it.type === 'quest') return QUEST_ITEMS[it.key].icon;
+  if (it.slot === 'weapon') return { fighter: '🗡️', cleric: '🔨', archer: '🏹', mage: '🪄' }[it.cls];
+  if (it.slot === 'helmet') return { fighter: '⛑️', cleric: '🪖', archer: '🧢', mage: '🎩' }[it.cls];
+  return { top: '🥋', pants: '👖', boots: '🥾', necklace: '📿', earring: '💎', ring: '💍' }[it.slot];
+}
+export function itemName(it) {
+  if (it.type === 'cons') return CONSUMABLES[it.key].name;
+  if (it.type === 'quest') return QUEST_ITEMS[it.key].name;
+  return (it.plus ? `+${it.plus} ` : '') + it.name;
+}
+export const enhMul = (it) => 1 + (it.plus || 0) * ENHANCE.perLevel;
+export const eqSlotFor = (it, equip) => it.slot === 'ring' ? (!equip.ring1 ? 'ring1' : !equip.ring2 ? 'ring2' : 'ring1') : it.slot;
+export const canEquip = (it, s) => it.type === 'gear' && (!it.cls || it.cls === s.cls) && it.lvl <= s.level;
+
+// ---------- character math ----------
+export function setInfo(equip, cls) {
+  const counts = {};
+  Object.values(equip).forEach((it) => { if (it?.set) counts[it.set] = (counts[it.set] || 0) + 1; });
+  const active = [];
+  let skillRank = 0;
+  SETS[cls].forEach((S, tier) => {
+    const n = counts[S.key] || 0;
+    if (n >= 2) active.push({ S, n, tier });
+    if (n >= 3) skillRank = Math.max(skillRank, tier + 1);
+  });
+  return { counts, active, skillRank };
+}
+
+export function computeStats(s) {
+  const C = CLASSES[s.cls];
+  const lv = s.level;
+  const st = {};
+  STATS.forEach((k) => { st[k] = Math.round(C.base[k] + C.grow[k] * (lv - 1)); });
+  const gearStats = {}; STATS.forEach((k) => { gearStats[k] = 0; });
+  const buff = {}; Object.keys(BUFFS).forEach((k) => { buff[k] = 0; });
+  let armor = 0, weapon = 3;
+  for (const [slot, it] of Object.entries(s.equip)) {
+    if (!it) continue;
+    const m = enhMul(it);
+    for (const [k, v] of Object.entries(it.stats || {})) gearStats[k] += Math.round(v * m);
+    for (const [k, v] of Object.entries(it.buffs || {})) buff[k] += v;
+    if (it.armor) armor += it.armor * m;
+    if (it.dmg) weapon = it.dmg * m;
+  }
+  const si = setInfo(s.equip, s.cls);
+  si.active.forEach(({ S, n }) => {
+    for (const [k, v] of Object.entries(S.two)) buff[k] += v;
+    if (n >= 3) for (const [k, v] of Object.entries(S.three)) buff[k] += v;
+  });
+  STATS.forEach((k) => { st[k] += gearStats[k]; });
+  const out = {
+    ...st, gearStats, buff, armor: Math.round(armor), weapon: Math.round(weapon), setRank: si.skillRank, sets: si,
+    maxHp: Math.round((80 + st.end * 12 + lv * 10) * C.hpMult * (1 + buff.hpPct / 100)),
+    maxMp: Math.round((30 + st.spr * 6 + st.int * 3) * (1 + buff.mpPct / 100)),
+    atk: Math.round((weapon + st[C.atkStat] * 1.6) * C.atkMult),
+    spell: Math.round(weapon + st[C.skillStat] * 1.8),
+    crit: Math.min(55, 5 + st.dex * 0.08 + buff.crit),
+    critDmg: 150 + buff.critDmg,
+    def: Math.round(armor + st.end * 0.8),
+    dr: Math.min(40, buff.dr),
+    dmgPct: buff.dmgPct,
+    atkSpd: C.speed / (1 + buff.atkSpd / 100),
+    move: 7.2 * (1 + buff.move / 100),
+    hpRegen: 1 + st.spr * 0.22 + st.end * 0.05 + buff.hpRegen,
+    mpRegen: 0.8 + st.spr * 0.16 + buff.mpRegen,
+    dodge: Math.min(20, st.dex * 0.04),
+    xpPct: buff.xpPct, goldPct: buff.goldPct,
+    range: C.range,
+  };
+  return out;
+}
+// Gear score (rough) for comparisons
+export function gearScore(it) {
+  if (!it || it.type !== 'gear') return 0;
+  const m = enhMul(it);
+  let g = (it.dmg || 0) * 2 * m + (it.armor || 0) * m;
+  for (const v of Object.values(it.stats || {})) g += v * 2 * m;
+  for (const v of Object.values(it.buffs || {})) g += v * 3;
+  return Math.round(g);
+}
+
+export function skillsFor(s, stats) {
+  const list = SKILLS[s.cls].map((sk) => ({ ...sk, locked: s.level < sk.lvl }));
+  if (stats.setRank) list.push({ ...SET_SKILLS[s.cls], lvl: 0, rank: stats.setRank, setSkill: true, locked: false });
+  return list;
+}
+
+// Monster combat stats from level
+export function mobStats(def, lv, zoneKind) {
+  const dung = zoneKind === 'dungeon';
+  const k = def.boss ? 28 : def.elite ? 5 : 1;
+  return {
+    maxHp: Math.round((40 + lv * 30) * k * (dung ? 1.6 : 1)),
+    dmg: Math.round((6 + lv * 4.4) * (def.boss ? 2.1 : def.elite ? 1.6 : 1) * (dung ? 1.25 : 1)),
+    def: Math.round(lv * 2.5 * (dung ? 1.3 : 1)),
+    speed: def.passive ? 3.2 : def.boss ? 4.2 : 4.8,
+    atkCd: def.boss ? 2.0 : 1.8,
+    range: def.ranged ? 11 : 2.0 + (def.scale || 1) * 0.9,
+    aggro: def.passive ? 0 : def.boss ? 16 : 11,
+  };
+}
