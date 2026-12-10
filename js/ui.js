@@ -230,8 +230,8 @@ function pQuests() {
 function rewardText(q) {
   const r = q.reward, parts = [];
   if (r.xp) parts.push(`${fmt(r.xp)} XP`); if (r.gold) parts.push(`${fmt(r.gold)} gold`); if (r.honor) parts.push(`${r.honor} Honor`);
-  if (r.item) parts.push(`<span style="color:${D.RARITY[r.item.rarity].color}">${D.RARITY[r.item.rarity].name} ${D.SLOT_NAMES[r.item.slot] || 'Ring'}</span>`);
-  if (r.pots) parts.push(Object.entries(r.pots).map(([k, n]) => `${n}× ${D.CONSUMABLES[k].name}`).join(', '));
+  if (r.item) parts.push(`<span style="color:${D.RARITY[r.item.rarity].color}">${ii({ type: 'gear', slot: r.item.slot, cls: ['necklace', 'earring', 'ring'].includes(r.item.slot) ? null : G.s.cls, lvl: q.lvl, rarity: r.item.rarity })} ${D.RARITY[r.item.rarity].name} ${D.SLOT_NAMES[r.item.slot] || 'Ring'}</span>`);
+  if (r.pots) parts.push(Object.entries(r.pots).map(([k, n]) => `${ii({ type: 'cons', key: k })}${n}× ${D.CONSUMABLES[k].name}`).join(', '));
   return parts.join(' · ');
 }
 
@@ -322,7 +322,7 @@ function renderItemView() {
   btn.push(`<button class="btn" data-act="back">Back</button>`);
   $('pTabs').classList.add('hidden');
   $('pTitle').innerHTML = `${ii(it)} Item`;
-  $('pBody').innerHTML = `<div class="ibox"><div class="slot r-${it.rarity || 'white'}">${ico(it)}${it.plus ? `<span class="pl">+${it.plus}</span>` : ''}</div><div style="flex:1;min-width:0"><div class="it-name" style="color:${col}">${esc(itemName(it))}${it.qty > 1 ? ' ×' + it.qty : ''}</div>${itemLines(it)}<div class="it-line soft">Sells for ${fmt(itemValue(it))}g${it.qty > 1 ? ' each' : ''}</div></div></div>${compareLine(it)}<div class="row" style="margin-top:12px">${btn.join('')}</div>`;
+  $('pBody').innerHTML = `<div class="ibox"><div class="slot r-${it.rarity || 'white'}">${ico(it)}${it.plus ? `<span class="pl">+${it.plus}</span>` : ''}</div><div style="flex:1;min-width:0"><div class="it-name" style="color:${col}">${esc(itemName(it))}${it.qty > 1 ? ' ×' + it.qty : ''}</div>${itemLines(it)}<div class="it-line soft">Sells for ${fmt(itemValue(it))}g${it.qty > 1 ? ' each' : ''}</div></div></div>${compareLine(it)}<div class="row actrow">${btn.join('')}</div>`;
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
 
@@ -547,8 +547,8 @@ export function snapshot(look, mode, w, h) {
     animate(mesh, { t: 0.4 }); mesh.updateMatrixWorld(true);
     const W = w * 2, H = h * 2, cam = new THREE.PerspectiveCamera(mode === 'head' ? 20 : 26, W / H, 0.05, 50);
     if (mode === 'head') {
-      const hp = new THREE.Vector3(); (mesh.userData.parts.head || mesh).getWorldPosition(hp);
-      cam.position.set(hp.x + 0.35, hp.y + 0.08, hp.z + 2.3); cam.lookAt(hp.x, hp.y - 0.04, hp.z);
+      const hd = mesh.userData.parts.head || mesh, tg = hd.localToWorld(new THREE.Vector3(0, -0.02, 0.08));
+      cam.position.copy(hd.localToWorld(new THREE.Vector3(0.24, 0.06, 2.0))); cam.up.set(0, 1, 0); cam.lookAt(tg);
     } else {
       mesh.rotation.y = -0.45; mesh.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(mesh), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());

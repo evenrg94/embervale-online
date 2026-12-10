@@ -7,6 +7,7 @@ import { buildMonster } from './monsters.js';
 import { buildZone } from './world.js';
 import * as UI from './ui.js';
 import { Net } from './net.js';
+import { itemIconHtml } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'embervale_v1';
@@ -219,6 +220,13 @@ function projectile(from, target, color, onHit, opts = {}) {
 const HAIR = [0xd8322a, 0xf0c850, 0x1a1420, 0x8a4ad8, 0xff8ab8, 0xd8dce8, 0x5a3a20, 0x3a7ad8];
 const hashName = (n) => [...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const darken3 = (c) => new THREE.Color(c).multiplyScalar(0.6).getHex();
+// LOD: hide small details/outlines on far models (models expose root.userData.lod.detail)
+function applyLod(mesh) {
+  const lod = mesh.userData.lod; if (!lod?.detail) return;
+  const near = camera.position.distanceToSquared(mesh.position) < 28 * 28;
+  if (lod.near === near) return;
+  lod.near = near; for (const o of lod.detail) o.visible = near;
+}
 const groundY = (x, z) => (world ? world.heightAt(x, z) : 0);
 function difficultyColor(lv) {
   const d = lv - (G.s?.level || 1);
@@ -286,14 +294,7 @@ function buildPlayerMesh() {
   const col = (it, fallback) => it ? (it.set ? D.SETS[s.cls][it.setTier].color : it.rarity === 'green' ? new THREE.Color(fallback).lerp(new THREE.Color(0x4a9a4a), 0.25).getHex() : fallback) : null;
   const t = e.weapon ? D.tierOf(e.weapon.lvl) : 0;
   const setTier = ['top', 'pants', 'boots'].reduce((m, k) => (e[k]?.set ? Math.max(m, e[k].setTier) : m), -1); // highest blue set tier worn
-  const look = {
-    top: col(e.top, C.color) ?? 0xd8cfb8, pants: col(e.pants, 0x4a3a2a) ?? 0x8a7a5a, boots: col(e.boots, 0x3a2a1a) ?? 0x6a5040, trim: C.trim,
-    head: e.helmet ? C.head : null, headColor: e.helmet ? (setTier >= 0 ? D.SETS[s.cls][setTier].color : col(e.helmet, C.trim)) : null, tier: setTier + 1, hair: 0x5a3a20,
-    weapon: C.weapon, weaponColor: [0x9a9a9a, 0xb0b8c0, 0xd0d8e0, 0x6a6a8a, 0xff8a4a][t], weaponGlow: (e.weapon?.plus || 0) >= 4 ? (e.weapon.plus >= 9 ? 0xff4a8a : e.weapon.plus >= 7 ? 0xc84aff : 0x4ac8ff) : null,
-    shoulders: s.cls === 'fighter' && !!e.top, armor: C.armor, outline: G.settings.quality !== 'low',
-    seed: hashName(s.name), hair: HAIR[hashName(s.name) % HAIR.length], hairStyle: ['spiky', 'spiky', 'long', 'pony'][hashName(s.name + 'x') % 4],
-    cape: e.top && s.cls !== 'archer' ? { fighter: 0x8a1a1a, cleric: 0x2a5aa8, mage: 0x3a1a6a }[s.cls] : null,
-  };
+  const look = { ...UI.heroLook(s), outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
   const old = G.p?.mesh;
   const mesh = buildHumanoid(look);
   if (old) { mesh.position.copy(old.position); mesh.rotation.y = old.rotation.y; scene.remove(old); }
@@ -462,7 +463,7 @@ function questEvent(type, key, extra) {
       if (o.t === 'collect' && type === 'kill' && o.from.includes(key) && G.count('quest', o.i) < o.n && Math.random() < o.chance) {
         G.addItem(mkQuest(o.i, 1)); changed = true;
         const c = G.count('quest', o.i);
-        G.log(`${D.QUEST_ITEMS[o.i].icon} ${D.QUEST_ITEMS[o.i].name} ${c}/${o.n}`);
+        { const qi = mkQuest(o.i, 1); G.log(`${itemIconHtml(qi, D.QUEST_ITEMS[o.i].icon, 'gi')} ${D.QUEST_ITEMS[o.i].name} ${c}/${o.n}`); }
         if (c === o.n) G.toast(`${D.QUEST_ITEMS[o.i].name}: done!`);
       }
     });
@@ -574,7 +575,7 @@ function dropGear(lvl, rarity, slot) {
 function giveLoot(it) {
   if (G.addItem(it)) {
     const c = it.type === 'gear' ? D.RARITY[it.rarity].color : '#e6e1d6';
-    G.log(`Looted <b style="color:${c}">${itemIcon(it)} ${itemName(it)}</b>${it.qty > 1 ? ' ×' + it.qty : ''}`);
+    G.log(`Looted <b style="color:${c}">${itemIconHtml(it, itemIcon(it), 'gi')} ${itemName(it)}</b>${it.qty > 1 ? ' ×' + it.qty : ''}`);
     if (it.rarity === 'blue') { G.toast(`<span style="color:#4fa3ff">★ ${itemName(it)} ★</span>`, true); pillar(G.p.pos, 0x4fa3ff); }
     UI.bagChanged();
   }
@@ -838,7 +839,7 @@ function updateEnemy(e, dt, t) {
     return;
   }
   const dP = dist2(e.pos, p.pos);
-  e.mesh.visible = dP < 110;
+  e.mesh.visible = dP < 95;
   const leash = e.leash || (e.kind === 'rival' ? 45 : 36);
   let moving = false;
   if (e.stun > 0) { e.stun -= dt; animate(e.mesh, { t, moving: false, atk: 0 }); return; }
@@ -885,6 +886,7 @@ function updateEnemy(e, dt, t) {
   let dy = e.yaw - e.mesh.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
   e.mesh.rotation.y += dy * Math.min(1, dt * 10);
   if (e.anim.atk > 0) { e.anim.atk += dt * 2.5; if (e.anim.atk >= 1) e.anim.atk = 0; }
+  if (e.mesh.visible) applyLod(e.mesh);
   if (e.mesh.visible) animate(e.mesh, { t: t + e.anim.t, moving, atk: e.anim.atk, bow: e.cls === 'archer', hit: e.hitT ? Math.max(0, 1 - (now() - e.hitT) / 0.3) : 0 });
 }
 function bossAbilities(e, dt) {
@@ -1065,7 +1067,7 @@ function tick() {
   animate(p.mesh, { t, moving, atk: p.anim.atk, bow: p.anim.bow, cast: p.anim.cast, dead: p.dead, hit: p.hitT ? Math.max(0, 1 - (now() - p.hitT) / 0.3) : 0 });
   // entities
   for (const e of G.ents) {
-    if (e.kind === 'npc') { e.anim.t += dt; animate(e.mesh, { t: e.anim.t, moving: false, atk: 0 }); if (e.mark.visible) { e.mark.rotation.y = t * 2; e.mark.position.y = 4.1 + Math.sin(t * 3) * 0.15; } continue; }
+    if (e.kind === 'npc') { applyLod(e.mesh); e.anim.t += dt; animate(e.mesh, { t: e.anim.t, moving: false, atk: 0 }); if (e.mark.visible) { e.mark.rotation.y = t * 2; e.mark.position.y = 4.1 + Math.sin(t * 3) * 0.15; } continue; }
     updateEnemy(e, dt, t);
   }
   // remove dead summoned adds

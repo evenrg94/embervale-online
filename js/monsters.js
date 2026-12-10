@@ -173,21 +173,78 @@ function slitEyes(parent, x, y, z, r, m, tilt = 0.35, sy = 0.45) {
   for (const s of [-1, 1]) N(P(parent, Q.sph(r, 10, 8), m, s * x, y, z, 0, s * 0.3, -s * tilt, 1.3, sy, 0.5));
 }
 
-// ---------- geometry merge ("bake") ----------
-const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _v = new THREE.Vector3(), _nm = new THREE.Matrix3(), _s = new THREE.Vector3();
-function mergeGeos(list) {
+// ---------- one draw call per monster ----------
+// Every static piece is merged into ONE skinned mesh per monster (pivots become bones), drawn with ONE shared
+// material for all monster types: colours live in vertex colours, painted textures in a shared atlas
+// (per-vertex tile offsets), emission + pulse in a vertex attribute. Ink outlines are a second merged skinned
+// mesh with one shared material, listed in root.userData.lod.detail so the game can drop them at distance.
+const AT = { cols: 16, rows: 8, T: 128, map: new Map(), n: 0, tex: null };
+function atlas() {
+  if (AT.tex) return AT;
+  const c = document.createElement('canvas'); c.width = AT.cols * AT.T; c.height = AT.rows * AT.T;
+  AT.ctx = c.getContext('2d'); AT.ctx.fillStyle = '#fff'; AT.ctx.fillRect(0, 0, AT.T, AT.T); AT.n = 1;
+  AT.tex = new THREE.CanvasTexture(c); AT.tex.colorSpace = THREE.SRGBColorSpace; AT.tex.anisotropy = 4;
+  return AT;
+}
+function tileOf(tex) {
+  atlas();
+  const white = [0, 1 - 1 / AT.rows];
+  if (!tex || !tex.image) return white;
+  let t = AT.map.get(tex.uuid);
+  if (!t) {
+    const i = AT.n; if (i >= AT.cols * AT.rows) { console.warn('monster atlas full'); return white; }
+    AT.n++; const tx = i % AT.cols, ty = Math.floor(i / AT.cols);
+    AT.ctx.drawImage(tex.image, tx * AT.T, ty * AT.T, AT.T, AT.T); AT.tex.needsUpdate = true;
+    t = [tx / AT.cols, 1 - (ty + 1) / AT.rows]; AT.map.set(tex.uuid, t);
+  }
+  return t;
+}
+const U = { uTime: { value: 0 }, uTile: { value: new THREE.Vector2(1 / 16, 1 / 8) } };
+let MAIN = null, OUTL = null;
+function mainMat() {
+  if (MAIN) return MAIN;
+  MAIN = new THREE.MeshToonMaterial({ color: 0xffffff, map: atlas().tex, gradientMap: toonRamp, vertexColors: true });
+  MAIN.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = 'attribute vec4 aTile;\nattribute vec4 aEmis;\nvarying vec4 vTile;\nvarying vec4 vEmis;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vTile = aTile; vEmis = aEmis;');
+    sh.fragmentShader = 'uniform float uTime;\nuniform vec2 uTile;\nvarying vec4 vTile;\nvarying vec4 vEmis;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', 'vec2 fu = fract(vMapUv); vec2 gx = dFdx(vMapUv) * uTile, gy = dFdy(vMapUv) * uTile; vec2 tu = (0.02 + fu * 0.96) * uTile;\n  diffuseColor *= textureGrad(map, vTile.xy + tu, gx, gy);')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vEmis.rgb * textureGrad(map, vTile.zw + tu, gx, gy).rgb * (1.0 + vEmis.w * sin(uTime * 2.5));');
+  };
+  MAIN.customProgramCacheKey = () => 'emberMonsterMain';
+  return MAIN;
+}
+function outlineMat() {
+  if (OUTL) return OUTL;
+  OUTL = new THREE.MeshBasicMaterial({ side: THREE.BackSide, toneMapped: false });
+  OUTL.color.setRGB(0.07, 0.04, 0.03, THREE.SRGBColorSpace);
+  OUTL.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed += normalize(objectNormal) * 0.03;'); };
+  OUTL.customProgramCacheKey = () => 'emberMonsterOutline';
+  return OUTL;
+}
+const flatCache = new WeakMap();
+function flatGeo(g) { let f = flatCache.get(g); if (!f) { f = g.index ? g.toNonIndexed() : g.clone(); f.computeVertexNormals(); flatCache.set(g, f); } return f; }
+const _v = new THREE.Vector3(), _nm = new THREE.Matrix3(), _s = new THREE.Vector3();
+function mergeSk(list, full) {
   let nv = 0, ni = 0;
   for (const { g } of list) { nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), skI = new Uint16Array(nv * 4), skW = new Float32Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  const uv = full && new Float32Array(nv * 2), col = full && new Float32Array(nv * 3), tile = full && new Float32Array(nv * 4), emis = full && new Float32Array(nv * 4);
   let vo = 0, io = 0;
-  for (const { g, m } of list) {
-    const Pa = g.attributes.position, Na = g.attributes.normal, Ua = g.attributes.uv; _nm.getNormalMatrix(m);
+  for (const it of list) {
+    const { g, m, bi } = it, Pa = g.attributes.position, Na = g.attributes.normal, Ua = g.attributes.uv, sg = it.flip ? -1 : 1; _nm.getNormalMatrix(m);
     for (let i = 0; i < Pa.count; i++) {
-      _v.fromBufferAttribute(Pa, i).applyMatrix4(m); pos[(vo + i) * 3] = _v.x; pos[(vo + i) * 3 + 1] = _v.y; pos[(vo + i) * 3 + 2] = _v.z;
-      if (Na) { _v.fromBufferAttribute(Na, i).applyMatrix3(_nm).normalize(); nor[(vo + i) * 3] = _v.x; nor[(vo + i) * 3 + 1] = _v.y; nor[(vo + i) * 3 + 2] = _v.z; }
-      if (Ua) { uv[(vo + i) * 2] = Ua.getX(i); uv[(vo + i) * 2 + 1] = Ua.getY(i); }
+      const k = vo + i;
+      _v.fromBufferAttribute(Pa, i).applyMatrix4(m); pos[k * 3] = _v.x; pos[k * 3 + 1] = _v.y; pos[k * 3 + 2] = _v.z;
+      if (Na) { _v.fromBufferAttribute(Na, i).applyMatrix3(_nm).normalize().multiplyScalar(sg); nor[k * 3] = _v.x; nor[k * 3 + 1] = _v.y; nor[k * 3 + 2] = _v.z; }
+      skI[k * 4] = bi; skW[k * 4] = 1;
+      if (full) {
+        if (Ua) { uv[k * 2] = Ua.getX(i); uv[k * 2 + 1] = Ua.getY(i); }
+        col[k * 3] = it.col.r; col[k * 3 + 1] = it.col.g; col[k * 3 + 2] = it.col.b;
+        tile.set(it.tile, k * 4); emis.set(it.emis, k * 4);
+      }
     }
-    const flip = m.determinant() < 0, n = g.index ? g.index.count : Pa.count, I = g.index;
+    const flip = (m.determinant() < 0) !== !!it.flip, n = g.index ? g.index.count : Pa.count, I = g.index;
     for (let i = 0; i < n; i += 3) {
       const a = I ? I.getX(i) : i, b = I ? I.getX(i + 1) : i + 1, c = I ? I.getX(i + 2) : i + 2;
       idx[io++] = vo + a; if (flip) { idx[io++] = vo + c; idx[io++] = vo + b; } else { idx[io++] = vo + b; idx[io++] = vo + c; }
@@ -195,36 +252,41 @@ function mergeGeos(list) {
     vo += Pa.count;
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skI, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(skW, 4));
+  if (full) { g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aTile', new THREE.BufferAttribute(tile, 4)); g.setAttribute('aEmis', new THREE.BufferAttribute(emis, 4)); }
   g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere(); return g;
 }
-function bake(group) {
-  _inv.copy(group.matrixWorld).invert();
-  const buckets = new Map(), kill = [];
-  const walk = (o) => {
-    for (const c of o.children) {
-      if (c.userData.pivot) continue;
-      if (c.isMesh && !c.userData.keep) {
-        _m.multiplyMatrices(_inv, c.matrixWorld); _s.setFromMatrixScale(_m);
-        if (!c.geometry.boundingSphere) c.geometry.computeBoundingSphere();
-        const out = !c.userData.noOutline && !c.material.transparent && c.geometry.boundingSphere.radius * Math.max(_s.x, _s.y, _s.z) > 0.06;
-        const k = c.material.uuid + (out ? 'o' : 'n');
-        if (!buckets.has(k)) buckets.set(k, { mat: c.material, out, list: [] });
-        buckets.get(k).list.push({ g: c.geometry, m: _m.clone() }); kill.push(c);
-      }
-      walk(c);
-    }
-  };
-  walk(group);
-  kill.forEach((c) => c.parent.remove(c));
-  for (const { mat: m, out, list } of buckets.values()) {
-    const o = new THREE.Mesh(mergeGeos(list), m); o.castShadow = out; o.receiveShadow = true; o.userData.noOutline = !out; group.add(o);
-  }
-}
-function bakeAll(body) {
+const noRay = () => {};
+// merge everything under body into skinned meshes; returns bone inverse matrices for cloning
+function skinBuild(body, outline) {
   body.updateMatrixWorld(true);
-  const groups = [body]; body.traverse((o) => { if (o.userData.pivot) groups.push(o); });
-  groups.forEach(bake);
+  const bones = [body]; body.userData.boneIndex = 0;
+  body.traverse((o) => { if (o !== body && o.userData.pivot) { o.userData.boneIndex = bones.length; bones.push(o); } });
+  const boneOf = (o) => { let p = o.parent; while (p && !(p.userData.boneIndex >= 0)) p = p.parent; return p ? p.userData.boneIndex : 0; };
+  const main = [], outl = [], extra = new Map(), kill = [];
+  body.traverse((c) => {
+    if (!c.isMesh) return; kill.push(c);
+    const m = c.material, g = c.geometry, mw = c.matrixWorld.clone(), bi = boneOf(c);
+    if (!g.boundingSphere) g.computeBoundingSphere(); _s.setFromMatrixScale(mw);
+    if (m.transparent && (m.blending === THREE.AdditiveBlending || m.opacity < 0.5)) { if (!extra.has(m)) extra.set(m, []); extra.get(m).push({ g, m: mw, bi }); return; }
+    const e = m.emissive ? [m.emissive.r * m.emissiveIntensity, m.emissive.g * m.emissiveIntensity, m.emissive.b * m.emissiveIntensity] : [0, 0, 0];
+    const it = { g: m.flatShading ? flatGeo(g) : g, m: mw, bi, col: m.color, tile: [...tileOf(m.map), ...tileOf(m.emissiveMap)], emis: [...e, m.userData.pulse ? m.userData.pulse.amp : 0] };
+    main.push(it); if (m.side === THREE.DoubleSide) main.push({ ...it, flip: true });
+    if (outline && !c.userData.noOutline && !m.transparent && g.boundingSphere.radius * Math.max(_s.x, _s.y, _s.z) > 0.06) outl.push({ g, m: mw, bi });
+  });
+  kill.forEach((c) => c.parent && c.parent.remove(c));
+  const skel = new THREE.Skeleton(bones);
+  const mk = (geo, mat, shadow) => {
+    const sm = new THREE.SkinnedMesh(geo, mat); sm.castShadow = shadow; sm.receiveShadow = shadow; sm.raycast = noRay;
+    body.add(sm); sm.updateMatrixWorld(); sm.bind(skel, new THREE.Matrix4());
+    sm.boundingSphere = geo.boundingSphere.clone(); sm.boundingSphere.radius *= 1.35; return sm;
+  };
+  mk(mergeSk(main, true), mainMat(), true).userData.main = true;
+  if (outl.length) mk(mergeSk(outl, false), outlineMat(), false).userData.lodDetail = true;
+  for (const [m, list] of extra) mk(mergeSk(list, false), m, false).userData.lodDetail = true;
+  body.traverse((o) => { if (o.isPoints) o.userData.lodDetail = true; });
+  return skel.boneInverses;
 }
 
 // ---------- shared rig bits ----------
@@ -847,9 +909,9 @@ function grimmoss(ctx) {
 // ---------- Yeti-type: Frost Troll, Snowmaul ----------
 function snowmaul(ctx) {
   const { body, parts, def } = ctx;
-  const fur = tm(0xffffff, { map: furTex(0xdde8ef, 0.82, 0.35) }), face = tm(def.accent), faceL = tm(lighten(def.accent, 0.2)), horn = tm(0x3a3a46), claw = tm(0xe8eef2), mouth = tm(0x2a0a14), eye = gl(0x80d8ff), ice = tm(0xc8f4ff, { emissive: 0x80d8ff, ei: 0.4, flat: true });
+  const fur = tm(0xffffff, { map: furTex(0xcdd8e4, 0.7, 0.35) }), face = tm(def.accent), faceL = tm(lighten(def.accent, 0.2)), horn = tm(0x3a3a46), claw = tm(0xe8eef2), mouth = tm(0x2a0a14), eye = gl(0x80d8ff), ice = tm(0xc8f4ff, { emissive: 0x80d8ff, ei: 0.4, flat: true });
   P(body, Q.sph(0.86, 20, 16), fur, 0, 1.55, 0, 0, 0, 0, 1, 1.05, 0.9);
-  P(body, Q.sph(0.55, 16, 12), tm(0xffffff, { map: furTex(darken(def.color, 0.9), 0.85, 0.3) }), 0, 1.38, 0.42, 0, 0, 0, 1, 1.1, 0.6);
+  P(body, Q.sph(0.55, 16, 12), tm(0xffffff, { map: furTex(0xb8c4ce, 0.8, 0.3) }), 0, 1.38, 0.42, 0, 0, 0, 1, 1.1, 0.6);
   for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; P(body, Q.cone(0.16, 0.42, 5), fur, Math.sin(a) * 0.7, 0.92, Math.cos(a) * 0.62, Math.PI + Math.cos(a) * 0.35, 0, -Math.sin(a) * 0.35); }
   for (let i = 0; i < 7; i++) { const a = (i / 6 - 0.5) * 2.4; P(body, Q.cone(0.14, 0.4, 5), fur, Math.sin(a) * 0.55, 2.25 - Math.abs(a) * 0.15, -0.35 + Math.cos(a) * 0.05, -0.9, 0, -a * 0.5); }
   for (const [l, s] of legsRig(ctx, 0.44, 0.92)) {
@@ -978,7 +1040,7 @@ BUILD.blob = (ctx) => {
   const { body, parts, def } = ctx;
   const segM = tm(0xffffff, { map: bandTex(def.color, lighten(def.color, 0.25), 4, 'g') }), back = tm(def.accent), dark = tm(0x2a1010), leg = tm(darken(def.accent, 0.8)), belly = tm(lighten(def.color, 0.45));
   const H = parts.head = pv(body, 0, 0, 0);
-  for (let i = 0; i < 5; i++) { const r = 0.46 - i * 0.06, z = 0.25 - i * 0.42 + i * i * 0.02, y = 0.42 - i * 0.04 + Math.sin(i * 1.1) * 0.06;
+  for (let i = 0, z = 0.25; i < 5; z -= (0.46 - i * 0.06 + 0.4 - i * 0.06) * 0.74, i++) { const r = 0.46 - i * 0.06, y = r * 0.9 + Math.sin(i * 1.3) * 0.05;
     P(H, Q.sph(r, 20, 14), segM, 0, y, z, 0.3, 0, 0, 1, 0.88, 1);
     P(H, Q.sph(r * 0.32, 10, 8), back, 0, y + r * 0.78, z - 0.04, 0, 0, 0, 1.4, 0.6, 1);
     for (const s of [-1, 1]) { P(H, Q.cap(0.045, 0.08, 6), leg, s * r * 0.62, 0.06, z + 0.05, 0.3, 0, s * 0.3); N(P(H, Q.sph(r * 0.18, 8, 6), back, s * r * 0.72, y + r * 0.25, z, 0, 0, 0, 0.6, 1, 1)); }
@@ -1198,22 +1260,26 @@ function build(def) {
   const h = pick(def)(ctx);
   parts.legs.forEach((l, i) => { l.userData.pivot = true; l.userData.part = 'leg#' + i; });
   for (const k of ['head', 'armL', 'armR', 'legL', 'legR', 'wingL', 'wingR']) if (parts[k]) { parts[k].userData.pivot = true; parts[k].userData.part = k; }
-  bakeAll(body);
-  if (def.outline !== false) addOutline(body);
+  const inverses = skinBuild(body, def.outline !== false);
   body.scale.setScalar(def.scale || 1);
   const flags = {}; if (parts.float) flags.float = true; if (parts.humanoid || parts.legL) flags.humanoid = true;
-  return { root, kind: def.model, height: h * (def.scale || 1), flags };
+  return { root, kind: def.model, height: h * (def.scale || 1), flags, inverses };
 }
 function instantiate(t) {
-  const root = t.root.clone(true), parts = { legs: [], ...t.flags }; let body = null;
+  const root = t.root.clone(true), parts = { legs: [], ...t.flags }, bones = [], spins = [], detail = []; let body = null, main = null;
   root.traverse((o) => {
     const u = o.userData;
     if (u.isBody) body = o;
+    if (u.boneIndex >= 0) { bones[u.boneIndex] = o; if (u.spin) spins.push([o, u.spin]); }
     if (u.part) { if (u.part.startsWith('leg#')) parts.legs[+u.part.slice(4)] = o; else parts[u.part] = o; }
-    if (u.spin) { const r = o.isMesh || o.isPoints ? o : o.children.find((c) => c.isMesh); if (r) r.onBeforeRender = () => { o.rotation.y = performance.now() * 0.001 * u.spin; }; }
-    else if (o.isMesh && o.material.userData.pulse) { const m = o.material, p = m.userData.pulse; o.onBeforeRender = () => { m.emissiveIntensity = p.base * (1 + p.amp * Math.sin(performance.now() * 0.001 * p.spd)); }; }
+    if (u.lodDetail) detail.push(o);
+    if (u.main) main = o;
+    if (o.isPoints && u.spin) o.onBeforeRender = () => { o.rotation.y = performance.now() * 0.001 * u.spin; };
   });
-  root.userData = { parts, kind: t.kind, height: t.height, body };
+  const skel = new THREE.Skeleton(bones, t.inverses);
+  root.traverse((o) => { if (o.isSkinnedMesh) { o.bind(skel, o.bindMatrix); o.raycast = noRay; } });
+  if (main) main.onBeforeRender = () => { const tt = performance.now() * 0.001; U.uTime.value = tt; for (const [b, sp] of spins) b.rotation.y = tt * sp; };
+  root.userData = { parts, kind: t.kind, height: t.height, body, lod: { detail } };
   return root;
 }
 export function buildMonster(def) {
