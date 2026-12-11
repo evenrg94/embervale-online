@@ -400,6 +400,7 @@ export const ZONES = {
     npcs: [
       { id: 'maren', x: 0, z: -12 }, { id: 'roderic', x: 10, z: -4 }, { id: 'lissa', x: -16, z: 6 },
       { id: 'torvald', x: 18, z: 10 }, { id: 'senna', x: 18, z: 20 }, { id: 'pim', x: -16, z: -10 }, { id: 'odo', x: -6, z: 22 },
+      { id: 'chronicler', x: -8, z: -24 },
     ],
   },
   greenmoor: {
@@ -431,7 +432,7 @@ export const ZONES = {
   },
   barrow: {
     name: 'Mossgrave Barrow', kind: 'dungeon', lvl: '11–15', sky: 0x0d1410, fog: 0x13201a, ground: [0x2a3326, 0x39412f, 0x232a1f], seed: 5,
-    spawn: [0, 0], exitTo: 'duskwood', exitAt: [60, -84],
+    spawn: [0, 0], exitTo: 'duskwood', exitAt: [60, -84], minLevel: 11, maxLevel: 15, reqQuest: 'm3b',
     rooms: [[0, 0, 9], [0, 34, 11], [-28, 60, 11], [6, 90, 12], [40, 70, 10], [44, 112, 16]],
     mobs: [['skeleton', 12, 13, 1], ['crawler', 12, 13, 2], ['skeleton', 13, 14, 3], ['wisp', 13, 14, 3], ['crawler', 13, 14, 4], ['skeleton', 14, 15, 4]],
     perRoom: 5, boss: { key: 'grimmoss', lvl: 16, room: 5 }, setTier: 0,
@@ -451,7 +452,7 @@ export const ZONES = {
   },
   forge: {
     name: 'Cinderdeep Forge', kind: 'dungeon', lvl: '21–25', sky: 0x1a0a06, fog: 0x2a120a, ground: [0x3a2620, 0x4a2e22, 0x2a1a14], seed: 9, lava: true,
-    spawn: [0, 0], exitTo: 'ashen', exitAt: [20, 86],
+    spawn: [0, 0], exitTo: 'ashen', exitAt: [20, 86], minLevel: 21, maxLevel: 25, reqQuest: 'm5c',
     rooms: [[0, 0, 9], [30, 20, 11], [30, 56, 12], [-4, 80, 11], [-36, 60, 11], [-30, 108, 17]],
     mobs: [['thrall', 22, 23, 1], ['hound', 22, 23, 2], ['slag', 23, 24, 2], ['thrall', 23, 24, 3], ['hound', 24, 25, 4], ['slag', 24, 25, 4]],
     perRoom: 5, boss: { key: 'vulkra', lvl: 26, room: 5 }, setTier: 1,
@@ -471,17 +472,17 @@ export const ZONES = {
   },
   sepulcher: {
     name: 'The Frozen Sepulcher', kind: 'dungeon', lvl: '31–35', sky: 0x0a1420, fog: 0x10223a, ground: [0x6a8aa0, 0x8aa8bc, 0x4a6a80], seed: 13,
-    spawn: [0, 0], exitTo: 'frostveil', exitAt: [84, 84],
+    spawn: [0, 0], exitTo: 'frostveil', exitAt: [84, 84], minLevel: 31, maxLevel: 35, reqQuest: 'm7b',
     rooms: [[0, 0, 9], [-26, 26, 11], [-20, 62, 12], [14, 84, 11], [46, 64, 11], [50, 112, 17]],
     mobs: [['fknight', 32, 33, 1], ['shade', 32, 33, 2], ['wyrm', 33, 34, 2], ['fknight', 33, 34, 3], ['shade', 34, 35, 4], ['wyrm', 34, 35, 4]],
     perRoom: 5, boss: { key: 'hollowfrost', lvl: 37, room: 5 }, setTier: 2,
   },
   warfront: {
-    name: 'The Warfront', kind: 'pvp', size: 200, lvl: '10+', pvp: true,
+    name: 'The Warfront', kind: 'pvp', size: 200, lvl: '1–35 (brackets)', pvp: true,
     sky: 0xb08a6a, fog: 0x9a7a62, ground: [0x7a6a4a, 0x8e7a52, 0x5e4e3a], seed: 77,
     spawn: [0, 76],
     portals: [{ to: 'town', x: 0, z: 86, label: 'Thornwick Village' }],
-    npcs: [{ id: 'kade', x: 10, z: 72 }],
+    npcs: [{ id: 'kade', x: 10, z: 72 }, { id: 'quartermaster', x: -10, z: 72 }],
     rivals: 8,
   },
 };
@@ -503,7 +504,9 @@ export const NPCS = {
   sylwen: { name: 'Ranger Sylwen', title: 'Duskwood Warden', look: { robe: 0x2e5a2e, hair: 0xd0d0a0, hood: true }, services: ['quests', 'potions'], greet: 'Quiet. The wood is listening.' },
   brann: { name: 'Quartermaster Brann', title: 'Crags Outpost', look: { robe: 0x6a3a1a, armor: true, hair: 0x2a2a2a, beard: true }, services: ['quests', 'potions'], greet: 'Supplies are thin and the gnolls are thick. Help out.' },
   ylva: { name: 'Seer Ylva', title: 'Frostveil Seer', look: { robe: 0xbfe0f0, hair: 0xffffff, hood: true }, services: ['quests', 'potions'], greet: 'I saw you coming. I always do. It is very tiring.' },
-  kade: { name: 'Marshal Kade', title: 'Warfront Marshal', look: { robe: 0x8a1a1a, armor: true, hair: 0x1a1a1a }, services: ['quests', 'honor', 'potions'], greet: 'Out here, nobody is your friend. Earn Honor, spend it with me.' },
+  chronicler: { name: 'Aldous the Chronicler', title: 'Chronicler', look: { role: 'chronicler', robe: 0x2a3a6a, hair: 0xd8d8e0, trim: 0xc8a040 }, services: ['xplock'], greet: 'Every hero\'s tale has a page they wish to linger on. For a small fee, I can hold yours still.' },
+  quartermaster: { name: 'Quartermaster Hilde', title: 'Honor Quartermaster', look: { role: 'honor', robe: 0xa8242c, armor: true, hair: 0x5a4a3a, beard: true, trim: 0xf2c040 }, services: ['honor'], greet: 'Honor buys steel here, not gold. Earn your rank, then pick your kit.' },
+  kade: { name: 'Marshal Kade', title: 'Warfront Marshal', look: { robe: 0x8a1a1a, armor: true, hair: 0x1a1a1a }, services: ['quests', 'potions'], greet: 'Out here, nobody is your friend. Earn Honor, spend it with me.' },
 };
 
 // Warfront honor shop: blue accessories
@@ -515,6 +518,66 @@ export const HONOR_SHOP = [
 ];
 
 export const RIVAL_NAMES = ['Kaelthorn', 'Vexa', 'Brightsteel', 'Mordrake', 'Lyssandra', 'Grimjaw', 'Fennick', 'Ashvane', 'Tovric', 'Sable', 'Drevin', 'Nyx', 'Quillon', 'Rhoswen', 'Jorund', 'Elowen'];
+
+// ---------- STORY CHAPTERS / SOFT LEVEL CAPS ----------
+// While level >= cap and the chapter's finale main quest isn't turned in, monster XP is x SOFTCAP_KILL_XP (quest XP stays 100%).
+export const SOFTCAP_KILL_XP = 0.2;
+export const CHAPTERS = [
+  { n: 1, name: 'Ashes over Greenmoor', cap: 10, finale: 'm2a', zones: ['town', 'greenmoor'] },
+  { n: 2, name: 'The Barrow Stirs', cap: 17, finale: 'm5', zones: ['duskwood', 'barrow'] },
+  { n: 3, name: 'Mother of the Forge', cap: 25, finale: 'm6', zones: ['ashen', 'forge'] },
+  { n: 4, name: 'The Undying', cap: 35, finale: 'm9', zones: ['frostveil', 'sepulcher'] },
+];
+
+// ---------- DUNGEON GATES (v0.10) ----------
+// Z.minLevel / Z.reqQuest (story quest turned in) gate entry; heroes >= Z.maxLevel + DUNGEON_OVERLVL get grey XP and no blue drops.
+export const DUNGEON_OVERLVL = 6;
+
+// ---------- XP LOCK (Chronicler in Thornwick) ----------
+export const XPLOCK_NPC = 'chronicler';
+export const xpLockFee = (lv) => 50 + lv * lv * 4; // gold to lock (unlock is free)
+export const XPLOCK_FEE = 50; // Lv1 fee (UI fallback; use G.xpLockCost())
+
+// ---------- WARFRONT BRACKETS (thresholds/titles live in net.js: Net.BRACKETS / HONOR_RANKS / rankTitle) ----------
+export const PVP_BRACKETS = [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }]; // fallback copy
+export const HONOR_MATCH = { maxSecs: 600, maxHonor: 150 }; // a Warfront "match" ends on leaving, death, 10 min or 150 honor
+
+// ---------- BRACKET GEAR (v0.10): PvP sets (honor), dungeon/elite sets (drops), jewelry sets. NO gems/sockets. ----------
+// Armor pieces carry {set:'pvpN', pvp:N, jset:'pvpN'}; jewelry {set:'pvpjN', jset:'pvpjN'}. Bonuses in JEWEL_SETS[key].bonus (by pieces worn).
+// rank = index into Net.HONOR_RANKS (0 Recruit, 1 Skirmisher, 2 Vanguard, 3 Warden, 4 Champion, 5 Warlord) required in that bracket.
+export const PVP_GEAR = [
+  { n: 1, lvl: 5, name: 'Recruit\'s Warband', jname: 'Militia Tokens', cost: 40, color: 0xb07a3a },
+  { n: 2, lvl: 13, name: 'Skirmisher\'s Heraldry', jname: 'Duelist\'s Regalia', cost: 90, color: 0x3a8aff },
+  { n: 3, lvl: 21, name: 'Vanguard Warplate', jname: 'Bloodsworn Jewels', cost: 180, color: 0xe8203a },
+  { n: 4, lvl: 30, name: 'Warlord\'s Conquest', jname: 'Conqueror\'s Insignia', cost: 320, color: 0xf2c040 },
+];
+// piece -> [cost factor, rank index]
+export const PVP_PIECES = { boots: [0.9, 0], ring: [0.8, 0], helmet: [1, 1], earring: [1, 1], pants: [1.2, 2], necklace: [1.3, 2], top: [1.5, 3] };
+const pvpB = (n) => ({ two: { dr: 2 + n, hpPct: 2 + n }, four: { dmgPct: 3 + n * 2, crit: 1 + n } });
+const pvpJ = (n) => ({ two: { crit: 1 + n, critDmg: 4 * n }, four: { dmgPct: 2 + n * 2, dr: 1 + n } });
+const djB = (n) => ({ two: { hpPct: 2 + n * 2 }, four: { dmgPct: 2 + n * 2, atkSpd: 1 + n } });
+// dungeon / elite jewelry per bracket (necklace, earring, 2 rings) and the bracket-1 elite armor set (top, pants, boots)
+export const DROP_SETS = [
+  { n: 1, key: 'dj1', name: 'Wildstone Charms', lvl: 7, src: ['greenmoor'] },
+  { n: 2, key: 'dj2', name: 'Barrowstone Relics', lvl: 14, src: ['duskwood', 'barrow'] },
+  { n: 3, key: 'dj3', name: 'Cinderstone Trinkets', lvl: 23, src: ['ashen', 'forge'] },
+  { n: 4, key: 'dj4', name: 'Rimestone Heirlooms', lvl: 33, src: ['frostveil', 'sepulcher'] },
+];
+export const ELITE_ARMOR_B1 = { key: 'de1', name: 'Greenmoor Warden', lvl: 8, color: 0x6a8a3a };
+export const JEWEL_SETS = {};
+PVP_GEAR.forEach((P) => {
+  JEWEL_SETS['pvp' + P.n] = { name: P.name, pieces: ['helmet', 'top', 'pants', 'boots'], size: 4, bonus: { 2: pvpB(P.n).two, 4: pvpB(P.n).four }, pvp: P.n };
+  JEWEL_SETS['pvpj' + P.n] = { name: P.jname, pieces: ['necklace', 'earring', 'ring', 'ring'], size: 4, bonus: { 2: pvpJ(P.n).two, 4: pvpJ(P.n).four }, pvp: P.n };
+});
+DROP_SETS.forEach((S) => { JEWEL_SETS[S.key] = { name: S.name, pieces: ['necklace', 'earring', 'ring', 'ring'], size: 4, bonus: { 2: djB(S.n).two, 4: djB(S.n).four }, bracket: S.n }; });
+JEWEL_SETS.de1 = { name: ELITE_ARMOR_B1.name, pieces: ['top', 'pants', 'boots'], size: 3, bonus: { 2: { hpPct: 5 }, 3: { dmgPct: 4, dr: 2 } }, bracket: 1 };
+export const BONUS_SETS = JEWEL_SETS; // alias: every set with piece-count bonuses (item.jset)
+// rare boss uniques (item.unique = true, item.boss = key), ~4% per boss kill on top of BOSS_JEWELS
+export const BOSS_UNIQUES = {
+  grimmoss: { slot: 'necklace', name: 'Crown of the Barrowlord', lvl: 15, stats: { str: 12, end: 12, dex: 8, int: 8 }, buffs: { dmgPct: 6, hpPct: 8, xpPct: 5 } },
+  vulkra: { slot: 'ring', name: 'Ember of the Forgemother', lvl: 25, stats: { str: 16, dex: 12, int: 16 }, buffs: { dmgPct: 9, crit: 5, critDmg: 15 } },
+  hollowfrost: { slot: 'earring', name: 'Eye of the Undying', lvl: 35, stats: { end: 22, spr: 18, int: 18, str: 18 }, buffs: { dmgPct: 12, dr: 6, hpPct: 10 } },
+};
 
 // ---------- CLASS PROMOTIONS ----------
 // promo 1 at Lv 26 (questline Lv 22-25; XP is capped at the end of Lv 25 until promoted). promo 2 planned for Lv 51 (locked).

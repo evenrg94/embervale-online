@@ -739,6 +739,35 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
 .sbadge{display:inline-block;font-size:10px;font-weight:700;color:#b9a78ecc;margin-left:2px}
 .sbadge:empty{display:none}
 .sbadge *{font-size:inherit}
+
+/* v0.9.4: story cap, con colours, xp lock */
+#xpPromo.story{border-color:#8ac8ff;background:linear-gradient(#1a3a5aee,#0a1a2aee);color:#d8ecff;box-shadow:0 0 12px #4aa8ff88}
+#xpPromo.story b{background:linear-gradient(#cfe8ff,#4a8ad8);color:#06182a}
+#target .tlv.con-grey{color:#b0b0b0;background:#3a3a3acc}
+#target .tlv.con-green{color:#06200a;background:#5ad84a}
+#target .tlv.con-yellow{color:#2a2000;background:#ffd84a}
+#target .tlv.con-orange{color:#2a1000;background:#ff9a3a}
+#target .tlv.con-red{color:#fff;background:#d8302a;box-shadow:0 0 6px #ff4a3a}
+#xpLock{position:absolute;left:calc(6px + var(--sa-l));bottom:calc(10px + var(--sa-b));font-size:13px;filter:drop-shadow(0 0 3px #000);z-index:2;cursor:pointer}
+@media (orientation:portrait) and (max-width:600px){#xpPromo{bottom:calc(272px + var(--sa-b));max-width:94vw;font-size:10.5px}}
+@media (hover:hover) and (pointer:fine) and (min-width:900px){#xpPromo{max-width:44vw;left:36%}}
+
+/* honor ranks & leaderboard */
+.rbadge{display:inline-flex;align-items:center;gap:3px;padding:1px 7px 1px 3px;border-radius:10px;border:1px solid var(--rc);color:var(--rc);background:#0006;font-size:11px;font-weight:800;white-space:nowrap;vertical-align:1px}
+.rbadge .gi{width:14px;height:14px}
+.lbtabs{display:flex;gap:4px}
+.lbload{display:flex;align-items:center;gap:10px;justify-content:center;padding:30px;color:var(--soft)}
+.lbl{display:flex;flex-direction:column;gap:4px}
+.lbr{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:9px;background:linear-gradient(90deg,#3a2a1e88,#1a120c66);border:1px solid #5a443088}
+.lbr.me{border-color:#4fa3ff;box-shadow:0 0 10px #4fa3ff55}
+.lbr.t1{border-color:#ffd84a;background:linear-gradient(90deg,#5a4210aa,#1a120c66)}.lbr.t2{border-color:#d8dce8}.lbr.t3{border-color:#c8804a}
+.lbn{width:28px;text-align:center;font-family:Cinzel,serif;font-weight:800;font-size:15px;color:var(--gold2)}
+.lbname{flex:1;min-width:0}.lbname b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lbname small{display:block;font-size:11px;color:var(--soft)}
+.lbh{font-family:Cinzel,serif;font-weight:800;color:#ff9a8a;min-width:56px;text-align:right}
+@media (max-width:520px){.lbr .rbadge{display:none}.lbtabs .brt{font-size:11px}}
+.mapcard .req.bad,.wnode .req.bad{color:#d02a1a;font-weight:800}
+.setbox.jset{border-color:#ffb84a88;background:linear-gradient(#5a3a1044,#1a110b44)}
+.setbox.jset .on{color:#ffd88a}
 #rotate{display:none}
 </style>
 
@@ -829,7 +858,7 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
     <button class="ab mnt" id="btnMount" aria-label="Mount">🐎</button>
     <button class="hidden" id="btnCtx">Talk</button>
   </div>
-  <div id="xpbar"><u id="xpU"></u></div><div id="xptext"></div><button id="xpPromo" class="hidden"><span id="xpPromoT">Promotion required</span><b>🧭 Go</b></button>
+  <div id="xpbar"><u id="xpU"></u></div><div id="xptext"></div><span id="xpLock" class="hidden" title="Experience locked">🔒</span><button id="xpPromo" class="hidden"><span id="xpPromoT">Promotion required</span><b>🧭 Go</b></button>
 </div>
 
 <div id="panel" class="hidden"><div class="sheet"><header><h2 id="pTitle"></h2><button class="x" id="pClose" aria-label="Close">✕</button></header><div class="tabs hidden" id="pTabs"></div><div class="body" id="pBody"></div></div></div>

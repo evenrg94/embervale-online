@@ -748,6 +748,7 @@ function buildHair(K, H, parts, hs, hairM, covered, tieM, capM = hairM) {
 
 // ---------- NPC roles (derived from look fields so each townsperson reads differently) ----------
 function npcRole(look) {
+  if (look.role) return look.role;
   const hue = new THREE.Color(look.top ?? 0x777777).getHSL({ h: 0, s: 0, l: 0 });
   const light = lum(look.hair ?? 0) > 0.7;
   if (look.armor || look.shoulders) return look.beard ? 'quartermaster' : 'guard';
@@ -809,6 +810,8 @@ function gearGrade(look, k, legacyTier, npcLike) {
   const g = look.gear;
   if (g) {
     const e = g[k]; if (!e) return { m: 'base', lv: -1, set: -1, green: false, t: -1 };
+    const pv = e.pvp ?? (typeof e.set === 'string' && /^pvp[1-4]$/.test(e.set) ? +e.set[3] : 0);
+    if (pv) return { m: 'set', pvp: pv, lv: 2 + pv, set: pv - 2, green: true, t: e.tier ?? pv };
     if (e.set != null && e.set >= 0) return { m: 'set', lv: 4 + e.set, set: e.set, green: true, t: e.tier ?? 4 };
     const t = Math.max(0, Math.min(4, e.tier | 0));
     return { m: ['hide', 'studded', 'mail', 'plate', 'plate'][t], lv: t, set: -1, green: e.rarity === 'green' || e.rarity === 'blue', t };
@@ -934,7 +937,7 @@ const SET_THEMES = {
     { name: 'glacial', kind: 'cloth', acc: 0xd8e8f4, accMetal: true, glow: 0xa8f0ff, soft: 0xffffff, cape: 0x8ab8e0, capeTrim: 0xffffff },
   ],
 };
-function setTheme(style, G) { return G && G.m === 'set' && SET_THEMES[style] ? SET_THEMES[style][Math.max(0, Math.min(2, G.set))] : null; }
+function setTheme(style, G) { if (G?.pvp) return pvpThemeFor(SET_THEMES[style] ? style : 'fighter', G.pvp); return G && G.m === 'set' && SET_THEMES[style] ? SET_THEMES[style][Math.max(0, Math.min(2, G.set))] : null; }
 function themeMats(TH, base) { // P main surface, Pc double-sided cloth variant, A accent, G glow, F soft (fur/moss/feather/cloth)
   const key = TH.name + base; if (TH._m?.[key]) return TH._m[key];
   const tex = themeTex(TH.name, base), em = themeEmi(TH.name);
@@ -950,6 +953,38 @@ const flameGeo = () => shapeGeo('flame', (q) => { q.moveTo(0, -0.08); q.quadrati
 const boltGeo = () => shapeGeo('bolt', (q) => { q.moveTo(0.02, 0.18); q.lineTo(-0.05, 0.02); q.lineTo(0.0, 0.02); q.lineTo(-0.03, -0.14); q.lineTo(0.06, 0.04); q.lineTo(0.01, 0.04); q.closePath(); }, 0.02, 0.006);
 const shard = (A, par, m, p, len, r = [0, 0, 0], w = 0.05) => A(par, m, C.oct(w), p, r, [0.7, len / w / 2, 0.7]);
 
+// ---------- WARFRONT PvP SETS (v0.10): one escalating heraldic set per bracket, look.gear.<slot>.set = 'pvp1'..'pvp4' ----------
+// Bracket palette: 1 Recruit (oiled leather + crimson band), 2 Skirmisher (crimson + steel, riveted), 3 Vanguard (black/crimson chevrons, silver),
+// 4 Warlord (black lacquer, gold filigree, glowing ember inlays).
+const PVP_PAL = [null,
+  { base: 0x7a5434, band: 0xa8242c, trim: 0xb08850, metal: 0x9aa0a8 },
+  { base: 0x9a1e26, band: 0x5a6068, trim: 0xc8ccd4, metal: 0xb8c0ca },
+  { base: 0x1e1a22, band: 0xa8242c, trim: 0xd8dce4, metal: 0xc8ccd4 },
+  { base: 0x18141a, band: 0xb8202a, trim: 0xf2c040, metal: 0xf2c040 }];
+function wfPaint(n) {
+  return (x, w, h) => {
+    const P = PVP_PAL[n], g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(P.base, 1.25)); g.addColorStop(0.5, css(P.base, 1.0)); g.addColorStop(1, css(P.base, 0.7)); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    const r = rng(60 + n);
+    if (n === 1) { for (let i = 0; i < 220; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${r() * 0.07})`; x.fillRect(r() * w, r() * h, 6 + r() * 18, 2 + r() * 4); } x.fillStyle = css(P.band); x.fillRect(0, h * 0.34, w, h * 0.12); x.strokeStyle = '#e8d8b0'; x.setLineDash([5, 4]); x.lineWidth = 2; for (const y of [h * 0.34, h * 0.46, 14, h - 14]) { x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); } x.setLineDash([]); }
+    if (n === 2) { for (let i = 0; i < 4; i++) { x.fillStyle = i % 2 ? css(P.band) : css(P.base, 1.1); x.fillRect(i * w / 4, 0, w / 4, h); } folds(x, w, h, 10, 7, 0.08); x.fillStyle = css(P.trim); for (let y = 18; y < h; y += 52) for (let i = 0; i < 16; i++) { x.beginPath(); x.arc(i * 16 + 8, y, 3, 0, 7); x.fill(); } }
+    if (n >= 3) { x.fillStyle = css(P.band, n === 4 ? 0.85 : 1); for (let k = 0; k < 3; k++) { const y = h * (0.12 + k * 0.3); x.beginPath(); x.moveTo(0, y); x.lineTo(w * 0.25, y + 26); x.lineTo(w * 0.5, y); x.lineTo(w * 0.75, y + 26); x.lineTo(w, y); x.lineTo(w, y + 14); x.lineTo(w * 0.75, y + 40); x.lineTo(w * 0.5, y + 14); x.lineTo(w * 0.25, y + 40); x.lineTo(0, y + 14); x.fill(); } }
+    if (n === 4) { x.strokeStyle = css(P.trim); x.lineWidth = 2; for (let i = 0; i < 8; i++) { const cx = i * w / 8 + w / 16, cy = h * 0.6; x.beginPath(); x.moveTo(cx, cy - 18); x.bezierCurveTo(cx + 16, cy - 10, cx + 16, cy + 10, cx, cy + 18); x.bezierCurveTo(cx - 16, cy + 10, cx - 16, cy - 10, cx, cy - 18); x.stroke(); } THEME_EMI.wf4(x, w, h, true); }
+    band(x, w, 0, n >= 3 ? 16 : 10, P.trim, P.base, Math.max(0, n - 2)); band(x, w, h - (n >= 3 ? 18 : 12), n >= 3 ? 18 : 12, P.trim, P.base, Math.max(0, n - 2), 0xff5a2a);
+  };
+}
+for (let n = 1; n <= 4; n++) THEME_TEX['wf' + n] = wfPaint(n);
+THEME_EMI.wf4 = (x, w, h, onColor) => { x.save(); x.shadowColor = '#ff7a2a'; x.shadowBlur = onColor ? 4 : 8; x.strokeStyle = onColor ? '#ffb04a' : '#ff8a2a'; x.lineWidth = 2; for (let k = 0; k < 3; k++) { const y = h * (0.12 + k * 0.3) + 7; x.beginPath(); x.moveTo(0, y); x.lineTo(w * 0.25, y + 26); x.lineTo(w * 0.5, y); x.lineTo(w * 0.75, y + 26); x.lineTo(w, y); x.stroke(); } x.restore(); };
+const PVP_THEMES = [1, 2, 3, 4].map((n) => {
+  const P = PVP_PAL[n];
+  return { pvp: n, name: 'wf' + n, acc: P.metal, accMetal: n >= 2, glow: n === 4 ? 0xff7a2a : n === 3 ? 0xff3a4a : 0xd8a040, soft: n === 4 ? 0xb8202a : n === 3 ? 0x1e1a22 : P.band, cape: n >= 3 ? (n === 4 ? 0x9a1a22 : 0x6a1a22) : null, capeTrim: P.trim };
+});
+const pvpThemeFor = (style, n) => { const b = PVP_THEMES[n - 1]; const k = style === 'fighter' ? 'plate' : style === 'archer' ? 'leather' : 'cloth'; return (b._c ||= {})[k] ||= { ...b, kind: n === 1 && k === 'plate' ? 'leather' : k, _m: null }; };
+function pvpBadge() { // crossed-swords emblem (warfront)
+  return shapeGeo('wfbadge', (q) => { q.moveTo(0, 0.09); q.quadraticCurveTo(0.08, 0.08, 0.075, 0.0); q.quadraticCurveTo(0.06, -0.07, 0, -0.1); q.quadraticCurveTo(-0.06, -0.07, -0.075, 0.0); q.quadraticCurveTo(-0.08, 0.08, 0, 0.09); }, 0.02, 0.008, 8);
+}
+// Jewelry hint: pendant on the chest, earring glint. entry {set:'pvpj1'..'pvpj4'} or {unique:true|key}
+const JEWEL_PAL = { pvpj1: [0xb07a3a, 0xc8303a], pvpj2: [0xc8ccd4, 0x3a8aff], pvpj3: [0xd8dce4, 0xe8203a], pvpj4: [0xf2c040, 0xff7a2a], unique: [0xffd25a, 0xff4a2a] };
+const jewelKey = (e) => !e ? null : e.unique ? 'unique' : JEWEL_PAL[e.set] ? e.set : e.rarity === 'blue' || e.rarity === 'green' ? 'pvpj1' : null;
 // ---------- HUMANOID (players, rivals, NPCs) ----------
 // look: {style:'fighter'|'cleric'|'archer'|'mage'|'npc', skin, hair, hairStyle, eyes, seed, top, pants, boots, trim, head, headColor,
 //        weapon, weaponColor, weaponGlow, robe, beard, hat, hood, apron, shoulders, cape, armor, outline, scale, tier(0-3 optional)}
@@ -958,8 +993,8 @@ export function buildHumanoid(look) {
   const body = new THREE.Group(); root.add(body);
   let style = look.style || { heavy: 'fighter', mail: 'cleric', leather: 'archer', cloth: 'mage' }[look.armor] || 'npc';
   const hero = !look.monster;
-  const role = hero && (style === 'npc' || look.weapon == null) && !SETS[style]?.some((s) => s.color === look.top) && (look.robe != null || look.hat || look.hood || look.apron || look.beard || look.shoulders) ? npcRole(look) : null;
-  const tier = role === 'guard' || role === 'quartermaster' ? (look.beard ? 1 : 2) : armorTier(look, style);
+  const role = hero && look.role && look.weapon == null ? look.role : hero && (style === 'npc' || look.weapon == null) && !SETS[style]?.some((s) => s.color === look.top) && (look.robe != null || look.hat || look.hood || look.apron || look.beard || look.shoulders) ? npcRole(look) : null;
+  const tier = role === 'honor' ? 3 : role === 'guard' || role === 'quartermaster' ? (look.beard ? 1 : 2) : armorTier(look, style);
   const promo = !look.monster && style !== 'npc' ? Math.max(0, Math.min(2, look.promo | 0)) : 0, darkWiz = promo === 2 && style === 'mage';
   const topC = darkWiz ? mix(look.top ?? 0x777777, 0x1a1024, 0.6) : look.top ?? 0x777777, trimC = darkWiz ? 0x9a4aff : look.trim ?? 0xd4a440, pantsC = look.pants ?? 0x4a3a2a, bootC = look.boots ?? 0x3a2a1a;
   const seed = look.seed ?? 0;
@@ -982,7 +1017,8 @@ export function buildHumanoid(look) {
 
   // ---- per-slot gear grades (look.gear) — legacy looks map their old tier onto the same grades ----
   const npcLike = npc || !!look.monster;
-  const TOP = gearGrade(look, 'top', tier, npcLike), PANTS = gearGrade(look, 'pants', tier, npcLike), BOOTS = gearGrade(look, 'boots', tier, npcLike), HELM = gearGrade(look, 'helmet', tier, npcLike);
+  const vet = role === 'honor' ? { m: 'set', pvp: 3, lv: 5, set: 1, green: true, t: 3 } : null; // the honor quartermaster wears the Vanguard set he sells
+  const TOP = vet || gearGrade(look, 'top', tier, npcLike), PANTS = vet || gearGrade(look, 'pants', tier, npcLike), BOOTS = vet || gearGrade(look, 'boots', tier, npcLike), HELM = gearGrade(look, 'helmet', tier, npcLike);
   const gm = !!look.gear, caster = style === 'mage' || style === 'cleric', archer = style === 'archer', fighter = style === 'fighter';
   const STEEL = 0xb8c0ca, HIDE = 0x8a5a36, LEATH = 0x6a4428, LINEN = 0xe9dcc2;
   const tierOfSet = (G) => G.m === 'set' ? G.set + 1 : G.m === 'plate' ? (G.t >= 4 ? 2 : 1) : G.green && G.lv >= 1 ? 1 : 0; // ornament level 0..3
@@ -1089,6 +1125,7 @@ export function buildHumanoid(look) {
     }
     if (THp && !caster) { // set greaves/knees
       const { A: Ac, G: Gl, F } = TMp, n = THp.name;
+      if (THp.pvp >= 2) { A(shin, Ac, C.sph(0.085, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), [0, 0.0, 0.05], [Math.PI / 2, 0, 0], [1, 0.75, 1]); if (THp.pvp >= 3) A(shin, Ac, C.cone(0.022, 0.08, 6), [0, 0.0, 0.14], [Math.PI / 2, 0, 0]); }
       if (n === 'bark') { A(shin, F, strandGeo([[0, 0, 0], [s * 0.03, -0.02, 0.03], [s * 0.05, -0.1, 0.04]], 0.05, 0.012, 0.5, 5, 5), [0, 0.06, 0.1], [0, 0, 0], 1, 'thin'); A(shin, Gl, leafGeo(), [0, 0.0, 0.15], [-0.2, 0, 0], [0.6, 0.6, 1]); }
       else if (n === 'molten') A(shin, Gl, C.sph(0.035, 8, 6), [0, 0.0, 0.15]);
       else if (n === 'ice') shard(A, shin, Gl, [s * 0.03, 0.05, 0.13], 0.14, [0.5, 0, -s * 0.3], 0.035);
@@ -1098,6 +1135,10 @@ export function buildHumanoid(look) {
     }
     if (THb) { // set boots: themed cuffs, toes and heels
       const { A: Ac, G: Gl, F } = TMb, n = THb.name;
+      if (THb.pvp === 1) for (const y of [-0.22, -0.3]) A(shin, mat(0xc8a878), C.tor(0.09, 0.01, 4, 14), [0, y, 0], [Math.PI / 2 + 0.2 * s, 0, 0]);
+      if (THb.pvp >= 2) A(foot, Ac, C.sph(0.085, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), [0, -0.02, 0.15], [1.25, 0, 0], [1, 0.55, 1]);
+      if (THb.pvp >= 3) A(shin, Ac, C.tor(0.106, 0.014, 4, 16), [0, cuffY - 0.02, 0], [Math.PI / 2, 0, 0]);
+      
       if (n === 'bark') for (let i = -1; i <= 1; i++) A(foot, Ac, strandGeo([[0, 0, 0], [i * 0.03, -0.02, 0.06], [i * 0.06, -0.06, 0.1]], 0.025, 0.008, 1, 5, 5), [0, -0.02, 0.18]);
       else if (n === 'molten') { A(foot, Gl, C.sph(0.03, 8, 6), [0, 0.02, 0.2]); A(shin, Gl, C.tor(0.106, 0.008, 4, 16), [0, cuffY - 0.04, 0], [Math.PI / 2, 0, 0], 1, true); }
       else if (n === 'ice') shard(A, foot, Gl, [0, 0.03, -0.1], 0.16, [-0.9, 0, 0], 0.035);
@@ -1116,6 +1157,26 @@ export function buildHumanoid(look) {
   const themeTorso = () => {
     const { P, Pc, A: Ac, G: Gl, F } = TM, n = TH.name, Z = 0.31;
     const ringOf = (cnt, from, to, fn) => { for (let i = 0; i < cnt; i++) fn(from + (to - from) * (cnt === 1 ? 0.5 : i / (cnt - 1)), i); };
+    if (TH.pvp) { // Warfront sets: badge -> sash -> tabard + spiked gorget + pennant -> gold laurel + twin war banners
+      const L = TH.pvp, PP = PVP_PAL[L], red = mat(PP.band), trimM = L >= 2 ? Ac : mat(PP.trim);
+      A(chest, L >= 3 ? Ac : mat(0x8a6a3a), pvpBadge(), [0, 1.4, Z + 0.035], [0, 0, 0], L >= 3 ? 1.35 : 1.1);
+      for (const s of [-1, 1]) A(chest, L >= 2 ? trimM : mat(0xd8d8d8), C.cap(0.009, 0.15, 4), [0, 1.4, Z + 0.06], [0, 0, s * 0.75], 1, true); // crossed swords on the badge
+      if (L === 1) A(body, mat(0xc8a878), lathe([[0.29, 1.08], [0.3, 1.1], [0.29, 1.12]], 22), [0, 0, 0], [0, 0, 0], [1, 1, 0.9]);
+      if (L >= 2) { A(chest, red, strandGeo([[0.26, 1.62, 0.12], [0.12, 1.42, 0.33], [-0.12, 1.16, 0.33], [-0.28, 1.0, 0.12]], 0.05, 0.05, 0.25, 6, 10)); A(chest, trimM, plaque(0.06, 0.06, 0.014), [0.0, 1.3, Z + 0.06], [0, 0, 0.75]); }
+      if (L >= 3) {
+        const tb = tmat(crestTex(L === 4 ? 0x18141a : 0xa8242c, PP.trim, 'sword', L - 1)); tabard(tb, robed ? 0.75 : 0.55, L === 4);
+        ringOf(7, -1.1, 1.1, (a) => A(chest, Ac, C.cone(0.025, 0.08 + L * 0.015, 6), [Math.sin(a) * 0.22, 1.68, Math.cos(a) * 0.19], [-0.3 * Math.cos(a), 0, 0.3 * Math.sin(a)]));
+        A(chest, Ac, lathe([[0.19, 1.6], [0.25, 1.62], [0.26, 1.7], [0.18, 1.74]], 20));
+      }
+      const bn = L >= 3 ? pivot(0, 1.42, -0.33) : null; if (bn) { chest.add(bn); parts.banner = bn; }
+      const flagM = L >= 3 && tmat(crestTex(L === 4 ? 0x9a1a22 : 0xa8242c, PP.trim, 'sword', L - 1), { side: THREE.DoubleSide });
+      const pole = (x, ht, flagW, flagH, rz) => { const o = (v) => [x + Math.sin(-rz) * v[1] + v[0], v[1] * Math.cos(rz), v[2]]; A(bn, Ac, C.cyl(0.016, 0.016, ht, 6), o([0, ht / 2 - 0.2, 0]), [0, 0, rz]); A(bn, Ac, C.cone(0.03, 0.1, 6), o([0, ht - 0.15, 0]), [0, 0, rz]); A(bn, flagM, capeGeo(flagW, flagH, 'wf' + L), o([0, ht - 0.25, -0.02]), [0, Math.PI, -rz], 1, true); };
+      if (L === 3) pole(0.14, 1.25, 0.24, 0.42, -0.08);
+      if (L === 4) { pole(0.16, 1.55, 0.28, 0.55, -0.16); pole(-0.16, 1.4, 0.24, 0.46, 0.16);
+        for (const s of [-1, 1]) for (let i = 0; i < 4; i++) A(chest, Ac, leafGeo(), [s * (0.06 + i * 0.045), 1.48 - i * 0.05 + (i * i) * 0.008, Z + 0.03 - i * 0.012], [0, s * 0.3, s * (0.9 + i * 0.25)], 0.55);
+        A(chest, Gl, C.oct(0.04), [0, 1.4, Z + 0.07], [0, 0, 0], [1, 1.3, 0.6]); }
+      return;
+    }
     if (n === 'bark') {
       A(chest, P, lathe([[0.19, 1.6], [0.28, 1.62], [0.27, 1.7], [0.18, 1.74]], 20));
       ringOf(7, -2.4, 2.4, (a) => A(chest, F, strandGeo([[0, 0, 0], [Math.sin(a) * 0.05, -0.02, Math.cos(a) * 0.05], [Math.sin(a) * 0.08, -0.1, Math.cos(a) * 0.08]], 0.05, 0.015, 0.5, 5, 5), [Math.sin(a) * 0.26, 1.68, Math.cos(a) * 0.24], [0, 0, 0], 1, 'thin'));
@@ -1184,6 +1245,13 @@ export function buildHumanoid(look) {
   const themeShoulder = (arm, s) => {
     const { P, A: Ac, G: Gl, F } = TM, n = TH.name;
     const dome = (m, r, sc = [1.12, 0.78, 1.05], y = 0.04) => A(arm, m, C.sph(r, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), [s * 0.04, y, 0], [0, 0, -s * 0.38], sc);
+    if (TH.pvp) { const L = TH.pvp, PP = PVP_PAL[L];
+      if (L === 1) { if (s < 0) { dome(P, 0.18); A(arm, mat(0xc8a878), C.tor(0.12, 0.012, 4, 14), [s * 0.05, -0.04, 0], [Math.PI / 2, 0, 0]); } return; }
+      const steel = Ac;
+      dome(L === 4 ? P : steel, 0.2 + L * 0.012); A(arm, mat(PP.band), C.tor(0.2 + L * 0.012, 0.02, 5, 20), [s * 0.045, 0.02, 0], [Math.PI / 2, -s * 0.38, 0], [1.12, 1.05, 1]);
+      if (L >= 3) { dome(steel, 0.18, [1.1, 0.78, 1.05], -0.06); A(arm, Ac, C.cone(0.04, 0.16 + (L - 3) * 0.1, 8), [s * 0.12, 0.2, 0], [0, 0, -s * 0.4]); }
+      if (L === 4) { for (let i = 0; i < 3; i++) A(arm, Ac, shapeGeo('pw', (q) => { q.moveTo(0, 0); q.quadraticCurveTo(0.04, 0.12, 0.0, 0.26); q.quadraticCurveTo(0.08, 0.14, 0.09, 0.0); q.closePath(); }, 0.018, 0.006), [s * (0.16 + i * 0.04), 0.1 - i * 0.03, -0.06 + i * 0.06], [0, Math.PI / 2, -s * (0.6 + i * 0.25)]); A(arm, Gl, C.sph(0.035, 8, 6), [s * 0.1, 0.12, 0.17], [0, 0, 0], [1, 1, 0.6]); }
+      return; }
     if (n === 'bark') { dome(P, 0.24); dome(P, 0.2, [1.1, 0.8, 1.05], -0.05); for (let i = 0; i < 3; i++) A(arm, F, strandGeo([[0, 0, 0], [s * 0.04, -0.03, 0], [s * 0.06, -0.12, 0]], 0.05, 0.015, 0.5, 5, 5), [s * 0.15, 0.1, -0.1 + i * 0.1], [0, 0, 0], 1, 'thin'); A(arm, Ac, strandGeo([[0, 0, 0], [s * 0.08, 0.16, -0.02], [s * 0.1, 0.34, -0.08], [s * 0.04, 0.48, -0.16]], 0.05, 0.012, 1, 6, 8), [s * 0.12, 0.12, -0.02]); A(arm, F, leafGeo(), [s * 0.2, 0.3, 0.0], [0, 0, -s * 0.6], [0.7, 0.7, 1]); }
     else if (n === 'molten') { dome(P, 0.24, [1.2, 0.7, 1.1]); dome(Ac, 0.19, [1.15, 0.7, 1.05], -0.06); for (let i = 0; i < 3; i++) { A(arm, Ac, C.cyl(0.035, 0.05, 0.26 + i * 0.06, 8), [s * (0.1 + i * 0.03), 0.24 + i * 0.03, -0.1 + i * 0.07], [0.25, 0, -s * 0.3]); A(arm, Gl, C.cyl(0.03, 0.03, 0.02, 8), [s * (0.1 + i * 0.03) + s * 0.04 * (1 + i * 0.2), 0.37 + i * 0.06, -0.06 + i * 0.07], [0.25, 0, -s * 0.3]); } A(arm, Gl, C.sph(0.045, 8, 6), [s * 0.13, 0.08, 0.17]); }
     else if (n === 'ice') { dome(P, 0.25); A(arm, F, C.tor(0.2, 0.04, 6, 18), [s * 0.04, -0.02, 0], [Math.PI / 2, -s * 0.38, 0], [1.1, 1.05, 1]); shard(A, arm, Gl, [s * 0.15, 0.3, 0.0], 0.46, [0, 0, -s * 0.35], 0.07); shard(A, arm, Gl, [s * 0.22, 0.2, 0.1], 0.28, [0.4, 0, -s * 0.8], 0.05); shard(A, arm, Gl, [s * 0.2, 0.2, -0.1], 0.3, [-0.4, 0, -s * 0.7], 0.05); }
@@ -1430,8 +1498,8 @@ export function buildHumanoid(look) {
     face.userData.noOutline = true; face.renderOrder = 1; H.add(face); parts.face = ftex;
     const hairC = look.hair ?? 0x4a3020;
     const hairM = tmat(hairTex(hairC));
-    let hs = look.hairStyle ?? (fem ? ['long', 'twin', 'pony', 'braid', 'bob'] : ['spiky', 'messy', 'pony', 'spiky'])[seed % (fem ? 5 : 4)];
-    if (npc && role) hs = { elder: 'long', smith: 'messy', quartermaster: 'messy', healer: 'braid', jeweler: 'twin', keeper: 'bob', traveler: 'long', farmer: 'messy', ranger: 'pony', seer: 'long' }[role] || (role === 'guard' ? ['spiky', 'messy', 'pony'][seed % 3] : HAIRSTYLES[(Math.abs((look.hair ?? 0) ^ (topC >> 3)) + seed) % HAIRSTYLES.length]);
+    let hs = role === 'honor' ? 'spiky' : look.hairStyle ?? (fem ? ['long', 'twin', 'pony', 'braid', 'bob'] : ['spiky', 'messy', 'pony', 'spiky'])[seed % (fem ? 5 : 4)];
+    if (npc && role) hs = { elder: 'long', smith: 'messy', quartermaster: 'messy', healer: 'braid', jeweler: 'twin', chronicler: 'long', honor: 'spiky', keeper: 'bob', traveler: 'long', farmer: 'messy', ranger: 'pony', seer: 'long' }[role] || (role === 'guard' ? ['spiky', 'messy', 'pony'][seed % 3] : HAIRSTYLES[(Math.abs((look.hair ?? 0) ^ (topC >> 3)) + seed) % HAIRSTYLES.length]);
     const covered = !!((look.head && !(look.gear && !look.gear.helmet)) || look.hood || look.hat);
     const tieM = mat(tier >= 2 ? trimC : [0xd02a2a, 0xffffff, 0x2a6ad8, 0xffc0d8][seed % 4]);
     buildHair(K, H, parts, HAIRSTYLES.includes(hs) ? hs : 'spiky', hairM, covered, tieM, tmat(hairCapTex(hairC)));
@@ -1456,6 +1524,31 @@ export function buildHumanoid(look) {
   if (role === 'healer' && !look.hat && !look.hood) headgear('scarf', 0xffffff, trimC, 0, K, H);
   if (role === 'jeweler') { for (const s of [-1, 1]) A(H, goldTrim, C.sph(0.025, 8, 6), [s * 0.29, -0.09, 0.01]); }
   if (role === 'keeper') { const gl = mat(0x6a4a2a); for (const s of [-1, 1]) A(H, gl, C.tor(0.06, 0.008, 4, 16), [s * 0.1, 0.0, 0.29], [0, s * 0.25, 0], 1, true); A(H, gl, C.box(0.06, 0.008, 0.008), [0, 0.01, 0.3], [0, 0, 0], 1, true); }
+  // jewelry hints: pendant on the chest, earring glint (look.gear.necklace / earring|earrings)
+  if (look.gear && !look.monster) {
+    const nk = jewelKey(look.gear.necklace), ek = jewelKey(look.gear.earring || look.gear.earrings);
+    if (nk) { const [, gc] = JEWEL_PAL[nk], mm = gold, gm2 = mat(gc, { emissive: gc, ei: 1.3 }); // chain shares the trim-metal draw call
+      A(chest, mm, C.tor(0.15, 0.007, 4, 24), [0, 1.6, 0.09], [Math.PI / 2 + 0.55, 0, 0], [1, 1.25, 1]);
+      A(chest, mm, C.tor(0.04, 0.009, 4, 12), [0, 1.47, 0.315]); A(chest, gm2, nk === 'unique' ? C.oct(0.045) : C.sph(0.03, 8, 6), [0, 1.47, 0.32], [0, 0, 0], nk === 'unique' ? [1, 1.4, 0.6] : [1, 1.15, 0.6]); }
+    if (ek) { const [, gc] = JEWEL_PAL[ek], gm2 = mat(gc, { emissive: gc, ei: 1.3 }); for (const s of [-1, 1]) { A(H, gm2, C.oct(0.022), [s * 0.292, -0.11, 0.01], [0, 0, 0], [1, 1.4, 1], true); } }
+  }
+  if (role === 'chronicler') { // scholar: spectacles, quill, scholar's cap, floating hourglass
+    const gl = mat(0xc8a040, { metal: true }); for (const s of [-1, 1]) A(H, gl, C.tor(0.06, 0.008, 4, 16), [s * 0.1, 0.0, 0.29], [0, s * 0.25, 0], 1, true); A(H, gl, C.box(0.06, 0.008, 0.008), [0, 0.01, 0.3], [0, 0, 0], 1, true);
+    const cap = mat(darken(topC, 0.6)); A(H, cap, C.cyl(0.36, 0.3, 0.1, 22), [0.0, 0.3, -0.02], [-0.12, 0, -0.1], [1, 1, 1]); A(H, cap, C.box(0.62, 0.03, 0.62), [0.0, 0.36, -0.02], [-0.12, 0.6, -0.1]); A(H, gl, C.sph(0.035, 8, 6), [0.0, 0.39, 0.0]); A(H, gl, strandGeo([[0, 0, 0], [0.16, -0.02, 0.1], [0.28, -0.2, 0.16]], 0.014, 0.014, 1, 4, 5), [0, 0.39, 0.0]); A(H, gl, C.sph(0.03, 6, 5), [0.28, 0.19, 0.16]);
+    A(H, mat(0xf4f0e4), strandGeo([[0, 0, 0], [0.04, 0.12, -0.04], [0.05, 0.26, -0.1]], 0.03, 0.005, 0.25, 5, 6), [0.27, 0.06, -0.03], [0, 0, -0.3]);
+    const hg = pivot(0.62, 1.75, 0.18); hg.scale.setScalar(1.9); chest.add(hg); parts.tome = hg; // reuse the floating-tome bob
+    const glass = mat(0xd8f0ff, { opacity: 0.55 }), sand = mat(0xf2c870, { emissive: 0xc89030, ei: 0.5 });
+    A(hg, gl, C.cyl(0.08, 0.08, 0.02, 12), [0, 0.13, 0]); A(hg, gl, C.cyl(0.08, 0.08, 0.02, 12), [0, -0.13, 0]); for (let i = 0; i < 3; i++) A(hg, gl, C.cyl(0.008, 0.008, 0.26, 4), [Math.cos(i * 2.09) * 0.07, 0, Math.sin(i * 2.09) * 0.07]);
+    A(hg, glass, C.cone(0.06, 0.12, 12), [0, 0.06, 0], [Math.PI, 0, 0], 1, true); A(hg, glass, C.cone(0.06, 0.12, 12), [0, -0.06, 0], [0, 0, 0], 1, true); A(hg, sand, C.cone(0.045, 0.06, 10), [0, -0.09, 0]); A(hg, sand, C.cone(0.03, 0.04, 10), [0, 0.04, 0], [Math.PI, 0, 0]);
+    const bk = pivot(-0.04, -0.33, 0.12); parts.foreL.add(bk); bk.rotation.set(-1.1, 0, 0.1); A(bk, mat(0x3a2a6a), C.rbox(0.28, 0.06, 0.36, 0.02)); A(bk, mat(0xf5ecd0), C.box(0.26, 0.05, 0.34), [0, 0.004, 0.006]); A(bk, gl, plaque(0.08, 0.1, 0.012), [0, 0.034, 0], [-Math.PI / 2, 0, 0]);
+    const hb = pivot(0.25, 0.98, 0.14); body.add(hb); A(hb, gl, C.cyl(0.035, 0.035, 0.012, 10), [0, 0.06, 0]); A(hb, gl, C.cyl(0.035, 0.035, 0.012, 10), [0, -0.06, 0]); A(hb, sand, C.cone(0.03, 0.06, 8), [0, -0.03, 0]); A(hb, glass, C.cone(0.03, 0.06, 8), [0, 0.03, 0], [Math.PI, 0, 0], 1, true);
+  }
+  if (role === 'honor') { // veteran: eye patch + scar, medals, war-horn
+    const blk = mat(0x1a1416); A(H, blk, C.sph(0.06, 10, 8), [0.1, 0.0, 0.265], [0, 0.3, 0], [1, 0.85, 0.35], true); A(H, blk, C.tor(0.295, 0.008, 4, 28, Math.PI * 0.9), [0, 0.06, 0.0], [0.25, 0, -0.35], 1, true);
+    A(H, mat(0xc07a70), C.box(0.012, 0.14, 0.01), [-0.12, -0.02, 0.272], [0, -0.3, 0.3], 1, true);
+    for (let i = 0; i < 3; i++) { const mc = [0xf2c040, 0xc8ccd4, 0xb07a3a][i]; A(chest, mat([0xa8242c, 0x2a4ad8, 0x2a8a3a][i]), C.box(0.035, 0.05, 0.01), [-0.18 + i * 0.045, 1.5, 0.3], [0, -0.3, 0], 1, true); A(chest, mat(mc, { metal: true }), C.cyl(0.018, 0.018, 0.008, 10), [-0.18 + i * 0.045, 1.45, 0.305], [Math.PI / 2, 0, -0.3], 1, true); }
+    const hn = pivot(-0.3, 1.0, 0.0); body.add(hn); hn.rotation.set(0, 0, 0.3); A(hn, mat(0xe8dcc0), strandGeo([[0, 0, 0], [0.04, -0.12, 0.02], [0.0, -0.26, 0.04], [-0.08, -0.32, 0.04]], 0.05, 0.015, 1, 8, 8)); A(hn, mat(0xb08850, { metal: true }), C.tor(0.05, 0.01, 4, 12), [0, -0.01, 0], [Math.PI / 2, 0, 0]);
+  }
   H.scale.setScalar(look.monster ? 1.05 : 1.32);
   chest.add(H);
   if (role === 'elder') { // walking staff
@@ -1563,7 +1656,14 @@ export function buildHumanoid(look) {
   }
   K.bake();
   const detail = K.detail; if (parts.weapon?.userData.detail) detail.push(...parts.weapon.userData.detail);
-  if (look.outline) addOutline(body, detail);
+  if (look.outline) {
+    const hulls = []; addOutline(body, hulls);
+    // hard draw-call budget (phones): drop the ink hulls of the smallest parts first until the character fits in 90 meshes
+    let n = 0; root.traverse((o) => { if (o.isMesh) n++; });
+    if (n > 90) { hulls.forEach((h) => { h.geometry.boundingSphere || h.geometry.computeBoundingSphere(); }); hulls.sort((a, b) => a.geometry.boundingSphere.radius - b.geometry.boundingSphere.radius);
+      while (n > 90 && hulls.length) { const h = hulls.shift(); h.parent.remove(h); n--; } }
+    detail.push(...hulls);
+  }
   body.scale.setScalar(look.scale ?? 1);
   if (hero) parts.hero = true;
   parts.seed = (seed * 1.37 + (look.hair ?? 0) % 7) % 10;
@@ -1603,7 +1703,7 @@ export function animate(group, st) {
   }
   if (parts.tome) { parts.tome.position.y = (parts.tome.userData.y0 ??= parts.tome.position.y) + Math.sin(t * 1.9) * 0.06; parts.tome.rotation.y = Math.sin(t * 0.8) * 0.3; }
   if (parts.wings) { parts.wings.rotation.y = 0; parts.wings.scale.x = 1 + Math.sin(t * 1.6) * 0.06; }
-  if (parts.banner) parts.banner.rotation.z = Math.sin(t * 1.3) * 0.03;
+  if (parts.banner) parts.banner.rotation.z = (parts.banner.userData.rz ??= parts.banner.rotation.z) + Math.sin(t * 1.3) * 0.03;
   if (parts.shadowFx) { const a = parts.shadowFx.geometry.attributes.position; for (let i = 0; i < a.count; i++) { const k = (t * 0.35 + i / a.count) % 1, ang = i * 2.39 + t * 0.6; a.setXYZ(i, Math.cos(ang) * (0.35 + 0.25 * k), 0.15 + k * 1.9, Math.sin(ang) * (0.3 + 0.25 * k)); } a.needsUpdate = true; }
   if (parts.orbit) { parts.orbit.rotation.y = t * 0.9; parts.orbit.position.y = (parts.orbit.userData.y0 ??= parts.orbit.position.y) + Math.sin(t * 1.7) * 0.05; }
   if (parts.ribbon) { const cv = Math.min(1, v / 6); parts.ribbon.rotation.x = cv * (1.0 + Math.sin(t * 12) * 0.12) + (1 - cv) * (0.05 + Math.sin(t * 1.6) * 0.06); parts.ribbon.rotation.z = Math.sin(t * 2.1) * 0.1; }

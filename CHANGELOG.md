@@ -2,6 +2,13 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-11 — v0.9.4: Smarter auto-play paths, busier dungeons, story level caps
+- Auto-play now plans paths down the middle of corridors, avoids walls and props, unsticks itself, and learns trouble spots.
+- Props between the camera and your hero fade out. Collisions now match what you see (crystals, pillars, houses, crates).
+- Dungeons: about 1.8× the monsters in packs, normal monsters respawn in 45–60 seconds.
+- Story level caps (Lv 10 / 17 / 25 / 35): kill XP drops to 20% until you finish the chapter's story finale. XP now scales with monster level (grey/green monsters give less).
+- Target frame level colours; story-cap message with a Go button on the XP bar; leaderboard panel ready for PvP.
+
 ## 2026-12-11 — v0.9.3: Map travel, bigger bags, new monsters, one device at a time
 - New map: painted zone view with NPC icons, quest markers and monster camps; tap anywhere to walk there. World tab: tap a zone or dungeon to travel.
 - Bag has a second page (64 slots). Bulk sell at the blacksmith by rarity, item locks, and upgrade arrows (green = better, grey = better at a higher level).
