@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-11 — v0.9.1: Auto-play and phone layout polish
+- Auto-play: tap AUTO (or Z) in a hunting zone and your hero hunts nearby monsters, uses skills and potions, and stops when you move.
+- Phone HUD: compact button grid beside the skills, target bar at top-centre, skill/stat point badge, full zone names.
+- Nameplates stay small, never clip off the screen edge, and hide when a creature is off screen.
+
 ## 2026-12-11 — v0.9.0: Accounts, skill trees, promotions, phone layout
 - Class promotions at level 26 through a questline (Gladiator, Paladin, Hawkeye, Wizard); fighters choose sword & shield, greatsword or greataxe.
 - Questline and XP rebalanced: about 54 hours to reach level 35, 75 quests.

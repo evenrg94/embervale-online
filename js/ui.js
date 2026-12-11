@@ -14,7 +14,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.9.0';
+export const VERSION = 'v0.9.1';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -41,6 +41,9 @@ export function initHud() {
   if (bt) { bt.innerHTML = glyph('target', 'gly'); bt.classList.toggle('hidden', !G.cycleTarget); bt.onclick = (ev) => { ev.stopPropagation(); G.cycleTarget?.(1); }; }
   $('target').onclick = () => G.cycleTarget?.(1);
   const pg = $('btnPage'); if (pg) pg.onclick = (ev) => { ev.stopPropagation(); setHotbarPage(hbPage ? 0 : 1); };
+  const ab = $('autoBtn'); if (ab) { ab.classList.toggle('hidden', !G.toggleAutoPlay); ab.onclick = (ev) => { ev.stopPropagation(); G.toggleAutoPlay?.(); last.ap = null; }; }
+  G.onAutoPlay = () => { const b = $('autoBtn'); if (b) b.classList.toggle('on', !!G.autoPlay); last.ap = !!G.autoPlay; if (panelKind === 'sys') renderPanel(); };
+  const pl = $('ptsPill'); if (pl) pl.onclick = () => openPanel(G.s.skillPoints ? 'skills' : 'char');
   const aw = $('awBanner'); if (aw) aw.onclick = () => { G.cancelAutoWalk?.(); aw.classList.add('hidden'); };
   G.onStatsChanged = statsChanged;
   ptsSeen = { st: s.statPoints || 0, sk: s.skillPoints || 0 };
@@ -74,11 +77,14 @@ export function updateHud() {
   const t = G.target;
   if (t && !t.dead) {
     $('target').classList.remove('hidden'); $('target').classList.toggle('boss', !!t.boss);
-    set('tgName', 't', `${t.name} · Lv ${t.lvl}`);
+    { const k = t.name + '|' + t.lvl; if (last.tgn !== k) { last.tgn = k; $('tgName').innerHTML = `${esc(t.name)} <small class="tlv">Lv ${t.lvl}</small>`; } }
     set('tgU', 'w', (t.hp / t.maxHp * 100).toFixed(1) + '%'); set('tgT', 't', `${fmt(Math.max(0, t.hp))} / ${fmt(t.maxHp)}`);
   } else $('target').classList.add('hidden');
   // unspent points, auto-walk banner, target debuffs
-  set('cdot', 'c', (s.statPoints || 0) > 0); set('sdot', 'c', (s.skillPoints || 0) > 0);
+  set('cdot', 'c', (s.statPoints || 0) > 0); set('sdot', 'c', (s.skillPoints || 0) > 0); set('cdot', 't', s.statPoints || ''); set('sdot', 't', s.skillPoints || '');
+  const pp = `${s.skillPoints ? `<b>${s.skillPoints}</b> skill` : ''}${s.skillPoints && s.statPoints ? ' · ' : ''}${s.statPoints ? `<b>${s.statPoints}</b> stat` : ''}`;
+  if (last.pp !== pp) { last.pp = pp; const el = $('ptsPill'); if (el) { el.innerHTML = pp ? `✦ ${pp} point${(s.skillPoints || 0) + (s.statPoints || 0) > 1 ? 's' : ''}` : ''; el.classList.toggle('hidden', !pp); } }
+  const ab = $('autoBtn'); if (ab) { set('autoBtn', 'c', !!G.toggleAutoPlay); if (last.ap !== !!G.autoPlay) { last.ap = !!G.autoPlay; ab.classList.toggle('on', last.ap); } }
   ptsSeen = { st: s.statPoints || 0, sk: s.skillPoints || 0 };
   const aw = G.autoWalkState?.();
   set('awBanner', 'c', !!aw?.active); if (aw?.active) set('awText', 't', `Auto-walking to ${aw.label || 'destination'}…`);
@@ -461,6 +467,16 @@ function label(x, a, b, t, c) {
   x.lineWidth = 4; x.strokeStyle = '#000c'; x.strokeText(t, a, b); x.fillStyle = c; x.fillText(t, a, b); x.textAlign = 'center';
 }
 
+// ---- auto-play settings: renders whatever G.settings.autoPlay* knobs exist ----
+function autoPlaySettings(st) {
+  if (!G.toggleAutoPlay) return '';
+  const pick = (k, opts, unit) => `<div class="row"><span class="aplab">${{ autoHpPct: 'Drink HP potion below', autoRadius: 'Hunting radius' }[k]}</span>${opts.map((o) => `<button class="btn sm ${st[k] === o ? 'pri' : ''}" data-act="apset" data-k="${k}" data-v="${o}">${o}${unit}</button>`).join('')}</div>`;
+  return `<div class="sect">Auto-play</div>
+    <div class="row"><button class="btn sm ${G.autoPlay ? 'pri' : ''}" data-act="aptoggle">Auto-play: ${G.autoPlay ? 'On' : 'Off'}</button><span class="soft" style="font-size:12px">Also the AUTO button by the attack button (Z on desktop). Not in towns or PvP.</span></div>
+    ${pick('autoHpPct', [25, 40, 55, 70], '%')}
+    ${pick('autoRadius', [15, 30, 45, 60], 'm')}
+    <div class="row"><span class="aplab">Use skills</span><button class="btn sm ${st.autoSkills ? 'pri' : ''}" data-act="apset" data-k="autoSkills">${st.autoSkills ? 'On' : 'Off'}</button></div>`;
+}
 // ---- system ----
 function pSys() {
   const st = G.settings;
@@ -472,6 +488,7 @@ function pSys() {
     <div class="sect">Gameplay</div>
     <div class="row"><button class="btn sm ${st.autoAttack ? 'pri' : ''}" data-act="autoatk">Auto-attack: ${st.autoAttack ? 'On' : 'Off'}</button></div>
     <p class="soft" style="font-size:12px">With auto-attack on, your hero keeps fighting the current target (and picks the next nearby foe) without holding the attack button.</p>
+    ${autoPlaySettings(st)}
     <div class="sect">Account</div>
     <div class="row"><button class="btn sm" data-act="savenow">💾 Save now</button><button class="btn sm" data-act="title">👥 Switch character</button><button class="btn sm" data-act="unstuck">🆘 Unstuck</button><button class="btn sm" data-act="xfer">⇄ Transfer heroes</button></div>
     <p class="soft" style="font-size:12px">${Net.status()}</p>
@@ -734,6 +751,8 @@ function act(a, d) {
     case 'stcancel': statDraft = {}; renderPanel(); return;
     case 'stauto': statDraft = {}; G.allocRecommended?.(); renderPanel(); return;
     case 'streset': { if (sub?.resetArm !== true && !G._resetArm) { G._resetArm = true; G.toast(`Tap Reset again to confirm (${fmt(G.resetStatsCost?.() || 0)} gold)`); setTimeout(() => { G._resetArm = false; }, 4000); return; } G._resetArm = false; statDraft = {}; if (G.resetStats?.()) G.toast('Stat points refunded.'); renderPanel(); return; }
+    case 'aptoggle': G.toggleAutoPlay?.(); renderPanel(); return;
+    case 'apset': { const k = d.k, v = G.settings[k]; G.settings[k] = typeof v === 'boolean' ? !v : +d.v; G.writeStore(); renderPanel(); return; }
     case 'autoatk': G.settings.autoAttack = !G.settings.autoAttack; G.writeStore(); renderPanel(); G.toast(`Auto-attack ${G.settings.autoAttack ? 'on' : 'off'}`); return;
     case 'autowalk': closePanel(); G.autoWalkQuest?.(d.id); return;
     case 'shadows': G.settings.shadows = !G.settings.shadows; G.writeStore(); G.applyQuality(); renderPanel(); return;
