@@ -2,7 +2,14 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
-## Unreleased (in development)
+## 2026-12-11 — v0.9.0: Accounts, skill trees, promotions, phone layout
+- Class promotions at level 26 through a questline (Gladiator, Paladin, Hawkeye, Wizard); fighters choose sword & shield, greatsword or greataxe.
+- Questline and XP rebalanced: about 54 hours to reach level 35, 75 quests.
+- Phone layout cleaned up: tidy skill buttons, separate Talk button, compact collapsible quest tracker, messages no longer cover the tracker, map labels no longer cut off, full-screen home-screen app fixed, version number on title screen.
+- Your own name tag hidden; overlapping NPC names move or fade; far monster names hidden.
+- Slimmer, layered hair for every style; thicker shield.
+- Guest heroes carry over when you register an account.
+- Hero import accepts codes with extra spaces or line breaks.
 - Real accounts: register, log in, password reset.
 - Admin portal for the owner: players, support tools, drop and combat tracking, bug reports.
 - Stat points and skill points on level-up, expanded skill trees for every class.

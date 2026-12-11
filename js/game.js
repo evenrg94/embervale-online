@@ -24,7 +24,7 @@ G.NPC_ZONE = NPC_ZONE;
 function loadStore() { try { return JSON.parse(localStorage.getItem(STORE)) || { chars: [], settings: {} }; } catch { return { chars: [], settings: {} }; } }
 G.store = loadStore();
 G.store.settings ||= {};
-G.settings = Object.assign({ quality: 'high', shadows: true, camDist: 13, autoAttack: true }, G.store.settings);
+G.settings = Object.assign({ quality: 'high', shadows: true, camDist: 13, autoAttack: true, autoRadius: 30, autoSkills: true, autoHpPct: 40 }, G.store.settings);
 if (!G.store.settings.gfx2) { G.settings.quality = 'high'; G.settings.shadows = true; G.settings.gfx2 = 1; } // graphics upgrade: start everyone on High
 G.writeStore = () => { try { G.store.settings = G.settings; localStorage.setItem(STORE, JSON.stringify(G.store)); } catch (e) { console.warn(e); } };
 G.saveNow = () => {
@@ -508,6 +508,7 @@ function clearZone() {
 }
 G.loadZone = (key, at) => {
   const prev = G.s.zone;
+  if (AP && prev !== key) stopAutoPlay('zone', 'Auto-play off (left the area)');
   G.dismount?.();
   clearZone();
   const Z = D.ZONES[key];
@@ -927,7 +928,7 @@ G.gainXp = gainXp;
 
 function playerDie(src) {
   const p = G.p, s = G.s;
-  p.dead = true; p.hp = 0; G.target = null; G.p.auto = false; G.cancelAutoWalk?.();
+  p.dead = true; p.hp = 0; G.target = null; G.p.auto = false; G.cancelAutoWalk?.(); if (AP) stopAutoPlay('death', 'Auto-play off (you died)');
   s.deaths++;
   let msg = `Slain by ${src?.name || 'something nasty'}.`;
   if (!G.Z.pvp && s.level < D.LEVEL_CAP) {
@@ -1471,6 +1472,115 @@ function updateAutoWalk(dt) {
   return moved;
 }
 
+
+// ================= AUTO-PLAY (auto-hunt around an anchor) =================
+let AP = null;
+Object.defineProperty(G, 'autoPlay', { get: () => !!AP, configurable: true });
+G.autoPlayState = () => ({ active: !!AP, anchor: AP ? { ...AP.anchor } : null, radius: G.settings.autoRadius, retreating: !!AP?.retreat });
+const potCount = (pre) => [1, 2, 3, 4].reduce((n, t) => n + (D.CONSUMABLES[pre + t].lvl <= G.s.level ? G.count('cons', pre + t) : 0), 0);
+function stopAutoPlay(reason, msg) {
+  if (!AP) return;
+  AP = null; G.p && (G.p.auto = false);
+  G.toast(msg || 'Auto-play off');
+  track('autoplay', { on: false, reason: reason || 'manual', zone: G.s?.zone, lvl: G.s?.level });
+  G.onAutoPlay?.();
+}
+G.stopAutoPlay = stopAutoPlay;
+G.toggleAutoPlay = (on) => {
+  if (on == null) on = !AP;
+  if (!on) { stopAutoPlay('toggle'); return false; }
+  if (AP) return true;
+  const p = G.p; if (!p || p.dead || !G.s) return false;
+  if (G.Z.safe) { G.toast('Auto-play works in hunting grounds, not in town.'); return false; }
+  if (G.Z.pvp) { G.toast('Auto-play is not allowed in PvP zones.'); return false; }
+  G.cancelAutoWalk(); G.walkTo = null; G.queued = null;
+  AP = { anchor: { x: p.pos.x, z: p.pos.z }, zone: G.s.zone, think: 0, gt: 0, retreat: false, home: false };
+  G.toast(`Auto-play on <span style="font-size:13px;color:#cdb">(hunting within ${G.settings.autoRadius}m)</span>`);
+  track('autoplay', { on: true, zone: G.s.zone, lvl: G.s.level });
+  G.onAutoPlay?.();
+  return true;
+};
+function questMobKeys() {
+  const keys = new Set();
+  for (const [id, a] of Object.entries(G.s.quests.active)) Q[id].obj.forEach((o, i) => {
+    if (questObjProgress(id, i) >= (o.n || 1)) return;
+    if (o.t === 'kill') keys.add(o.m === '*' ? (NPC_ZONE[Q[id].giver] === G.s.zone ? '*' : null) : o.m);
+    if (o.t === 'collect') o.from.forEach((k) => keys.add(k));
+  });
+  return keys;
+}
+function apPickTarget() {
+  const p = G.p, A = AP.anchor, R = G.settings.autoRadius, lv = G.s.level, qk = questMobKeys();
+  let best = null, bs = 1e9;
+  for (const e of G.ents) {
+    if (e.kind !== 'mob' || e.dead || !e.mesh.visible || e.returning) continue;
+    const attacking = e.target === 'player';
+    if (!attacking) {
+      if (e.boss || e.def.elite || e.lvl > lv + 3) continue;
+      if (Math.hypot(e.pos.x - A.x, e.pos.z - A.z) > R) continue;
+    } else if (dist2(e.pos, p.pos) > R) continue;
+    const sc = dist2(e.pos, p.pos) - (attacking ? 1000 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
+    if (sc < bs) { bs = sc; best = e; }
+  }
+  return best;
+}
+function apUseSkills(t) {
+  if (!G.settings.autoSkills || G.gcd > now()) return;
+  const p = G.p, hpF = p.hp / p.maxHp, mpF = p.mp / p.maxMp;
+  const attackers = G.ents.filter((e) => hostile(e) && e.target === 'player').length;
+  for (let i = 0; i < 9; i++) {
+    const sk = G.skills?.[i];
+    if (!sk || sk.empty || sk.locked || sk.passive || !sk.id) continue;
+    if ((G.cds[sk.id] || 0) > now() || p.mp < sk.mp) continue;
+    if (sk.wreq && G.st.wtype !== sk.wreq) continue;
+    let use = false;
+    switch (sk.kind) {
+      case 'buff': use = !!t && !G.buffs.some((b) => b.id === sk.id); break;
+      case 'heal': use = hpF < 0.6; break;
+      case 'shield': use = hpF < 0.7 && !G.buffs.some((b) => b.shield > 0); break;
+      case 'mana': use = mpF < 0.3; break;
+      case 'taunt': use = attackers >= 2; break;
+      case 'dash': use = false; break;
+      case 'aoeSelf': use = !!t && dist2(p.pos, t.pos) <= (sk.radius || 4); break;
+      default: use = !!t && dist2(p.pos, t.pos) <= (sk.range || 3); // single, cone, aoeTarget, line, chain
+    }
+    if (use) { G.castSkill(i); if (G.cds[sk.id] > now()) return; }
+  }
+}
+// Called every frame while auto-play is on (no manual input, no auto-walk). Returns true if it moved the hero itself.
+function updateAutoPlay(dt) {
+  const p = G.p, st = G.st;
+  if (p.dead) { stopAutoPlay('death'); return false; }
+  if (G.s.zone !== AP.zone || G.Z.safe || G.Z.pvp) { stopAutoPlay('zone'); return false; }
+  if (G.freeSlots() === 0) { stopAutoPlay('bagfull', 'Auto-play stopped: your bag is full.'); return false; }
+  AP.gt += dt;
+  // potions
+  const hpPct = p.hp / p.maxHp * 100;
+  if (hpPct < G.settings.autoHpPct && G.potCd <= now() && potCount('hp') > 0) G.usePot('h');
+  if (p.mp / p.maxMp < 0.25 && G.potCd <= now() && potCount('mp') > 0) G.usePot('m');
+  if (!AP.retreat && hpPct < 30 && potCount('hp') === 0) { AP.retreat = true; G.target = null; p.auto = false; G.toast('Out of healing potions! Retreating…'); }
+  const A = AP.anchor, dA = Math.hypot(p.pos.x - A.x, p.pos.z - A.z);
+  if (AP.retreat) {
+    if (dA < 2.5) { stopAutoPlay('nopots', 'Auto-play stopped: out of healing potions.'); return false; }
+    return apMoveTo(A, dt);
+  }
+  // target
+  AP.think -= dt;
+  let t = G.target && hostile(G.target) && G.target.kind === 'mob' ? G.target : null;
+  if (t && t.target !== 'player' && Math.hypot(t.pos.x - A.x, t.pos.z - A.z) > G.settings.autoRadius + 8) t = null; // don't chase out of the area
+  if (!t || AP.think <= 0) { AP.think = 0.4; const n = apPickTarget(); if (!t || (n && n.target === 'player' && t.target !== 'player')) t = n; }
+  if (t) { G.target = t; G.selNpc = null; p.auto = true; AP.home = false; apUseSkills(t); return false; }
+  G.target = null; p.auto = false;
+  apUseSkills(null); // buffs/heals while idle
+  if (dA > 4 || AP.home) { AP.home = dA > 1.5; return AP.home ? apMoveTo(A, dt) : false; }
+  return false;
+}
+function apMoveTo(g, dt) {
+  const p = G.p; const d = Math.hypot(g.x - p.pos.x, g.z - p.pos.z); if (d < 0.5) return false;
+  const [ux, uz] = steerDir(g.x, g.z); const step = Math.min(G.st.move * (G.mount ? 1.65 : 1) * dt, d);
+  const ok = tryMove(ux * step, uz * step); if (ok) p.yaw = Math.atan2(ux, uz); return ok;
+}
+
 // ================= INPUT =================
 const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickAt(cx, cy) {
@@ -1543,6 +1653,7 @@ function selectEnt(e) {
     if (k === 'q') G.usePot('h'); if (k === 'e') G.usePot('m');
     if (k === 'f') G.interact();
     if (k === 'r') G.toggleMount();
+    if (k === 'z') G.toggleAutoPlay();
     if (k === 'tab') { ev.preventDefault(); G.cycleTarget(ev.shiftKey ? -1 : 1); }
     const map = { c: 'char', b: 'bag', i: 'bag', k: 'skills', l: 'quests', j: 'quests', m: 'map' };
     if (map[k]) UI.openPanel(map[k]);
@@ -1575,42 +1686,71 @@ function openNpc(e) {
 }
 
 
-// ================= NAMEPLATES: range, min size, de-overlap =================
-// Monster plates: only within 25m, or when targeted / attacking you / soft-targeted. Text kept >= ~12px tall.
-// Overlapping plates: the lower-priority one is lifted (up to 2 steps), else faded.
-const _pw = new THREE.Vector3(), _ps = new THREE.Vector3(), _pc = new THREE.Vector3();
+// ================= NAMEPLATES: range, constant screen size, de-overlap, keep on screen =================
+// Monster plates: only within 25m, or when targeted / attacking you / soft-targeted.
+// Every plate is scaled so its name text stays ~12-18px tall at any distance (clamped both ways).
+// Overlapping plates: the lower-priority one is lifted (up to 2 steps), else faded. Plates are nudged back inside the screen.
+const _pw = new THREE.Vector3(), _pc = new THREE.Vector3(), _camR = new THREE.Vector3(), _camU = new THREE.Vector3();
+const PLATE_TEXT_MIN = 11, PLATE_TEXT_MAX = 15, PLATE_TEXT_FRAC = 0.42; // name text ≈ 42% of the sprite height
+// width of a plate's text as a fraction of the 512px plate canvas (same fonts as models.nameplate)
+const _plateW = new Map(); let _mctx = null;
+function plateFrac(e) {
+  const key = e.plate.uuid; let f = _plateW.get(key); if (f) return f;
+  _mctx ||= document.createElement('canvas').getContext('2d');
+  _mctx.font = 'bold 52px system-ui, sans-serif'; let w = _mctx.measureText(e.name || '').width + 12;
+  const sub = e.kind === 'npc' ? D.NPCS[e.id]?.title : e.kind === 'mob' ? `Lv ${e.lvl}${e.def.boss ? ' · BOSS' : e.def.elite ? ' · Elite' : ''}` : `Lv ${e.lvl} ${D.CLASSES[e.cls]?.name || ''}`;
+  if (sub) { _mctx.font = '600 36px system-ui, sans-serif'; w = Math.max(w, _mctx.measureText(sub).width + 10); }
+  f = Math.min(1, w / 512); if (_plateW.size > 400) _plateW.clear(); _plateW.set(key, f); return f;
+}
 function declutterPlates() {
   const list = [], P = G.p.pos, H = innerHeight, W = innerWidth;
   const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  camera.matrixWorld.extractBasis(_camR, _camU, _pc);
   for (const e of G.ents) {
     const pl = e.plate; if (!pl) continue;
-    pl.userData.baseY ??= pl.position.y; pl.userData.baseS ??= pl.scale.x;
+    const u = pl.userData;
+    if (u.baseY == null) { u.baseY = pl.position.y; u.baseS = pl.scale.x; }
     const important = e === G.target || e === G.softTarget || e === G.selNpc || e.target === 'player' || e.boss;
     const d = dist2(e.pos, P);
-    let show = !e.dead && e.mesh.visible && (e.kind === 'npc' ? d < 45 : important || d < 25);
+    const show = !e.dead && e.mesh.visible && (e.kind === 'npc' ? d < 45 : important || d < 25);
     pl.visible = show; if (!show) continue;
-    pl.position.y = pl.userData.baseY;
+    pl.position.set(0, u.baseY, 0);
     const ps = e.mesh.scale.y || 1;
-    pl.getWorldPosition(_pw); _pc.copy(_pw).project(camera); if (_pc.z > 1) { pl.visible = false; continue; }
-    const camD = camera.position.distanceTo(_pw);
-    const worldH = pl.userData.baseS / 4 * ps; // sprite height (world units, incl. parent scale)
-    let hPx = worldH / (2 * camD * tanH) * H;
-    const textPx = hPx * 0.42, k = textPx < 12 ? Math.min(2.6, 12 / Math.max(1, textPx)) : 1;
-    pl.scale.set(pl.userData.baseS * k, pl.userData.baseS / 4 * k, 1); hPx *= k;
-    const sx = (_pc.x * 0.5 + 0.5) * W, sy = (-_pc.y * 0.5 + 0.5) * H, wPx = hPx * 4 * 0.7; // text rarely fills the full canvas width
-    list.push({ e, pl, sx, sy, w: wPx, h: hPx * 0.8, pri: (e === G.target ? 0 : important ? 1 : e.kind === 'npc' ? 2 : 3) * 1000 + d, ps, worldH: worldH * k });
+    // hide the plate when the creature itself is off screen
+    _pc.set(e.pos.x, e.pos.y + 0.5, e.pos.z).project(camera);
+    if (_pc.z > 1 || Math.abs(_pc.x) > 1.02 || Math.abs(_pc.y) > 1.02) { pl.visible = false; continue; }
+    e.mesh.updateMatrixWorld(); pl.getWorldPosition(_pw); _pc.copy(_pw).project(camera); if (_pc.z > 1) { pl.visible = false; continue; }
+    const camD = Math.max(0.5, camera.position.distanceTo(_pw));
+    const pxPerWorld = H / (2 * camD * tanH);
+    const worldH0 = (u.baseS / 4) * ps; // sprite height in world units at scale 1 (incl. parent scale)
+    const textPx = worldH0 * pxPerWorld * PLATE_TEXT_FRAC;
+    const k = clamp(textPx, PLATE_TEXT_MIN, PLATE_TEXT_MAX) / textPx;
+    pl.scale.set(u.baseS * k, (u.baseS / 4) * k, 1);
+    const hPx = worldH0 * k * pxPerWorld;
+    const sx = (_pc.x * 0.5 + 0.5) * W, sy = (-_pc.y * 0.5 + 0.5) * H;
+    list.push({ e, pl, sx, sy, w: hPx * 4 * plateFrac(e), h: hPx * 0.8, pri: (e === G.target ? 0 : important ? 1 : e.kind === 'npc' ? 2 : 3) * 1000 + d, pxPerWorld, hPx });
   }
   list.sort((a, b) => a.pri - b.pri);
   const placed = [];
   const hit = (r) => placed.some((q) => Math.abs(q.sx - r.sx) < (q.w + r.w) / 2 && Math.abs(q.sy - r.sy) < (q.h + r.h) / 2);
+  const pad = 4;
   for (const r of list) {
+    // keep inside the screen
+    const dxPx = clamp(r.sx, r.w / 2 + pad, W - r.w / 2 - pad) - r.sx, dyPx0 = clamp(r.sy, r.h / 2 + pad, H - r.h / 2 - pad) - r.sy;
+    r.sx += dxPx; r.sy += dyPx0;
     let step = 0;
     while (hit(r) && step < 2) { step++; r.sy -= r.h; }
-    if (step) r.pl.position.y = r.pl.userData.baseY + step * (r.worldH * 0.8) / r.ps;
+    const dyPx = dyPx0 - step * r.h;
+    if (dxPx || dyPx) {
+      _pw.set(0, 0, 0); r.pl.position.set(0, r.pl.userData.baseY, 0); r.pl.getWorldPosition(_pw);
+      _pw.addScaledVector(_camR, dxPx / r.pxPerWorld).addScaledVector(_camU, -dyPx / r.pxPerWorld);
+      r.pl.position.copy(r.pl.parent.worldToLocal(_pw));
+    }
     r.pl.material.opacity = hit(r) ? 0.25 : 1;
     placed.push(r);
   }
 }
+G.declutterPlates = declutterPlates;
 
 // ================= MAIN LOOP =================
 const clock = new THREE.Clock();
@@ -1659,15 +1799,18 @@ function tick() {
       tryMove(mx, mz); p.yaw = Math.atan2(mx, mz); moving = true; G.walkTo = null; G.selNpc = null;
       if (G.queued != null) G.queued = null;
       G.cancelAutoWalk(); // any manual input cancels auto-walk
+      if (AP) stopAutoPlay('manual'); // ...and auto-play (manual override)
     } else if (AW) {
       moving = updateAutoWalk(dt);
+    } else if (AP && updateAutoPlay(dt)) {
+      moving = true;
     } else {
       // auto chase target or walk to npc
       const goal = ((p.auto || G.queued != null) && G.target && hostile(G.target)) ? G.target : G.walkTo;
       if (goal) {
         const range = goal.kind === 'npc' ? 3.5 : (G.queued != null ? G.skills[G.queued]?.range || st.range : st.range) - 0.3;
         const d = dist2(p.pos, goal.pos);
-        if (d > range) { const dx = goal.pos.x - p.pos.x, dz = goal.pos.z - p.pos.z; const s = st.move * dt / d; if (tryMove(dx * s, dz * s)) { p.yaw = Math.atan2(dx, dz); moving = true; } }
+        if (d > range) { if (AP) moving = apMoveTo(goal.pos, dt); else { const dx = goal.pos.x - p.pos.x, dz = goal.pos.z - p.pos.z; const s = st.move * dt / d; if (tryMove(dx * s, dz * s)) { p.yaw = Math.atan2(dx, dz); moving = true; } } }
         else if (goal.kind === 'npc') openNpc(goal);
       }
     }
@@ -1751,7 +1894,7 @@ G.startGame = (s) => {
   G.running = true;
   if (!s.quests.done.m1 && !s.quests.active.m1) G.after(1.5, () => G.toast('Elder Maren has a task for you. Look for the <b style="color:#ffd54f">!</b>'));
 };
-G.quitToTitle = () => { G.cancelAutoWalk(); G.saveNow(); G.running = false; clearZone(); if (G.p?.mesh) scene.remove(G.p.mesh); G.p = null; G.s = null; $('hud').classList.add('hidden'); UI.closePanel(); UI.showTitle(); };
+G.quitToTitle = () => { G.cancelAutoWalk(); AP = null; G.saveNow(); G.running = false; clearZone(); if (G.p?.mesh) scene.remove(G.p.mesh); G.p = null; G.s = null; $('hud').classList.add('hidden'); UI.closePanel(); UI.showTitle(); };
 addEventListener('visibilitychange', () => { if (document.hidden) G.saveNow(); });
 addEventListener('pagehide', () => G.saveNow());
 
