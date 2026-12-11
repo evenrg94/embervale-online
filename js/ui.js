@@ -15,7 +15,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.9.4';
+export const VERSION = 'v0.10.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -26,7 +26,7 @@ let last = {};
 export function initHud() {
   const s = G.s, C = D.CLASSES[s.cls];
   $('meName').textContent = s.name;
-  const xp = $('xpPromo'); if (xp) xp.onclick = () => { if (xp.dataset.kind === 'story') { const q = G.softCap?.()?.quest; if (q && G.s.quests.active[q.id]) G.autoWalkQuest?.(q.id); else openPanel('quests'); return; } const q = nextPromoQuest(); if (q) G.autoWalkQuest?.(q); else openPanel('quests'); };
+  const xp = $('xpPromo'); if (xp) xp.onclick = () => { if (xp.dataset.kind === 'story') { const sc = G.softCap?.(), q = sc?.next || sc?.quest; if (q && (q.active || G.s.quests.active[q.id] || G.questAvailable?.(q.id) || q.ready)) G.autoWalkQuest?.(q.id); else openPanel('quests'); return; } const q = nextPromoQuest(); if (q) G.autoWalkQuest?.(q); else openPanel('quests'); };
   refreshPortrait();
   if ($('btnMount')) $('btnMount').innerHTML = `${glyph('mount', 'gly')}<span class="key">R</span>`;
   $('btnAtk').innerHTML = ico({ type: 'gear', slot: 'weapon', cls: s.cls, lvl: 15, rarity: 'white' });
@@ -79,7 +79,9 @@ function pLeaderboard() {
   setPanel(`🏆 Warfront Leaderboards`, tabs + list + `<p class="soft" style="font-size:12px">Defeat rivals on the Warfront to earn honor. Brackets keep fights fair: you are ranked with heroes of similar level. Weekly boards reset every Monday.</p>`);
 }
 // level "con" colour vs the player: grey (6+ below, ~no XP) · green (3-5 below) · yellow (±2) · orange (3-4 above) · red (5+ above)
-function conClass(lv) { const d = (lv || 1) - (G.s?.level || 1); return d <= -6 ? 'con-grey' : d <= -3 ? 'con-green' : d <= 2 ? 'con-yellow' : d <= 4 ? 'con-orange' : 'con-red'; }
+function conClass(lv) { if (G.xpCon) { const c = G.xpCon(lv); return 'con-' + c; }
+  return conClass0(lv); }
+function conClass0(lv) { const d = (lv || 1) - (G.s?.level || 1); return d <= -6 ? 'con-grey' : d <= -3 ? 'con-green' : d <= 2 ? 'con-yellow' : d <= 4 ? 'con-orange' : 'con-red'; }
 // ---------- auto-play (hunt / quest) ----------
 // Quest mode is offered only once gameplay supports it (toggleAutoPlay(on, mode) and autoPlayState().mode).
 const apQuestOK = () => { try { return !!G.toggleAutoPlay && (G.toggleAutoPlay.length >= 2 || 'mode' in (G.autoPlayState?.() || {})); } catch { return false; } };
@@ -172,6 +174,7 @@ export function updateHud() {
     { const k = t.name + '|' + t.lvl; if (last.tgn !== k) { last.tgn = k; $('tgName').innerHTML = `${esc(t.name)} <small class="tlv ${conClass(t.lvl)}">Lv ${t.lvl}</small>`; } }
     set('tgU', 'w', (t.hp / t.maxHp * 100).toFixed(1) + '%'); set('tgT', 't', `${fmt(Math.max(0, t.hp))} / ${fmt(t.maxHp)}`);
   } else $('target').classList.add('hidden');
+  { const n = availCount(); set('qcount', 't', n ? String(n) : ''); set('qcount', 'c', n > 0); }
   // unspent points, auto-walk banner, target debuffs
   set('cdot', 'c', (s.statPoints || 0) > 0); set('sdot', 'c', (s.skillPoints || 0) > 0); set('cdot', 't', s.statPoints || ''); set('sdot', 't', s.skillPoints || '');
   const pp = `${s.skillPoints ? `<b>${s.skillPoints}</b> skill` : ''}${s.skillPoints && s.statPoints ? ' · ' : ''}${s.statPoints ? `<b>${s.statPoints}</b> stat` : ''}`;
@@ -601,8 +604,50 @@ function pSkillsOld() {
 }
 
 // ---- quests ----
+let qTab = 'active';
+const syncQTab = () => { if (panelKind === 'quests' && ['active', 'available', 'done'].includes(panelTab)) qTab = panelTab; };
+// quests the hero could pick up now, plus "coming soon" ones 1-3 levels above
+function questLists() {
+  const s = G.s, now = [], soon = [];
+  for (const id of Object.keys(D.QUESTS)) {
+    const q = D.QUESTS[id]; if (!forMe(id) || s.quests.active[id]) continue;
+    if (G.questAvailable?.(id)) now.push(id);
+    else if (!q.locked && (!q.cls || q.cls === s.cls) && (q.repeat || !s.quests.done[id]) && (!q.pre || s.quests.done[q.pre]) && q.lvl > s.level && q.lvl <= s.level + 3) soon.push(id);
+  }
+  const byLvl = (a, b) => (D.QUESTS[b].main ? 1 : 0) - (D.QUESTS[a].main ? 1 : 0) || D.QUESTS[a].lvl - D.QUESTS[b].lvl;
+  return { now: now.sort(byLvl), soon: soon.sort(byLvl) };
+}
+let qCountT = 0, qCountV = 0;
+function availCount() { const t = performance.now(); if (t - qCountT > 1500) { qCountT = t; try { qCountV = questLists().now.length; } catch { qCountV = 0; } } return qCountV; }
+function goGiver(id) {
+  const Q = D.QUESTS[id], z = G.NPC_ZONE?.[Q.giver], n = (D.ZONES[z]?.npcs || []).find((x) => x.id === Q.giver);
+  if (n && G.autoWalkTo) { if (G.autoWalkTo({ zone: z, x: n.x, z: n.z, npc: Q.giver, label: D.NPCS[Q.giver].name }) !== false) closePanel(); }
+  else if (n && G.walkToPoint) { G.walkToPoint(z, n.x, n.z); closePanel(); }
+}
+function availCard(id, soon) {
+  const Q = D.QUESTS[id], N = D.NPCS[Q.giver], z = D.ZONES[G.NPC_ZONE?.[Q.giver]];
+  return `<div class="qcard avl ${Q.main ? 'main' : ''} ${soon ? 'soon' : ''}"><div class="qhead"><span class="qmark ${soon ? 'wait' : ''}">${Q.main ? '★' : Q.repeat ? '↻' : '!'}</span><b>${esc(Q.name)}</b><span class="qlv ${soon ? 'lvb' : ''}">${soon ? `Lv ${Q.lvl}` : `Lv ${Q.lvl}${Q.main ? ' · Main story' : Q.repeat ? ' · Repeatable' : ''}`}</span></div>
+    <div class="qgiver">${N ? `${esc(N.name)}${z ? ` · ${esc(z.name)}` : ''}` : ''}${soon ? ` · <i>Coming soon (reach level ${Q.lvl})</i>` : ''}</div>
+    ${soon ? '' : `<p class="qtext">${esc(Q.text)}</p>`}${rewardChips(Q)}
+    ${soon ? '' : `<div class="qact">${G.autoWalkTo || G.walkToPoint ? `<button class="btn sm" data-act="qgiver" data-id="${id}">🧭 Go to ${esc(N?.name.split(' ')[0] || 'giver')}</button>` : ''}</div>`}</div>`;
+}
 function pQuests() {
-  const s = G.s, ids = Object.keys(s.quests.active).filter(forMe);
+  syncQTab();
+  const s = G.s, ids = Object.keys(s.quests.active).filter(forMe), L = questLists();
+  if (qTab === 'available') {
+    const zones = {}; L.now.forEach((id) => { const z = G.NPC_ZONE?.[D.QUESTS[id].giver] || 'town'; (zones[z] ||= []).push(id); });
+    const zo = Object.keys(D.ZONES).filter((z) => zones[z]);
+    setPanel(`${gi('quests')} Quest Log`, `${!L.now.length ? '<p class="soft">Nothing new to pick up right now. Level up or finish your active quests to unlock more.</p>' : ''}
+      ${zo.map((z) => `<div class="sect">${esc(D.ZONES[z].name)} <span class="soft" style="font-family:'Nunito Sans';font-size:11px">${zones[z].length}</span></div>${zones[z].map((id) => availCard(id)).join('')}`).join('')}
+      ${L.soon.length ? `<div class="sect">Coming soon</div>${L.soon.map((id) => availCard(id, true)).join('')}` : ''}`, qTabs(ids.length, L.now.length));
+    return;
+  }
+  if (qTab === 'done') {
+    const done = Object.keys(s.quests.done).filter((id) => D.QUESTS[id] && forMe(id)).reverse();
+    setPanel(`${gi('quests')} Quest Log`, `<div class="list">${done.map((id) => { const Q = D.QUESTS[id]; return `<div class="li" style="opacity:.8"><div class="ic round" style="font-size:18px;color:#5ad84a">✔</div><div class="tx"><b>${Q.main ? '★ ' : ''}${esc(Q.name)}</b><small>Lv ${Q.lvl} · ${esc(D.NPCS[Q.giver]?.name || '')}</small></div></div>`; }).join('') || '<p class="soft">No completed quests yet.</p>'}</div>`, qTabs(ids.length, L.now.length));
+    return;
+  }
+  qTab = 'active';
   const doneMain = Object.keys(D.QUESTS).filter((id) => D.QUESTS[id].main && s.quests.done[id]).length;
   const totalMain = Object.keys(D.QUESTS).filter((id) => D.QUESTS[id].main).length;
   setPanel(`${gi('quests')} Quest Log`, `
@@ -612,8 +657,9 @@ function pQuests() {
       return `<div class="li" style="align-items:flex-start;${q.main ? 'border-color:#e0b25a' : ''}"><div class="ic round">${q.main ? `<img class="gly" src="${crestURL(G.s.cls, 72)}" alt="">` : glyph(q.repeat ? 'coin' : 'quests')}</div><div class="tx"><b style="${q.main ? 'color:#f5d58a' : ''}">${esc(q.name)}</b> <span class="soft" style="font-size:12px">Lv ${q.lvl}${q.main ? ' · Main story' : ''}</span><small>${esc(q.text)}</small>
       ${q.obj.map((o, i) => { const t = G.objText(id, i); return `<div class="qobj ${t.done ? 'up' : ''}">${o.t === 'collect' ? ii({ type: 'quest', key: o.i }) : t.done ? '✔' : '○'} ${esc(t.t)}${t.simple ? '' : ` ${t.p}/${t.n}`}</div>`; }).join('')}
       ${ready ? `<div class="up" style="font-size:13px;font-weight:800">Return to ${esc(D.NPCS[G.questTurnInNpc(id)].name)} (${esc(z.name)})</div>` : ''}
-      <small>Reward: ${rewardText(q)}</small></div><div style="display:flex;flex-direction:column;gap:6px;flex:none">${G.autoWalkQuest ? `<button class="btn sm" data-act="autowalk" data-id="${id}">🧭 Go</button>` : ''}${q.main ? '' : `<button class="btn sm bad" data-act="abandon" data-id="${id}">✕</button>`}</div></div>`; }).join('')}</div>`);
+      <small>Reward: ${rewardText(q)}</small></div><div style="display:flex;flex-direction:column;gap:6px;flex:none">${G.autoWalkQuest ? `<button class="btn sm" data-act="autowalk" data-id="${id}">🧭 Go</button>` : ''}${q.main ? '' : `<button class="btn sm bad" data-act="abandon" data-id="${id}">✕</button>`}</div></div>`; }).join('')}</div>`, qTabs(ids.length, L.now.length));
 }
+function qTabs(a, n) { panelTab = qTab; return [['active', `Active <span class="tcount">${a}</span>`], ['available', `Available <span class="tcount ${n ? 'hot' : ''}">${n}</span>`], ['done', 'Completed']]; }
 function rewardText(q) {
   const r = q.reward, parts = [];
   if (r.xp) parts.push(`${fmt(r.xp)} XP`); if (r.gold) parts.push(`${fmt(r.gold)} gold`); if (r.honor) parts.push(`${r.honor} Honor`);
@@ -720,6 +766,9 @@ function renderItemView() {
     if (it.type !== 'quest' && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`);
   } else if (o.from === 'equip') {
     btn.push(`<button class="btn" data-act="unequip">Unequip</button>`);
+  } else if (o.from === 'honor2') {
+    btn.push(`<button class="btn pri" data-act="buyhonor" data-id="${esc(o.id)}" ${o.ok ? '' : 'disabled'}>Buy · ${fmt(o.price)} Honor</button>`);
+    if (!o.ok && o.reason) btn.push(`<span class="down" style="font-size:12px">${esc(o.reason)}</span>`);
   } else if (o.from === 'shop' || o.from === 'honor') {
     const cost = o.price, cur = o.from === 'honor' ? s.honor : s.gold;
     btn.push(`<button class="btn pri" data-act="buy" ${cur >= cost ? '' : 'disabled'}>Buy · ${fmt(cost)} ${o.from === 'honor' ? 'Honor' : 'gold'}</button>`);
@@ -816,8 +865,19 @@ function stockFor(kind) {
 const shopList = (list, from) => `<div class="list">${list.map((it, i) => `<div class="li"><div class="ic slot r-${it.rarity}">${ico(it)}${upMark(it)}</div><div class="tx"><b style="color:${D.RARITY[it.rarity].color}">${esc(itemName(it))}</b><small>Lv ${it.lvl} · ${it.dmg ? it.dmg + ' dmg' : it.armor ? it.armor + ' armor' : Object.entries(it.buffs).map(([k, v]) => `+${v}${D.BUFFS[k][3]} ${D.BUFFS[k][0]}`).join(', ') || Object.entries(it.stats).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' ')}</small></div><button class="btn sm" data-act="shopview" data-i="${i}" data-from="${from}">${fmt(from === 'honor' ? it.cost : itemValue(it) * 4)}${from === 'honor' ? ' ' + gi('honor') : ' ' + gi('coin')}</button></div>`).join('')}</div>`;
 function tGear() { return `<p class="soft" style="font-size:12px;margin-top:0">Fresh stock for your level. Better gear drops in the wild and in dungeons.</p>` + shopList(stockFor('gear'), 'gear'); }
 function tJewels() { return `<p class="soft" style="font-size:12px;margin-top:0">Necklaces, earrings and rings for any class.</p>` + shopList(stockFor('jewels'), 'jewels'); }
+let honorB = 0;
 function tHonor() {
-  const list = D.HONOR_SHOP.map((J) => Object.assign(jewelFrom(J), { cost: J.cost }));
+  if (G.honorShop) {
+    const all = G.honorShop() || [], B = [...new Set(all.map((x) => x.bracket))].sort((a, b) => a - b);
+    if (!honorB || !B.includes(honorB)) honorB = G.bracketOf?.(G.s.level) || B[0] || 1;
+    const br = (G.brackets?.() || []).find((b) => b.id === honorB);
+    const list = all.filter((x) => x.bracket === honorB); G._honorShop = list;
+    const sets = [...new Set(list.map((x) => x.setName))];
+    return `<div class="lbtabs" style="margin-bottom:6px">${B.map((b) => { const r = (G.brackets?.() || []).find((x) => x.id === b); return `<button class="brt ${b === honorB ? 'on' : ''}" style="--bc:#e0b25a" data-act="honorb" data-b="${b}">${r ? `Lv ${r.min}–${r.max}` : 'Bracket ' + b}</button>`; }).join('')}</div>
+      <p class="soft" style="font-size:12px;margin:0 0 6px">Your rank in this bracket: ${br ? `<span class="rbadge" style="--rc:${RANK_COL[br.title] || '#e0b25a'}">${gi('honor')}${esc(br.title)}</span> · ${fmt(br.honor)} honor earned` : rankBadge(G.s)}. Higher pieces need a higher rank.</p>
+      ${sets.map((sn) => `<div class="sect">${esc(sn)}</div><div class="list">${list.filter((x) => x.setName === sn).map((x) => { const it = x.item; return `<div class="li" style="${x.ok ? '' : 'opacity:.6'}"><div class="ic slot r-${it?.rarity || 'blue'}">${it ? ico(it) : ''}${it ? upMark(it) : ''}</div><div class="tx"><b style="color:${D.RARITY[it?.rarity || 'blue']?.color}">${esc(x.name)}</b><small>Lv ${x.lvl} · ${esc(D.SLOT_NAMES[x.slot] || x.slot)} · needs <span style="color:${RANK_COL[x.rank] || '#e0b25a'}">${esc(x.rank)}</span></small>${!x.ok && x.reason ? `<small class="down">${esc(x.reason)}</small>` : ''}</div><button class="btn sm ${x.ok ? 'pri' : ''}" data-act="honorview" data-id="${esc(x.id)}">${fmt(x.cost)} ${gi('honor')}</button></div>`; }).join('')}</div>`).join('')}`;
+  }
+  const list = (D.HONOR_SHOP || []).map((J) => Object.assign(jewelFrom(J), { cost: J.cost }));
   G._honorList = list;
   return `<p class="soft" style="font-size:12px;margin-top:0">Earn Honor by defeating rivals on the Warfront.</p>` + shopList(list, 'honor');
 }
@@ -956,10 +1016,14 @@ function act(a, d) {
     case 'aqok': aqDo('accept'); return;
     case 'aqskip': aqDo('decline'); return;
     case 'aqall': aqDo('acceptAll'); return;
+    case 'honorb': honorB = +d.b; renderPanel(); return;
+    case 'honorview': { const x = (G._honorShop || []).find((y) => y.id === d.id); if (x) showItem({ it: x.item, from: 'honor2', id: x.id, ok: x.ok, reason: x.reason, price: x.cost }); return; }
+    case 'buyhonor': { const r = G.buyHonorItem?.(d.id); if (r?.ok) { G.toast(`Bought ${itemName(r.item || sub.it)}`); sub = null; } else G.toast(r?.reason || 'Cannot buy that.'); renderPanel(); return; }
     case 'lbopen': openPanel('lb'); return;
     case 'lbb': lbState.b = +d.b; renderPanel(); return;
     case 'lbp': lbState.p = d.p; renderPanel(); return;
-    case 'xplock': { const r = G.toggleXpLock?.(); if (r && r.ok === false && r.reason) G.toast(r.reason); renderPanel(); return; }
+    case 'xplock': { const r = G.toggleXpLock?.(); if (r && r.ok === false && r.reason) G.toast(r.reason); else if (r?.ok) G.toast(r.locked ? '🔒 Experience locked.' : '🔓 Experience unlocked.'); renderPanel(); return; }
+    case 'qgiver': goGiver(d.id); return;
     case 'autoatk': G.settings.autoAttack = !G.settings.autoAttack; G.writeStore(); renderPanel(); G.toast(`Auto-attack ${G.settings.autoAttack ? 'on' : 'off'}`); return;
     case 'autowalk': closePanel(); G.autoWalkQuest?.(d.id); return;
     case 'shadows': G.settings.shadows = !G.settings.shadows; G.writeStore(); G.applyQuality(); renderPanel(); return;
@@ -985,7 +1049,7 @@ export function heroLook(s, opts = {}) {
   const lerpHex = (a, b, t) => { const A = [a >> 16, (a >> 8) & 255, a & 255], B = [b >> 16, (b >> 8) & 255, b & 255]; return A.map((v, i) => Math.round(v + (B[i] - v) * t)).reduce((n, v) => n * 256 + v, 0); };
   const col = (it, fb) => it ? (it.set && D.SETS[s.cls]?.[it.setTier] ? D.SETS[s.cls][it.setTier].color : it.rarity === 'green' ? lerpHex(fb, 0x4a9a4a, 0.25) : fb) : null;
   const t = e.weapon ? D.tierOf(e.weapon.lvl) : 0;
-  const setTier = ['top', 'pants', 'boots'].reduce((m, k) => (e[k]?.set ? Math.max(m, e[k].setTier) : m), -1);
+  const setTier = ['top', 'pants', 'boots'].reduce((m, k) => (e[k]?.set && D.SETS[s.cls]?.[e[k].setTier] ? Math.max(m, e[k].setTier) : m), -1);
   const h = hashName(s.name || 'Hero'), L = s.look || {};
   return {
     style: s.cls, top: col(e.top, C.color) ?? 0xd8cfb8, pants: col(e.pants, 0x4a3a2a) ?? 0x8a7a5a, boots: col(e.boots, 0x3a2a1a) ?? 0x6a5040, trim: C.trim,
@@ -995,7 +1059,6 @@ export function heroLook(s, opts = {}) {
     seed: L.seed ?? h, hair: L.hair ?? HAIR_FALLBACK[h % HAIR_FALLBACK.length], hairStyle: L.hairStyle ?? ['spiky', 'spiky', 'long', 'pony'][hashName((s.name || 'Hero') + 'x') % 4],
     eyes: L.eyes, gender: L.gender,
     // per-piece gear info so models can style each slot by its level/material (0 Rusted/hide .. 4 Emberforged)
-    gear: Object.fromEntries(['weapon', 'helmet', 'top', 'pants', 'boots'].map((k) => [k, e[k] ? { tier: D.tierOf(e[k].lvl), lvl: e[k].lvl, rarity: e[k].rarity, set: e[k].set ? e[k].setTier : -1, plus: e[k].plus || 0 } : null])),
     cape: e.top && s.cls !== 'archer' ? { fighter: 0x8a1a1a, cleric: 0x2a5aa8, mage: 0x3a1a6a }[s.cls] : null,
     gear: gearHints(e),
   };
@@ -1003,7 +1066,7 @@ export function heroLook(s, opts = {}) {
 // per-slot hints for models.js: PvP set ids, blue set tier, jewelry sets / boss uniques
 function gearHints(e) {
   const g = {}, pv = (it) => it.pvp ?? it.pvpTier ?? (/^pvp(\d)$/.test(it.set || '') ? +it.set.slice(3) : null);
-  ['top', 'pants', 'boots', 'helmet'].forEach((k) => { const it = e[k]; if (!it) return; const p = pv(it); g[k] = { set: p ? 'pvp' + p : (it.set ? it.setTier : -1), tier: D.tierOf(it.lvl || 1), rarity: it.rarity }; });
+  ['weapon', 'helmet', 'top', 'pants', 'boots'].forEach((k) => { const it = e[k]; if (!it) { g[k] = null; return; } const p = k === 'weapon' ? null : pv(it); g[k] = { set: p ? 'pvp' + p : (it.set && typeof it.setTier === 'number' ? it.setTier : -1), tier: D.tierOf(it.lvl || 1), lvl: it.lvl, rarity: it.rarity, plus: it.plus || 0 }; });
   ['necklace', 'earring'].forEach((k) => { const it = e[k]; if (!it) return; const js = it.jset || it.jewelSet || it.set, p = it.pvp ?? (/^pvpj(\d)$/.test(js || '') ? +js.slice(4) : null);
     g[k] = p ? { set: 'pvpj' + p, rarity: it.rarity } : it.unique ? { unique: it.boss || it.bossKey || true, rarity: it.rarity } : { rarity: it.rarity }; });
   return g;

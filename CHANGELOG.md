@@ -2,6 +2,13 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-11 — v0.10.0: PvP brackets, honor ranks, XP lock, dungeon gates, quest log
+- Quest log now has Active / Available / Completed tabs. Available lists every quest you can pick up, by zone, with a Go button; upcoming quests show greyed with their level.
+- Warfront PvP brackets (Lv 1–9 / 10–17 / 18–25 / 26–35) with honor ranks Recruit → Warlord and weekly / all-time leaderboards (Menu → Leaderboards).
+- Honor Quartermaster in the Warfront camp sells PvP armor and jewelry sets per bracket; jewelry and dungeon sets give 2/4-piece bonuses; bosses can drop rare unique jewels.
+- The Chronicler in Thornwick can lock your XP so you can gear up at any level.
+- Dungeons have level and story requirements (Barrow Lv 11, Forge Lv 21, Sepulcher Lv 31).
+
 ## 2026-12-11 — v0.9.4: Smarter auto-play paths, busier dungeons, story level caps
 - Auto-play now plans paths down the middle of corridors, avoids walls and props, unsticks itself, and learns trouble spots.
 - Props between the camera and your hero fade out. Collisions now match what you see (crystals, pillars, houses, crates).

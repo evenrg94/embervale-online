@@ -231,10 +231,18 @@ function hideCard() { document.getElementById('mapcard')?.classList.add('hidden'
 
 // "Requires Lv X" from the zone's gate (minLevel / gate.lvl) or the portal's recommended level
 function reqText(zone, plvl, short) {
-  const Z = D.ZONES[zone] || {}, need = Z.minLevel ?? Z.gate?.lvl ?? Z.reqLvl ?? plvl ?? 0; if (!need) return '';
-  const bad = (G.s?.level || 1) < need, gate = G.zoneGate?.(zone);
-  if (short) return bad ? ` · <span class="req bad">🔒${need}+</span>` : '';
-  return ` · <span class="req ${bad ? 'bad' : ''}">${Z.minLevel || Z.gate ? 'Requires' : 'Recommended'} Lv ${need}+${gate?.reason && gate.ok === false ? ' · ' + esc(gate.reason) : ''}</span>`;
+  const g = (G.zoneGate || G.zoneReq)?.(zone);
+  if (g) {
+    if (short) return g.ok === false ? ` · <span class="req bad">🔒${g.minLevel ? g.minLevel + '+' : ''}</span>` : g.over ? ' · <span class="req">⬇XP</span>' : '';
+    const parts = [];
+    if (g.minLevel) parts.push(`<span class="req ${g.ok === false && (G.s?.level || 1) < g.minLevel ? 'bad' : ''}">Requires Lv ${g.minLevel}+</span>`);
+    if (g.quest) parts.push(`<span class="req ${g.quest.done ? '' : 'bad'}">${g.quest.done ? '✔' : '🔒'} Quest “${esc(g.quest.name)}”</span>`);
+    if (g.over) parts.push(`<span class="req over">${esc(g.overNote || 'Over-levelled: reduced XP, no set drops')}</span>`);
+    return parts.length ? ' · ' + parts.join(' · ') : '';
+  }
+  const Z = D.ZONES[zone] || {}, need = Z.minLevel ?? plvl ?? 0; if (!need) return '';
+  const bad = (G.s?.level || 1) < need;
+  return short ? (bad ? ` · <span class="req bad">🔒${need}+</span>` : '') : ` · <span class="req ${bad ? 'bad' : ''}">Recommended Lv ${need}+</span>`;
 }
 // ---------- world map ----------
 const KIND_ICON = { town: () => glyphURL('storage'), field: () => itemIconURL({ type: 'quest', key: 'twig' }), dungeon: () => glyphURL('lock'), pvp: () => glyphURL('honor') };
