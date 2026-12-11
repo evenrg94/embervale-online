@@ -667,6 +667,11 @@ let tState = { mode: 'list', cls: 'fighter', sel: 0 };
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 function randomLook() { return { gender: Math.random() < 0.5 ? 'f' : 'm', hairStyle: rnd(HAIR_STYLES), hair: rnd(HAIR_COLORS), eyes: rnd(EYE_COLORS), seed: Math.floor(Math.random() * 60) }; }
 export function showTitle() {
+  if (/^#import=/.test(location.hash)) {
+    const code = decodeURIComponent(location.hash.slice(8));
+    history.replaceState(null, '', location.pathname + location.search);
+    setTimeout(() => { transferDialog(); const i = document.querySelector('#xfIn'); if (i) { i.value = code; document.querySelector('#xfImport')?.click(); } }, 50);
+  }
   $('title').classList.remove('hidden');
   const chars = G.store.chars;
   if (!chars.length) tState.mode = 'create';
@@ -803,8 +808,11 @@ export function transferDialog() {
     const m = ov.querySelector('#xfMsg2');
     try {
       const raw = ov.querySelector('#xfIn').value.trim();
-      if (!raw.startsWith('EMBERVALE1:')) throw new Error('That is not an Embervale transfer code.');
-      const list = JSON.parse(decodeURIComponent(escape(atob(raw.slice(11)))));
+      const flat = raw.replace(/\s+/g, ''); const at = flat.toUpperCase().indexOf('EMBERVALE1:');
+      if (at < 0) throw new Error('That is not an Embervale transfer code.');
+      let b64 = (flat.slice(at + 11).match(/^[A-Za-z0-9+/=_-]+/) || [''])[0].replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const list = JSON.parse(decodeURIComponent(escape(atob(b64))));
       if (!Array.isArray(list)) throw new Error('Code is damaged.');
       let added = 0, updated = 0;
       for (const c of list) {
