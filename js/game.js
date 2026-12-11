@@ -1,7 +1,7 @@
 // Embervale Online — engine: rendering, input, entities, combat, quests, saving.
 import * as THREE from 'three';
 import * as D from './data.js';
-import { state as G, uid, rand, randi, pick, clamp, genItem, genSetPiece, genBossJewel, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc } from './items.js';
+import { state as G, uid, rand, randi, pick, clamp, genItem, genSetPiece, genBossJewel, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate, nameplate, marker, mat, glowSprite } from './models.js';
 import * as MON from './monsters.js';
@@ -9,6 +9,7 @@ import { buildMonster } from './monsters.js';
 import { buildZone } from './world.js';
 import * as UI from './ui.js';
 import { Net } from './net.js';
+import * as AUTH from './auth.js';
 import { itemIconHtml } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,7 +24,7 @@ G.NPC_ZONE = NPC_ZONE;
 function loadStore() { try { return JSON.parse(localStorage.getItem(STORE)) || { chars: [], settings: {} }; } catch { return { chars: [], settings: {} }; } }
 G.store = loadStore();
 G.store.settings ||= {};
-G.settings = Object.assign({ quality: 'high', shadows: true, camDist: 13 }, G.store.settings);
+G.settings = Object.assign({ quality: 'high', shadows: true, camDist: 13, autoAttack: true }, G.store.settings);
 if (!G.store.settings.gfx2) { G.settings.quality = 'high'; G.settings.shadows = true; G.settings.gfx2 = 1; } // graphics upgrade: start everyone on High
 G.writeStore = () => { try { G.store.settings = G.settings; localStorage.setItem(STORE, JSON.stringify(G.store)); } catch (e) { console.warn(e); } };
 G.saveNow = () => {
@@ -43,7 +44,9 @@ function newChar(name, cls) {
     bag: Array(32).fill(null), storage: Array(48).fill(null),
     equip: { weapon: null, helmet: null, top: null, pants: null, boots: null, necklace: null, earring: null, ring1: null, ring2: null },
     quests: { active: {}, done: {} }, discovered: ['town'], bossTimers: {}, kills: 0, deaths: 0, created: Date.now(),
+    statPoints: 0, alloc: { str: 0, end: 0, dex: 0, spr: 0, int: 0 }, skillPoints: 0, skills: {}, hotbar: Array(8).fill(null),
   };
+  const first = D.SKILL_TREES[cls][0].id; s.skills[first] = 1; s.hotbar[0] = first; s.v = 2;
   s.equip.weapon = genItem({ slot: 'weapon', rarity: 'white', lvl: 1, cls }); s.equip.weapon.stats = {};
   s.equip.top = genItem({ slot: 'top', rarity: 'white', lvl: 1, cls }); s.equip.top.stats = {};
   s.bag[0] = mkCons('hp1', 8); s.bag[1] = mkCons('mp1', 8); s.bag[2] = mkCons('recall', 2);
@@ -235,6 +238,7 @@ function difficultyColor(lv) {
   return d >= 5 ? '#ff4a4a' : d >= 3 ? '#ff9a3a' : d >= -2 ? '#ffe36a' : d >= -5 ? '#7ae36a' : '#9a9a9a';
 }
 function addPickProxy(ent, r, h) {
+  r *= isTouch ? 1.45 : 1.2; h *= 1.15; // generous invisible pick volume (phones especially)
   const p = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 6), new THREE.MeshBasicMaterial({ visible: false }));
   p.position.y = h / 2; p.userData.ent = ent; ent.mesh.add(p); G.pick.push(p);
 }
@@ -247,7 +251,7 @@ function spawnNpc(n) {
   const ent = { kind: 'npc', id: n.id, name: N.name, mesh, pos: mesh.position, yaw: 0, hp: 1, maxHp: 1, anim: { t: rand(0, 9), atk: 0 } };
   mesh.position.set(n.x, groundY(n.x, n.z), n.z);
   mesh.rotation.y = Math.atan2(-n.x, -n.z + 8);
-  const plate = nameplate(N.name, '#ffe9a8', N.title); plate.position.y = 3.2; mesh.add(plate);
+  const plate = nameplate(N.name, '#ffe9a8', N.title); plate.position.y = 3.2; mesh.add(plate); ent.plate = plate;
   ent.mark = marker(); ent.mark.position.y = 4.1; ent.mark.visible = false; mesh.add(ent.mark);
   scene.add(mesh); addPickProxy(ent, 1, 2.6); G.ents.push(ent);
   return ent;
@@ -282,8 +286,9 @@ function spawnRival() {
   const cls = pick(Object.keys(D.CLASSES));
   const lvl = clamp(G.s.level + randi(-2, 2), 10, D.LEVEL_CAP);
   const mesh = buildHumanoid(rivalLook(cls, lvl));
-  const fake = computeStats({ cls, level: lvl, equip: {} });
-  const st = { maxHp: Math.round(fake.maxHp * 1.6), dmg: Math.round(fake.atk * 1.15 + lvl * 3), def: Math.round(lvl * 6), speed: 6, atkCd: D.CLASSES[cls].speed, range: D.CLASSES[cls].range > 5 ? 12 : 2.8, aggro: 17 };
+  const alloc = {}; for (const [k, v] of Object.entries(D.CLASSES[cls].suggest)) alloc[k] = v * (lvl - 1);
+  const fake = computeStats({ cls, level: lvl, equip: {}, alloc, promo: lvl > D.PROMO_CAP_LVL ? 1 : 0 });
+  const st = { maxHp: Math.round(fake.maxHp * 1.6), dmg: Math.round(fake.atk * 1.15 + lvl * 3), def: Math.round(lvl * 6), speed: 6, atkCd: D.CLASSES[cls].speed, range: D.CLASSES[cls].range > 5 ? 12 : 2.8, aggro: 17, aim: fake.aim, eva: fake.eva };
   const name = pick(D.RIVAL_NAMES) + (Math.random() < 0.4 ? randi(1, 99) : '');
   const ent = { kind: 'rival', cls, name, lvl, st, mesh, pos: mesh.position, yaw: 0, hp: st.maxHp, maxHp: st.maxHp, home: { x: 0, z: -15, r: 60 }, atkT: 1, wanderT: 0, skillT: rand(4, 8), anim: { t: 0, atk: 0 }, stun: 0, root: 0, def: { name } };
   placeInHome(ent);
@@ -296,12 +301,12 @@ function buildPlayerMesh() {
   const col = (it, fallback) => it ? (it.set ? D.SETS[s.cls][it.setTier].color : it.rarity === 'green' ? new THREE.Color(fallback).lerp(new THREE.Color(0x4a9a4a), 0.25).getHex() : fallback) : null;
   const t = e.weapon ? D.tierOf(e.weapon.lvl) : 0;
   const setTier = ['top', 'pants', 'boots'].reduce((m, k) => (e[k]?.set ? Math.max(m, e[k].setTier) : m), -1); // highest blue set tier worn
-  const look = { ...UI.heroLook(s), outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
+  const look = { ...UI.heroLook(s), promo: s.promo || 0, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
   const old = G.p?.mesh;
   const mesh = buildHumanoid(look);
   if (old) { mesh.position.copy(old.position); mesh.rotation.y = old.rotation.y; scene.remove(old); }
   scene.add(mesh);
-  const plate = nameplate(s.name, '#9fe0ff'); plate.position.y = 3.1; mesh.add(plate);
+  const plate = nameplate(s.name, '#9fe0ff'); plate.position.y = 3.1; plate.visible = false; mesh.add(plate); // own name hidden (HUD shows it)
   if (G.p) { G.p.mesh = mesh; if (!G.p.pos) G.p.pos = mesh.position.clone(); mesh.position.copy(G.p.pos); }
   return mesh;
 }
@@ -313,6 +318,145 @@ G.recalc = () => {
   G.skills = skillsFor(s, G.st);
   if (G.p) { G.p.maxHp = G.st.maxHp; G.p.maxMp = G.st.maxMp; G.p.hp = Math.min(G.p.hp, G.p.maxHp); G.p.mp = Math.min(G.p.mp, G.p.maxMp); }
   UI.renderSkillBar();
+};
+
+
+// ================= PROGRESSION: stat points, skill points, hotbar =================
+const STAT_KEYS = ['str', 'end', 'dex', 'spr', 'int'];
+const statsChanged = () => { G.recalc(); G.saveNow(); try { G.onStatsChanged?.(); } catch (e) { console.warn(e); } };
+G.allocStat = (key, n = 1) => {
+  const s = G.s; n = Math.floor(n);
+  if (!s || !STAT_KEYS.includes(key) || n <= 0) return false;
+  n = Math.min(n, s.statPoints || 0); if (n <= 0) return false;
+  s.alloc[key] = (s.alloc[key] || 0) + n; s.statPoints -= n;
+  statsChanged(); return true;
+};
+G.allocRecommended = () => {
+  const s = G.s; if (!s || !(s.statPoints > 0)) return false;
+  const sug = D.CLASSES[s.cls].suggest, keys = Object.keys(sug), tot = keys.reduce((a, k) => a + sug[k], 0);
+  let left = s.statPoints;
+  // spend toward the suggested ratio of all points (base allocation + new)
+  while (left > 0) {
+    const spent = keys.reduce((a, k) => a + (s.alloc[k] || 0), 0) + 1;
+    const k = keys.map((k) => [k, sug[k] / tot - (s.alloc[k] || 0) / spent]).sort((a, b) => b[1] - a[1])[0][0];
+    s.alloc[k] = (s.alloc[k] || 0) + 1; left--;
+  }
+  s.statPoints = 0; statsChanged(); return true;
+};
+G.resetStatsCost = () => D.resetStatsCost(G.s?.level || 1);
+G.resetStats = () => {
+  const s = G.s; if (!s) return false;
+  const cost = G.resetStatsCost();
+  if (s.gold < cost) { G.toast(`Resetting stats costs ${cost.toLocaleString()} gold.`); return false; }
+  s.gold -= cost;
+  const spent = STAT_KEYS.reduce((a, k) => a + (s.alloc[k] || 0), 0);
+  s.alloc = { str: 0, end: 0, dex: 0, spr: 0, int: 0 }; s.statPoints = (s.statPoints || 0) + spent;
+  G.toast(`Stats reset${cost ? ` (-${cost.toLocaleString()} gold)` : ''}. ${s.statPoints} points to spend.`);
+  statsChanged(); return true;
+};
+// skills
+const treeOf = (cls) => D.SKILL_TREES[cls] || [];
+G.skillInfo = (id, rank) => {
+  const d = skillDef(id); if (!d) return null;
+  const learned = G.s?.skills?.[id] || 0;
+  const r = rank || learned || 1;
+  const o = skillAt(id, r);
+  o.desc = skillDescText(o); o.learned = learned;
+  o.next = r < (d.maxRank || 1) ? skillDescText(skillAt(id, r + 1)) : null;
+  o.reqNames = (d.req || []).map((q) => skillDef(q)?.name || q);
+  return o;
+};
+G.canLearn = (id) => {
+  const s = G.s, d = skillDef(id);
+  if (!s || !d || d.setSkill || !treeOf(s.cls).some((k) => k.id === id)) return { ok: false, reason: 'Not a skill of your class' };
+  const rank = s.skills[id] || 0;
+  if (rank >= d.maxRank) return { ok: false, reason: 'Max rank' };
+  // each extra rank needs 2 more levels (rank 2 at reqLvl+2, ...)
+  if (d.promo && (s.promo || 0) < d.promo) return { ok: false, reason: `Requires promotion: ${D.PROMOTIONS[s.cls][d.promo - 1].name}` };
+  const need = d.reqLvl + rank * 2;
+  if (s.level < need) return { ok: false, reason: `Requires level ${need}` };
+  for (const q of d.req || []) if (!s.skills[q]) return { ok: false, reason: `Requires ${skillDef(q)?.name || q}` };
+  if (!(s.skillPoints > 0)) return { ok: false, reason: 'No skill points' };
+  return { ok: true, reason: '' };
+};
+G.learnSkill = (id) => {
+  const c = G.canLearn(id); if (!c.ok) { G.toast(c.reason); return false; }
+  const s = G.s, d = skillDef(id);
+  s.skills[id] = (s.skills[id] || 0) + 1; s.skillPoints--;
+  if (s.skills[id] === 1 && d.kind !== 'passive' && !s.hotbar.includes(id)) { const i = s.hotbar.indexOf(null); if (i >= 0) s.hotbar[i] = id; }
+  G.toast(`${d.icon} ${d.name} ${s.skills[id] > 1 ? `rank ${s.skills[id]}` : 'learned'}!`);
+  statsChanged(); return true;
+};
+G.setHotbar = (slot, id) => {
+  const s = G.s; if (!s || slot < 0 || slot > 7) return false;
+  if (id) {
+    const d = skillDef(id);
+    if (!d || d.setSkill || d.kind === 'passive' || !s.skills[id]) return false;
+    const j = s.hotbar.indexOf(id);
+    if (j >= 0 && j !== slot) s.hotbar[j] = s.hotbar[slot]; // swap
+  }
+  s.hotbar[slot] = id || null;
+  statsChanged(); return true;
+};
+// Old saves (v1): grant points for the current level; skills the hero already had stay learned at rank 1.
+function migrateChar(s) {
+  s.alloc ||= { str: 0, end: 0, dex: 0, spr: 0, int: 0 };
+  STAT_KEYS.forEach((k) => { s.alloc[k] ||= 0; });
+  if (s.statPoints == null) s.statPoints = Math.max(0, D.statPointsFor(s.level) - STAT_KEYS.reduce((a, k) => a + s.alloc[k], 0));
+  if (!s.skills) {
+    s.skills = {};
+    const legacy = D.LEGACY_SKILLS[s.cls].filter((id) => D.LEGACY_SKILL_LVL[id] <= s.level);
+    legacy.forEach((id) => { s.skills[id] = 1; });
+    s.skillPoints = Math.max(0, D.skillPointsFor(s.level) - Math.max(0, legacy.length - 1));
+    s.hotbar = Array(8).fill(null); legacy.forEach((id, i) => { s.hotbar[i] = id; });
+    if (s.v !== 2 && s.level > 1) G.after(2.5, () => G.toast(`New: stat & skill points! You have <b>${s.statPoints}</b> stat and <b>${s.skillPoints}</b> skill points to spend.`, true));
+  }
+  if (s.skillPoints == null) s.skillPoints = 0;
+  if (s.promo == null) { s.promo = s.level > D.PROMO_CAP_LVL ? 1 : 0; if (s.promo) s.promoPath = D.PROMOTIONS[s.cls][0].key; } // heroes past the cap before promotions existed keep going
+  if (!Array.isArray(s.hotbar)) s.hotbar = Array(8).fill(null);
+  while (s.hotbar.length < 8) s.hotbar.push(null);
+  s.hotbar = s.hotbar.slice(0, 8).map((id) => (id && s.skills[id] && skillDef(id) ? id : null));
+  if (!Object.keys(s.skills).length) { const first = treeOf(s.cls)[0].id; s.skills[first] = 1; s.hotbar[0] = first; }
+  s.v = 2;
+  return s;
+}
+G.migrateChar = migrateChar;
+// ---- class promotion ----
+G.classTitle = () => D.classTitle(G.s);
+G.promoRequired = () => { const s = G.s; return !!s && s.level >= D.PROMO_CAP_LVL && (s.promo || 0) < 1; };
+G.xpCapped = () => G.promoRequired() && G.s.xp >= D.xpToNext(G.s.level) - 1;
+G.promote = (opts = {}) => {
+  const s = G.s, next = (s.promo || 0) + 1, P = D.PROMOTIONS[s.cls]?.[next - 1];
+  if (!P || P.locked) { G.toast('That promotion is coming soon.'); return false; }
+  s.promo = next; s.promoPath = P.key;
+  if (s.cls === 'fighter') { // Gladiator chooses a weapon style: reward weapon of that style
+    const wtype = D.WEAPON_TYPES[opts.wtype] ? opts.wtype : (s.equip.weapon?.wtype || 'sword_shield');
+    s.wstyle = wtype;
+    const w = genItem({ slot: 'weapon', rarity: 'green', lvl: Math.max(s.level, P.lvl), cls: s.cls, wtype }); w.lvl = Math.min(w.lvl, s.level);
+    G.addItem(w); G.log(`Received <b style="color:#5fd068">${itemName(w)}</b>`);
+  }
+  G.toast(`⭐ You are now a <b>${P.name}</b>! ⭐<br><span style="font-size:14px">${P.desc}</span>`, true);
+  track('promote', { cls: s.cls, promo: next, path: P.key, lvl: s.level });
+  pillar(G.p.pos, 0xffd84a, 10); burst(G.p.pos, 0xffd84a, 40, 9, 1);
+  levelCheck();
+  buildPlayerMesh(); statsChanged(); UI.refreshPortrait?.(); UI.bagChanged?.();
+  return true;
+};
+// Enhancement at the blacksmith (UI may call this; returns {ok, success, from, to})
+G.enhanceItem = (uidv) => {
+  const s = G.s, all = [...Object.values(s.equip), ...s.bag].filter(Boolean), it = all.find((x) => x.uid === uidv);
+  if (!it || it.type !== 'gear') return { ok: false };
+  const E = D.ENHANCE, gold = E.gold(it), sh = E.shards(it);
+  if (s.gold < gold || G.count('cons', 'shard') < sh || it.plus >= E.max) return { ok: false };
+  s.gold -= gold; G.removeItems('cons', 'shard', sh);
+  const from = it.plus; let success = false;
+  if (Math.random() < E.chance[it.plus]) { it.plus++; success = true; G.toast(`✨ Success! ${itemName(it)}`, true); }
+  else if (it.plus + 1 >= E.dropOnFailFrom) { it.plus--; G.toast(`💥 Failed… the item dropped to +${it.plus}`, true); }
+  else G.toast('💥 Failed. The materials are lost.');
+  track('enhance', { from, to: it.plus, success, slot: it.slot, lvl: it.lvl, rarity: it.rarity });
+  if (Object.values(s.equip).includes(it)) G.rebuildPlayer();
+  G.saveNow();
+  return { ok: true, success, from, to: it.plus };
 };
 
 // ================= MOUNTS =================
@@ -367,7 +511,8 @@ G.loadZone = (key, at) => {
   G.dismount?.();
   clearZone();
   const Z = D.ZONES[key];
-  G.s.zone = key; G.Z = Z;
+  G.s.zone = key; G.Z = Z; G.zoneT0 = performance.now();
+  if (prev !== key) track('zone', { zone: key, from: prev, lvl: G.s.level });
   world = buildZone(key, Z, scene, { low: G.settings.quality === 'low' });
   G.world = world;
   if (!G.s.discovered.includes(key)) { G.s.discovered.push(key); if (Z.kind !== 'dungeon') G.toast(`Discovered: ${Z.name}`); }
@@ -387,7 +532,7 @@ G.loadZone = (key, at) => {
   G.p.pos.set(pos[0], groundY(pos[0], pos[1]), pos[1]);
   G.cam.yaw = Z.kind === 'dungeon' ? Math.atan2(Z.rooms[0][0] - Z.rooms[1][0], Z.rooms[0][1] - Z.rooms[1][1]) : Math.atan2(G.p.pos.x, G.p.pos.z) + 0.8;
   if (G.p.dead) { G.p.dead = false; G.p.hp = Math.round(G.p.maxHp * 0.6); G.p.mp = Math.round(G.p.maxMp * 0.6); }
-  $('death').classList.add('hidden'); G.p.auto = false; G.walkTo = null; G.queued = null;
+  $('death').classList.add('hidden'); G.p.auto = false; G.walkTo = null; G.queued = null; G.selNpc = null; G.hover = null; G.softTarget = null;
   // npcs
   (Z.npcs || []).forEach(spawnNpc);
   // mobs
@@ -434,6 +579,9 @@ const Q = D.QUESTS;
 G.questAvailable = (id) => {
   const q = Q[id], s = G.s;
   if (s.quests.active[id]) return false;
+  if (q.cls && q.cls !== s.cls) return false; // class-only (promotion) quests
+  if (q.locked) return false;
+  if (q.promo && (s.promo || 0) >= 1) return false;
   if (!q.repeat && s.quests.done[id]) return false;
   if (q.pre && !s.quests.done[q.pre]) return false;
   return s.level >= q.lvl;
@@ -456,7 +604,8 @@ G.objText = (id, i) => {
   else if (o.t === 'talk') t = `Speak with ${D.NPCS[o.npc].name}`;
   else if (o.t === 'boss') t = `Defeat ${D.MONSTERS[o.m].name}`;
   else if (o.t === 'rival') t = 'Rivals defeated on the Warfront';
-  return { t, p: Math.min(p, n), n, done, simple: o.t === 'talk' || o.t === 'boss' };
+  else if (o.t === 'goto') t = `Explore ${o.label || 'the marked spot'} (${D.ZONES[o.zone].name})`;
+  return { t, p: Math.min(p, n), n, done, simple: o.t === 'talk' || o.t === 'boss' || o.t === 'goto' };
 };
 G.npcQuestState = (npc) => {
   const s = G.s;
@@ -473,7 +622,9 @@ G.acceptQuest = (id) => {
   questChanged();
 };
 G.abandonQuest = (id) => { delete G.s.quests.active[id]; questChanged(); };
-G.turnInQuest = (id) => {
+// quests this hero can ever see (hides other classes' promotion questlines)
+G.questForMe = (id) => { const q = Q[id]; return !!q && (!q.cls || q.cls === G.s.cls) && !q.locked; };
+G.turnInQuest = (id, opts = {}) => {
   const q = Q[id], r = q.reward;
   const items = [];
   if (r.item) items.push(r.item.slot === 'ring' || isAcc(r.item.slot) ? genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }) : genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }));
@@ -483,12 +634,14 @@ G.turnInQuest = (id) => {
   q.obj.forEach((o) => { if (o.t === 'collect') G.removeItems('quest', o.i, o.n); });
   delete G.s.quests.active[id];
   G.s.quests.done[id] = (G.s.quests.done[id] || 0) + 1;
+  track('quest', { id, lvl: G.s.level });
   items.forEach((it) => G.addItem(it));
   G.s.gold += r.gold || 0;
   if (r.honor) G.s.honor += r.honor;
   G.toast(`Quest complete: <b>${q.name}</b>`, true);
   G.log(`<span style="color:#ffd84a">+${r.gold || 0} gold</span>${items.length ? ' · ' + items.map((i) => itemName(i)).join(', ') : ''}`);
   gainXp(r.xp || 0, true);
+  if (r.promote) G.promote(opts);
   questChanged();
   return true;
 };
@@ -502,6 +655,7 @@ function questEvent(type, key, extra) {
       if (o.t === 'boss' && type === 'kill' && o.m === key) { a.p[i] = 1; changed = true; }
       if (o.t === 'rival' && type === 'rival' && a.p[i] < o.n) { a.p[i]++; changed = true; }
       if (o.t === 'talk' && type === 'talk' && o.npc === key) { a.p[i] = 1; changed = true; }
+      if (o.t === 'goto' && type === 'goto' && !a.p[i] && o.zone === G.s.zone && Math.hypot(G.p.pos.x - o.x, G.p.pos.z - o.z) < (o.r || 8)) { a.p[i] = 1; changed = true; G.toast(`Explored: ${o.label || D.ZONES[o.zone].name}`); }
       if (o.t === 'collect' && type === 'kill' && o.from.includes(key) && G.count('quest', o.i) < o.n && Math.random() < o.chance) {
         G.addItem(mkQuest(o.i, 1)); changed = true;
         const c = G.count('quest', o.i);
@@ -530,39 +684,115 @@ const hostile = (e) => (e.kind === 'mob' || e.kind === 'rival') && !e.dead;
 function buffSum(k) { return G.buffs.reduce((n, b) => n + (b[k] || 0), 0); }
 G.buffSum = buffSum;
 function inCombat() { return now() - G.p.lastCombat < 5; }
+const knob = (k) => { const v = Net.knobs?.[k]; return typeof v === 'number' && isFinite(v) && v >= 0 ? v : 1; };
+const track = (type, data) => { try { Net.track?.(type, data); } catch (e) { /* telemetry must never break play */ } };
+G.hitChance = hitChance;
+G.track = track;
+const rollHit = (aim, eva) => Math.random() < hitChance(aim, eva);
+const entH = (e) => e.mesh?.userData.height || 2;
+
+// ---- aggro ----
+// Aggressive monsters pull when you are close AND within their level range (mob lvl >= yours - 6).
+const isAggressive = (e) => e.kind === 'rival' || (!e.def.passive && e.st.aggro > 0 && e.lvl >= (G.s?.level || 1) - 6);
+G.isAggressive = isAggressive;
+function aggroOn(e, social = true) {
+  if (!e || e.dead || e.returning || e.target === 'player') return;
+  e.target = 'player'; e.aggroPt = { x: e.pos.x, z: e.pos.z }; e.wander = null;
+  if (social && e.kind === 'mob' && !e.boss) G.ents.forEach((o) => { if (o !== e && o.kind === 'mob' && o.key === e.key && !o.dead && !o.target && !o.returning && dist2(o.pos, e.pos) < 5) aggroOn(o, false); });
+}
+G.aggroOn = aggroOn;
+function dropAggro(e) { e.target = null; e.returning = true; e.aggroPt = null; e.debuffs = []; e.silence = 0; e.root = 0; }
+
+// ---- enemy debuffs: slow / weaken / brk (armor break) / dot; stun, root, silence are timers ----
+const DOT_LABEL = { poison: 'Poisoned', bleed: 'Bleeding', burn: 'Burning' };
+function addDebuff(e, d) {
+  e.debuffs ||= [];
+  const ex = e.debuffs.find((x) => x.type === d.type && x.dotType === d.dotType);
+  if (ex) { Object.assign(ex, d, { pct: Math.max(ex.pct || 0, d.pct || 0), dps: Math.max(ex.dps || 0, d.dps || 0) }); if (d.nextT) ex.nextT = Math.min(ex.nextT || d.nextT, d.nextT); } else e.debuffs.push(d);
+}
+function debuffVal(e, type) { let v = 0; if (e.debuffs) for (const d of e.debuffs) if (d.type === type) v = Math.max(v, d.pct || 0); return v; }
+G.debuffVal = debuffVal;
+function tickDebuffs(e) {
+  if (!e.debuffs?.length) return;
+  const T = now();
+  for (const d of e.debuffs) if (d.type === 'dot' && T >= d.nextT && !e.dead) { d.nextT += 1; hurtEnemy(e, d.dps, { dot: d.dotType }); }
+  e.debuffs = e.debuffs.filter((d) => d.until > T);
+}
+function applyEffects(e, sk, pow) {
+  if (!e || e.dead) return;
+  const T = now(), lbl = [];
+  const boss = e.boss; // bosses resist hard control (half duration)
+  const cc = (t) => (boss ? t * 0.5 : t);
+  if (sk.stun) { e.stun = Math.max(e.stun, cc(sk.stun)); lbl.push('Stunned'); }
+  if (sk.root) { e.root = Math.max(e.root, cc(sk.root)); lbl.push('Rooted'); }
+  if (sk.slow) { addDebuff(e, { type: 'slow', pct: sk.slow, until: T + (sk.slowDur || 4) }); lbl.push('Slowed'); }
+  if (sk.weaken) { addDebuff(e, { type: 'weaken', pct: sk.weaken, until: T + (sk.weakDur || 8) }); lbl.push('Weakened'); }
+  if (sk.brk) { addDebuff(e, { type: 'brk', pct: sk.brk, until: T + (sk.brkDur || 8) }); lbl.push('Armor Break'); }
+  if (sk.silence) { e.silence = Math.max(e.silence || 0, cc(sk.silence)); lbl.push('Silenced'); }
+  if (sk.dot) {
+    const dps = pow * sk.dot * (1 + (G.st.dotPct || 0) / 100) * (1 + G.st.dmgPct / 100 + buffSum('dmg'));
+    addDebuff(e, { type: 'dot', dotType: sk.dotType || 'burn', dps, until: T + (sk.dotDur || 5) + 0.05, nextT: T + 1 });
+    lbl.push(DOT_LABEL[sk.dotType] || 'Burning');
+  }
+  if (sk.knock && !boss) {
+    const dx = e.pos.x - G.p.pos.x, dz = e.pos.z - G.p.pos.z, L = Math.hypot(dx, dz) || 1;
+    for (let k = sk.knock; k > 0.4; k -= 0.5) { const nx = e.pos.x + dx / L * k, nz = e.pos.z + dz / L * k; if (world.walkable(nx, nz)) { e.pos.x = nx; e.pos.z = nz; break; } }
+  }
+  if (lbl.length) floater(e.pos, lbl[0], 'miss', entH(e) + 0.4);
+  if (sk.root || sk.slow) burst(e.pos, 0x9fe0ff, 4, 2);
+}
 
 function hurtEnemy(e, amount, o = {}) {
   if (!e || e.dead) return;
   const red = e.st.def / (e.st.def + 50 + 10 * G.s.level);
-  let dmg = Math.max(1, Math.round(amount * (1 - red)));
+  const brk = debuffVal(e, 'brk');
+  let dmg = Math.max(1, Math.round(amount * (1 - red) * (1 + brk)));
   e.hp -= dmg; e.hitT = now();
   G.p.lastCombat = now();
-  floater(e.pos, (o.crit ? '✦' : '') + dmg, o.crit ? 'crit' : '', e.mesh.userData.height * 0.8);
-  hitFlash(e.pos, o.crit ? 0xffd84a : 0xffffff, o.crit ? 2.4 : 1.4, e.mesh.userData.height * 0.5);
+  floater(e.pos, (o.crit ? '✦' : '') + dmg, o.dot ? 'dot ' + o.dot : o.crit ? 'crit' : '', entH(e) * 0.8);
+  if (!o.dot) hitFlash(e.pos, o.crit ? 0xffd84a : 0xffffff, o.crit ? 2.4 : 1.4, entH(e) * 0.5);
   if (o.stun) e.stun = Math.max(e.stun, o.stun);
   if (o.root) e.root = Math.max(e.root, o.root);
-  if (!e.target && !e.returning) e.target = 'player';
+  aggroOn(e); // being hit always pulls aggro (any level)
+  if (o.lifesteal) { const h = Math.round(dmg * o.lifesteal); G.p.hp = Math.min(G.p.maxHp, G.p.hp + h); }
   if (e.hp <= 0) killEnemy(e);
-  else if (e.boss) burst(e.pos, e.def.glow || 0xffffff, 3, 3, 2);
+  else if (e.boss && !o.dot) burst(e.pos, e.def.glow || 0xffffff, 3, 3, 2);
 }
 function rollDmg(base, mult = 1, forceCrit) {
   const st = G.st;
   let d = base * mult * rand(0.9, 1.1) * (1 + st.dmgPct / 100 + buffSum('dmg'));
-  let crit = forceCrit || Math.random() * 100 < st.crit;
+  let crit = forceCrit || Math.random() * 100 < st.crit + buffSum('crit');
   if (buffSum('nextCrit') > 0) { crit = true; G.buffs.forEach((b) => { if (b.nextCrit) b.nextCrit = 0; }); }
-  if (crit) d *= st.critDmg / 100;
+  if (crit) d *= (st.critDmg + buffSum('critDmg')) / 100;
   return { d, crit };
 }
-function hurtPlayer(raw, src) {
+// Skill hit on one enemy: hit roll (skills get +10% aim), damage, then effects. Returns true if it landed.
+function skillHit(e, sk, pow, mult = sk.mult) {
+  if (!e || e.dead) return false;
+  if (!sk.sure && !rollHit(G.st.aim * 1.1 + buffSum('aim'), e.st.eva || 0)) { floater(e.pos, 'Miss', 'miss', entH(e) * 0.8); aggroOn(e); return false; }
+  let m = mult || 0;
+  if (sk.execute && e.hp < e.maxHp * 0.3) m *= 1 + sk.execute;
+  if (m > 0) { const { d, crit } = rollDmg(pow, m); hurtEnemy(e, d, { crit }); } else aggroOn(e);
+  if (!e.dead) applyEffects(e, sk, pow);
+  return true;
+}
+function hurtPlayer(raw, src, o = {}) {
   const p = G.p; if (p.dead || G.Z.safe) return;
   p.lastCombat = now();
-  if (Math.random() * 100 < G.st.dodge + buffSum('dodge') * 100) { floater(p.pos, 'Dodge', 'miss'); return; }
+  if (!o.sure) {
+    const aim = src?.st?.aim ?? mobAim(src?.lvl || G.s.level);
+    if (Math.random() > hitChance(aim, G.st.eva + buffSum('eva')) || Math.random() < buffSum('dodge')) { floater(p.pos, 'Dodge', 'miss'); return; }
+  }
+  if (!o.sure && G.st.block && Math.random() * 100 < G.st.block) { raw *= 0.5; floater(p.pos, 'Block', 'miss'); }
   const lv = src?.lvl || G.s.level;
-  let dmg = raw * (1 - G.st.def / (G.st.def + 40 + 14 * lv)) * (1 - G.st.dr / 100) * (1 - buffSum('dr'));
+  if (src && src.debuffs) raw *= 1 - debuffVal(src, 'weaken');
+  let dmg = raw * (1 - G.st.def / (G.st.def + 40 + 14 * lv)) * (1 - G.st.dr / 100) * (1 - Math.min(0.7, buffSum('dr')));
   dmg = Math.max(1, Math.round(dmg * rand(0.9, 1.1)));
-  // divine aegis shield
-  const sh = G.buffs.find((b) => b.shield > 0);
-  if (sh) { const a = Math.min(sh.shield, dmg); sh.shield -= a; dmg -= a; if (a) floater(p.pos, `(${a})`, 'mp'); if (sh.shield <= 0) sh.until = 0; }
+  // absorb shields (Divine Aegis, Blessed Barrier, Frost Armor, Unbreakable)
+  for (const sh of G.buffs) {
+    if (!(sh.shield > 0) || dmg <= 0) continue;
+    const a = Math.min(sh.shield, dmg); sh.shield -= a; dmg -= a; if (a) floater(p.pos, `(${a})`, 'mp'); if (sh.shield <= 0) sh.until = 0;
+  }
   const ms = buffSum('manaShield');
   if (ms && dmg > 0) { const toMp = Math.min(p.mp, Math.round(dmg * ms)); p.mp -= toMp; dmg -= toMp; }
   if (dmg <= 0) return;
@@ -573,9 +803,14 @@ function hurtPlayer(raw, src) {
 G.hurtPlayer = hurtPlayer;
 
 function killEnemy(e) {
-  e.dead = true; e.hp = 0; e.deadT = 0; e.target = null;
-  if (G.target === e) G.target = null;
+  e.dead = true; e.hp = 0; e.deadT = 0; e.target = null; e.debuffs = []; e.aggroPt = null;
   const s = G.s, Z = G.Z;
+  if (G.target === e) {
+    G.target = null;
+    // auto-attack ON: keep fighting whoever is still attacking you
+    if (G.settings.autoAttack && G.p.auto) { const next = G.ents.filter((x) => hostile(x) && x.target === 'player' && x.mesh.visible).sort((a, b) => dist2(a.pos, G.p.pos) - dist2(b.pos, G.p.pos))[0]; if (next && dist2(next.pos, G.p.pos) < 25) G.target = next; }
+  }
+  if (G.softTarget === e) G.softTarget = null;
   burst(e.pos, e.def.glow || 0xffe0a0, 12, 5, 1);
   if (e.kind === 'rival') {
     e.respawnAt = now() + 25;
@@ -583,25 +818,28 @@ function killEnemy(e) {
     s.honor += honor;
     G.log(`⚔️ Defeated <b>${e.name}</b> · <span style="color:#ff9a8a">+${honor} Honor</span>`);
     gainXp(Math.round(D.mobXp(e.lvl) * 2));
-    s.gold += randi(e.lvl, e.lvl * 3);
-    if (Math.random() < 0.05) dropGear(e.lvl, 'green');
+    s.gold += Math.round(randi(e.lvl, e.lvl * 3) * knob('goldMult'));
+    if (Math.random() < 0.05 * knob('dropMult')) dropGear(e.lvl, 'green');
+    track('pvp', { won: true, rival: e.name, lvl: s.level, rivalLvl: e.lvl });
     questEvent('rival');
     return;
   }
   // respawn
   if (e.boss) {
     const [a, b] = D.BOSS_RESPAWN;
-    s.bossTimers[e.key] = Date.now() + randi(a, b) * 1000;
+    s.bossTimers[e.key] = Date.now() + randi(a, b) * 1000 * knob('bossRespawnMult');
+    track('boss', { boss: e.key, secs: Math.round((performance.now() - (G.zoneT0 || performance.now())) / 1000), fightSecs: e.engagedAt ? Math.round((Date.now() - e.engagedAt) / 1000) : null, lvl: s.level, cls: s.cls });
     G.after(4, () => { scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); trySpawnBoss(); });
   } else e.respawnAt = now() + (e.respawn || 24);
   s.kills++;
+  track('kill', { mob: e.key, lvl: e.lvl, elite: !!e.def?.elite, boss: !!e.boss, zone: s.zone });
   // xp
   const diff = e.lvl - s.level;
   let xm = diff <= -8 ? 0.05 : diff <= -6 ? 0.2 : diff <= -4 ? 0.6 : diff > 0 ? 1 + Math.min(0.5, diff * 0.1) : 1;
   const kindMult = e.boss ? 30 : e.def.elite ? 5 : Z.kind === 'dungeon' ? 1.7 : 1;
   gainXp(Math.round(D.mobXp(e.lvl) * xm * kindMult));
   // gold
-  const gold = Math.round(randi(e.lvl, e.lvl * 3 + 2) * (e.boss ? 25 : e.def.elite ? 6 : 1) * (1 + G.st.goldPct / 100));
+  const gold = Math.round(randi(e.lvl, e.lvl * 3 + 2) * (e.boss ? 25 : e.def.elite ? 6 : 1) * (1 + G.st.goldPct / 100) * knob('goldMult'));
   s.gold += gold;
   floater(e.pos, `+${gold}g`, 'xp', 1.5);
   // loot
@@ -614,29 +852,33 @@ function dropGear(lvl, rarity, slot) {
   const it = genItem({ slot, rarity, lvl: clamp(lvl + randi(-1, 0), 1, D.LEVEL_CAP), cls });
   giveLoot(it);
 }
-function giveLoot(it) {
+function giveLoot(it, src = lootSrc) {
   if (G.addItem(it)) {
     const c = it.type === 'gear' ? D.RARITY[it.rarity].color : '#e6e1d6';
     G.log(`Looted <b style="color:${c}">${itemIconHtml(it, itemIcon(it), 'gi')} ${itemName(it)}</b>${it.qty > 1 ? ' ×' + it.qty : ''}`);
     if (it.rarity === 'blue') { G.toast(`<span style="color:#4fa3ff">★ ${itemName(it)} ★</span>`, true); pillar(G.p.pos, 0x4fa3ff); }
+    if (it.type === 'gear') track('drop', { rarity: it.rarity, slot: it.slot, name: itemName(it), set: it.set, jewel: !!it.unique, boss: src?.boss ? src.key : undefined, lvl: it.lvl, zone: G.s.zone });
     UI.bagChanged();
   }
 }
-function rollLoot(e) {
+let lootSrc = null; // the monster whose loot is being rolled (telemetry)
+function rollLoot(e) { lootSrc = e; try { rollLootInner(e); } finally { lootSrc = null; } }
+function rollLootInner(e) {
   const lv = e.lvl, Z = G.Z, dung = Z.kind === 'dungeon', s = G.s;
-  const r = Math.random;
+  const dm = knob('dropMult');
+  const r = () => Math.random() / dm; // r() < chance  ==  Math.random() < chance * dropMult
   const potTier = lv >= 28 ? 4 : lv >= 20 ? 3 : lv >= 10 ? 2 : 1;
   if (e.boss) {
     const tier = Z.setTier;
-    giveLoot(genSetPiece(r() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)), tier));
+    giveLoot(genSetPiece(Math.random() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)), tier));
     if (r() < 0.35) giveLoot(genSetPiece(s.cls, tier));
     if (r() < 0.4) giveLoot(genBossJewel(e.key));
     for (let i = 0; i < 3; i++) dropGear(lv - 1, 'green');
     giveLoot(mkCons('shard', randi(4, 7)));
     return;
   }
-  if (r() < 0.05) giveLoot(mkCons((r() < 0.6 ? 'hp' : 'mp') + potTier, 1));
-  if (r() < (e.def.elite ? 1 : dung ? 0.14 : 0.06)) giveLoot(mkCons('shard', e.def.elite ? 3 : 1));
+  if (r() < 0.05) giveLoot(mkCons((Math.random() < 0.6 ? 'hp' : 'mp') + potTier, 1));
+  if (e.def.elite || r() < (dung ? 0.14 : 0.06)) giveLoot(mkCons('shard', e.def.elite ? 3 : 1));
   if (e.def.elite) { dropGear(lv, 'green'); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring'])); return; }
   const g = r();
   if (g < (dung ? 0.07 : 0.035)) dropGear(lv, 'green');
@@ -644,35 +886,48 @@ function rollLoot(e) {
   const a = r();
   if (a < 0.012) dropGear(lv, 'green', pick(['necklace', 'earring', 'ring']));
   else if (a < 0.027) dropGear(lv, 'white', pick(['necklace', 'earring', 'ring']));
-  if (dung && r() < 0.018) giveLoot(genSetPiece(r() < 0.7 ? s.cls : pick(Object.keys(D.CLASSES)), Z.setTier));
+  if (dung && r() < 0.018) giveLoot(genSetPiece(Math.random() < 0.7 ? s.cls : pick(Object.keys(D.CLASSES)), Z.setTier));
   else if (!dung && lv >= 11 && r() < 0.0012) giveLoot(genSetPiece(s.cls, lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
 }
 
+// level-ups from current XP (respects the promotion cap at Lv 25). Returns true if leveled.
+function levelCheck() {
+  const s = G.s; let leveled = false;
+  while (s.level < D.LEVEL_CAP && s.xp >= D.xpToNext(s.level)) {
+    if (s.level >= D.PROMO_CAP_LVL && (s.promo || 0) < 1) { s.xp = D.xpToNext(s.level); break; } // full bar, waiting for promotion
+    s.xp -= D.xpToNext(s.level); s.level++; leveled = true; s._capWarned = 0;
+    s.statPoints = (s.statPoints || 0) + D.STAT_POINTS_PER_LEVEL;
+    s.skillPoints = (s.skillPoints || 0) + 1 + (D.SKILL_BONUS_LEVELS.includes(s.level) ? 1 : 0);
+    track('levelup', { level: s.level, cls: s.cls });
+  }
+  if (s.level >= D.LEVEL_CAP) s.xp = 0;
+  if (leveled && G.p) {
+    G.recalc(); G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp;
+    pillar(G.p.pos, 0xffd84a, 8); burst(G.p.pos, 0xffd84a, 24, 7, 1);
+    const newSk = D.SKILL_TREES[s.cls].filter((k) => k.reqLvl === s.level && (!k.promo || (s.promo || 0) >= k.promo));
+    G.toast(`Level ${s.level}!<br><span style="font-size:14px">+${D.STAT_POINTS_PER_LEVEL} stat points · +${D.SKILL_BONUS_LEVELS.includes(s.level) ? 2 : 1} skill point${D.SKILL_BONUS_LEVELS.includes(s.level) ? 's' : ''}</span>${newSk.length ? `<br><span style="font-size:14px">New skill${newSk.length > 1 ? 's' : ''} available: ${newSk.map((k) => `${k.icon} ${k.name}`).join(', ')}</span>` : ''}${s.level === D.LEVEL_CAP ? '<br><span style="font-size:14px">Level cap reached!</span>' : ''}`, true);
+    G.ents.forEach((e) => { if (e.kind === 'mob') mobPlate(e); });
+    updateMarkers(); UI.renderTracker(); G.saveNow();
+    G.onStatsChanged?.();
+  }
+  return leveled;
+}
 function gainXp(n, quest) {
   const s = G.s;
   if (s.level >= D.LEVEL_CAP) return;
-  n = Math.round(n * (1 + (G.st.xpPct || 0) / 100));
+  n = Math.round(n * (1 + (G.st.xpPct || 0) / 100) * knob('xpMult'));
   if (n <= 0) return;
   s.xp += n;
   if (!quest) floater(G.p.pos, `+${n} XP`, 'xp', 3);
   else G.log(`<span style="color:#c79bff">+${n.toLocaleString()} XP</span>`);
-  let leveled = false;
-  while (s.level < D.LEVEL_CAP && s.xp >= D.xpToNext(s.level)) { s.xp -= D.xpToNext(s.level); s.level++; leveled = true; }
-  if (s.level >= D.LEVEL_CAP) s.xp = 0;
-  if (leveled) {
-    G.recalc(); G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp;
-    pillar(G.p.pos, 0xffd84a, 8); burst(G.p.pos, 0xffd84a, 24, 7, 1);
-    const newSk = D.SKILLS[s.cls].find((k) => k.lvl === s.level);
-    G.toast(`Level ${s.level}!${newSk ? `<br><span style="font-size:14px">New skill: ${newSk.icon} ${newSk.name}</span>` : ''}${s.level === D.LEVEL_CAP ? '<br><span style="font-size:14px">Level cap reached!</span>' : ''}`, true);
-    G.ents.forEach((e) => { if (e.kind === 'mob') mobPlate(e); });
-    updateMarkers(); UI.renderTracker(); G.saveNow();
-  }
+  levelCheck();
+  if (G.xpCapped() && !s._capWarned) { s._capWarned = 1; G.toast(`<b>Promotion required</b><br><span style="font-size:14px">Your XP is capped at level ${D.PROMO_CAP_LVL}. Complete your class trainer's promotion quests.</span>`, true); }
 }
 G.gainXp = gainXp;
 
 function playerDie(src) {
   const p = G.p, s = G.s;
-  p.dead = true; p.hp = 0; G.target = null; G.p.auto = false;
+  p.dead = true; p.hp = 0; G.target = null; G.p.auto = false; G.cancelAutoWalk?.();
   s.deaths++;
   let msg = `Slain by ${src?.name || 'something nasty'}.`;
   if (!G.Z.pvp && s.level < D.LEVEL_CAP) {
@@ -680,10 +935,12 @@ function playerDie(src) {
     s.xp -= lost;
     if (lost) msg += ` You lost ${lost.toLocaleString()} XP.`;
   }
+  track('death', { by: src?.name, pvp: !!G.Z.pvp, zone: s.zone, lvl: s.level });
+  if (src?.kind === 'rival') track('pvp', { won: false, rival: src.name, lvl: s.level });
   $('deathMsg').textContent = msg;
   $('btnRespawn').textContent = G.Z.pvp ? 'Respawn at camp' : 'Return to Thornwick';
   setTimeout(() => $('death').classList.remove('hidden'), 1200);
-  G.ents.forEach((e) => { if (e.target === 'player') { e.target = null; e.returning = true; } });
+  G.ents.forEach((e) => { if (e.target === 'player') dropAggro(e); });
 }
 G.respawn = () => {
   $('death').classList.add('hidden');
@@ -697,7 +954,7 @@ G.respawn = () => {
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 function nearestHostile(range, from = G.p.pos) {
   let best = null, bd = range;
-  G.ents.forEach((e) => { if (hostile(e) && e.mesh.visible) { const d = dist2(from, e.pos); if (d < bd) { bd = d; best = e; } } });
+  G.ents.forEach((e) => { if (hostile(e) && e.mesh.visible) { const d = dist2(from, e.pos) - (e.target === 'player' ? 4 : 0); if (d < bd) { bd = d; best = e; } } });
   return best;
 }
 G.nearestHostile = nearestHostile;
@@ -706,69 +963,93 @@ function enemiesNear(center, r) { return G.ents.filter((e) => hostile(e) && dist
 
 G.attackPressed = () => {
   if (G.p.dead || G.Z.safe) return;
-  G.dismount();
+  G.dismount(); G.cancelAutoWalk();
   if (!G.target || !hostile(G.target)) G.target = nearestHostile(25);
   if (!G.target) { G.toast('No enemies nearby'); return; }
-  G.p.auto = true;
+  G.selNpc = null;
+  // auto-attack ON: keep swinging. OFF: one basic attack per tap (still walks into range for it).
+  G.p.auto = G.settings.autoAttack ? true : 'once';
 };
 function doBasicAttack(t) {
   const p = G.p, st = G.st, C = D.CLASSES[G.s.cls];
   p.atkT = st.atkSpd; p.anim.atk = 0.001; p.anim.bow = C.weapon === 'bow'; p.anim.cast = C.weapon === 'staff';
   facePos(t.pos);
-  const { d, crit } = rollDmg(st.atk);
-  if (C.range > 5) projectile(p.pos, t, C.weapon === 'bow' ? 0xf2e6c2 : 0xb48aff, () => hurtEnemy(t, d, { crit }), { arrow: C.weapon === 'bow', speed: 30 });
-  else { G.after(0.08, () => slash(p.pos, p.yaw, crit ? 0xffd84a : C.weapon === 'mace' ? 0xffe8a0 : 0xdfefff, 2.1)); G.after(0.18, () => { if (dist2(p.pos, t.pos) < C.range + 2) { hurtEnemy(t, d, { crit }); burst(t.pos, 0xffffff, 5, 3, 1.2); } }); }
+  const hit = rollHit(st.aim + buffSum('aim'), t.st.eva || 0);
+  const { d, crit } = hit ? rollDmg(st.atk) : { d: 0, crit: false };
+  const land = () => { if (hit) hurtEnemy(t, d, { crit }); else { floater(t.pos, 'Miss', 'miss', entH(t) * 0.8); aggroOn(t); } };
+  if (C.range > 5) projectile(p.pos, t, C.weapon === 'bow' ? 0xf2e6c2 : 0xb48aff, land, { arrow: C.weapon === 'bow', speed: 30 });
+  else { G.after(0.08, () => slash(p.pos, p.yaw, crit ? 0xffd84a : C.weapon === 'mace' ? 0xffe8a0 : 0xdfefff, 2.1)); G.after(0.18, () => { if (dist2(p.pos, t.pos) < C.range + 2) { land(); if (hit) burst(t.pos, 0xffffff, 5, 3, 1.2); } }); }
 }
+G.doBasicAttack = doBasicAttack;
+const TARGET_KINDS = ['single', 'aoeTarget', 'chain'];
 G.castSkill = (i) => {
-  const p = G.p, s = G.s, sk = G.skills[i];
-  if (!sk || p.dead || G.Z.safe) return;
-  if (sk.locked) { G.toast(`${sk.name} unlocks at level ${sk.lvl}`); return; }
+  const p = G.p, s = G.s, sk = G.skills?.[i];
+  if (!sk || sk.empty || !sk.id || !p || p.dead || G.Z.safe) return;
+  if (sk.locked) { G.toast(`${sk.name}: learn it in the Skills panel first`); return; }
+  if (sk.passive) { G.toast(`${sk.name} is passive (always on)`); return; }
+  if (sk.wreq && G.st.wtype !== sk.wreq) { G.toast(`${sk.name} needs a ${D.WEAPON_TYPES[sk.wreq].name} weapon`); return; }
   G.dismount();
   if ((G.cds[sk.id] || 0) > now()) return;
   if (G.gcd > now()) { G.queued = i; return; }
   if (p.mp < sk.mp) { G.toast('Not enough MP'); return; }
   if (p.stun > 0) return;
-  const needsTarget = ['single', 'aoeTarget', 'chain'].includes(sk.kind);
+  const needsTarget = TARGET_KINDS.includes(sk.kind) || (sk.kind === 'dash' && sk.toTarget);
   if (needsTarget || ['cone', 'line'].includes(sk.kind)) {
     if (!G.target || !hostile(G.target)) G.target = nearestHostile((sk.range || 8) + 8);
     if (needsTarget && !G.target) { G.toast('No target'); return; }
-    if (needsTarget && dist2(p.pos, G.target.pos) > sk.range) { G.queued = i; p.auto = true; return; }
+    if (needsTarget && dist2(p.pos, G.target.pos) > (sk.range || 3)) { G.queued = i; if (G.settings.autoAttack) p.auto = true; G.cancelAutoWalk(); return; }
     if (G.target) facePos(G.target.pos);
   }
   G.queued = null;
   p.mp -= sk.mp; G.cds[sk.id] = now() + sk.cd; G.gcd = now() + 0.55;
   p.anim.atk = 0.001; p.anim.cast = true; p.anim.bow = s.cls === 'archer';
-  const st = G.st, t = G.target;
-  const rankMul = sk.rank ? 1 + 0.3 * (sk.rank - 1) : 1;
+  try { execSkill(sk); } catch (e) { console.error('skill', sk.id, e); }
+};
+function addBuff(sk, vals, dur) {
+  G.buffs = G.buffs.filter((b) => b.id !== sk.id);
+  G.buffs.push({ id: sk.id, name: sk.name, icon: sk.icon, until: now() + (dur || sk.dur || 8), ...vals });
+  UI.renderBuffs?.();
+}
+function execSkill(sk) {
+  const p = G.p, s = G.s, st = G.st, t = G.target;
   const pow = st.spell;
   const fwd = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
   const col = { fighter: 0xffb04a, cleric: 0xffe28a, archer: 0x9aff8a, mage: 0x9a7aff }[s.cls];
+  const fxCol = sk.bolt || (sk.dotType === 'burn' ? 0xff7a2a : sk.dotType === 'poison' ? 0x7aff5a : sk.slow || sk.root ? 0x9fe0ff : col);
+  const ticks = sk.ticks || 1;
   switch (sk.kind) {
     case 'single': {
-      const { d, crit } = rollDmg(pow, sk.mult * rankMul);
-      if (sk.bolt) projectile(p.pos, t, sk.bolt, () => { hurtEnemy(t, d, { crit, stun: sk.stun }); burst(t.pos, sk.bolt, 8); }, { arrow: s.cls === 'archer', speed: 34 });
-      else G.after(0.15, () => { hurtEnemy(t, d, { crit, stun: sk.stun }); burst(t.pos, col, 10); if (sk.stun) floater(t.pos, 'Stunned', 'miss', 3.2); });
-      if (s.cls === 'cleric') G.after(0.3, () => pillar(t.pos, 0xffe28a, 5));
+      for (let k = 0; k < ticks; k++) G.after(k * 0.18, () => {
+        if (!t || t.dead) return;
+        const land = () => { if (skillHit(t, sk, pow)) burst(t.pos, fxCol, 8); };
+        if (sk.bolt || s.cls === 'archer' || s.cls === 'mage') projectile(p.pos, t, sk.bolt || fxCol, land, { arrow: s.cls === 'archer', speed: 34 });
+        else { G.after(0.15, land); slash(p.pos, p.yaw, fxCol, 2.4); }
+      });
+      if (s.cls === 'cleric' && sk.mult > 1.5) G.after(0.3, () => t && pillar(t.pos, 0xffe28a, 5));
       break;
     }
     case 'cone': {
-      const targets = G.ents.filter((e) => { if (!hostile(e)) return false; const d = dist2(p.pos, e.pos); if (d > sk.range + 1) return false; const v = new THREE.Vector3(e.pos.x - p.pos.x, 0, e.pos.z - p.pos.z).normalize(); return v.dot(fwd) > 0.45 || d < 1.5; }).slice(0, sk.maxTargets || 99);
-      targets.forEach((e) => { const { d, crit } = rollDmg(pow, sk.mult * rankMul); if (s.cls === 'archer') projectile(p.pos, e, 0xf2e6c2, () => hurtEnemy(e, d, { crit }), { arrow: true, speed: 30 }); else G.after(0.15, () => hurtEnemy(e, d, { crit })); });
-      if (s.cls !== 'archer') { slash(p.pos, p.yaw, col, sk.range, 3.2); G.after(0.1, () => slash(p.pos, p.yaw, 0xffffff, sk.range * 0.8, 2.6)); }
+      for (let k = 0; k < ticks; k++) G.after(k * 0.3, () => {
+        const targets = G.ents.filter((e) => { if (!hostile(e)) return false; const d = dist2(p.pos, e.pos); if (d > sk.range + 1) return false; const v = new THREE.Vector3(e.pos.x - p.pos.x, 0, e.pos.z - p.pos.z).normalize(); return v.dot(fwd) > 0.45 || d < 1.5; }).slice(0, sk.maxTargets || 99);
+        targets.forEach((e) => { if (s.cls === 'archer') projectile(p.pos, e, sk.root ? 0xc08aff : 0xf2e6c2, () => skillHit(e, sk, pow), { arrow: true, speed: 30 }); else G.after(0.15, () => skillHit(e, sk, pow)); });
+        if (s.cls === 'mage') { for (let j = 0; j < 8; j++) { const a = p.pos.clone().addScaledVector(fwd, 1 + j); burst(a, fxCol, 3, 3, 0.6); } }
+        else if (s.cls !== 'archer') { slash(p.pos, p.yaw, col, sk.range, 3.2); G.after(0.1, () => slash(p.pos, p.yaw, 0xffffff, sk.range * 0.8, 2.6)); }
+      });
       break;
     }
     case 'aoeSelf': {
-      const ticks = sk.ticks || 1;
       for (let k = 0; k < ticks; k++) G.after(k * 0.35, () => {
-        ring(p.pos, sk.radius, sk.root ? 0x9fe0ff : col, 0.4, 0.8); if (sk.id === 'f_whirl') slash(p.pos, k * 2.1, col, sk.radius, 5.5);
-        enemiesNear(p.pos, sk.radius).forEach((e) => { const { d, crit } = rollDmg(pow, sk.mult * rankMul); hurtEnemy(e, d, { crit, root: sk.root }); if (sk.root) burst(e.pos, 0x9fe0ff, 5, 2); });
+        ring(p.pos, sk.radius, sk.root || sk.slow ? 0x9fe0ff : fxCol, 0.4, 0.8); if (sk.spin) slash(p.pos, k * 2.1, col, sk.radius, 5.5);
+        if (s.cls === 'archer') for (let j = 0; j < 5; j++) { const a = p.pos.clone().add(new THREE.Vector3(rand(-sk.radius, sk.radius), 0, rand(-sk.radius, sk.radius))); projectile(a.clone().add(new THREE.Vector3(0, 12, 0)), a, 0xf2e6c2, null, { arrow: true, speed: 40 }); }
+        enemiesNear(p.pos, sk.radius).forEach((e) => skillHit(e, sk, pow));
       });
-      if (sk.id === 'f_whirl') { let a = 0; addFx(null, (f, dt) => { f.t += dt; a += dt * 25; p.mesh.userData.body.rotation.y = a; if (f.t > 1.05) { p.mesh.userData.body.rotation.y = 0; return false; } return true; }); }
+      if (sk.spin) { let a = 0; addFx(null, (f, dt) => { f.t += dt; a += dt * 25; p.mesh.userData.body.rotation.y = a; if (f.t > 1.05) { p.mesh.userData.body.rotation.y = 0; return false; } return true; }); }
+      if (sk.stun) burst(p.pos, fxCol, 20, 7, 0.3);
       break;
     }
     case 'aoeTarget': {
-      const c = t.pos.clone(); const ticks = sk.ticks || 1, delay = sk.delay || 0.2;
-      ring(c, sk.radius, col, 0.6 + delay, 0.7);
+      const c = t.pos.clone(); const delay = sk.delay || 0.2;
+      ring(c, sk.radius, fxCol, 0.6 + delay, 0.7);
       if (sk.delay) { // meteor
         const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 0), mat(0xff5a1a, { emissive: 0xff3a00, ei: 1.5 }));
         m.position.copy(c).add(new THREE.Vector3(-6, 22, -6));
@@ -776,10 +1057,13 @@ G.castSkill = (i) => {
         addFx(m, (f, dt) => { f.t += dt; m.position.lerpVectors(start, c, Math.min(1, f.t / delay)); m.rotation.x += dt * 5; return f.t < delay; });
       }
       for (let k = 0; k < ticks; k++) G.after(delay + k * 0.4, () => {
-        enemiesNear(c, sk.radius).forEach((e) => { const { d, crit } = rollDmg(pow, sk.mult * rankMul); hurtEnemy(e, d, { crit, stun: sk.stun }); });
-        burst(c, sk.delay ? 0xff7a2a : col, sk.delay ? 30 : 8, sk.delay ? 9 : 5, 0.3);
+        const hit = enemiesNear(c, sk.radius);
+        if (sk.pull) hit.forEach((e) => { if (e.boss) return; const nx = e.pos.x + (c.x - e.pos.x) * 0.7, nz = e.pos.z + (c.z - e.pos.z) * 0.7; if (world.walkable(nx, nz)) { e.pos.x = nx; e.pos.z = nz; } });
+        hit.forEach((e) => skillHit(e, sk, pow));
+        burst(c, sk.delay ? 0xff7a2a : fxCol, sk.delay ? 30 : 8, sk.delay ? 9 : 5, 0.3);
         if (s.cls === 'archer') for (let j = 0; j < 6; j++) { const a = c.clone().add(new THREE.Vector3(rand(-sk.radius, sk.radius), 0, rand(-sk.radius, sk.radius))); projectile(a.clone().add(new THREE.Vector3(0, 12, 0)), a, 0xf2e6c2, null, { arrow: true, speed: 40 }); }
         if (s.cls === 'cleric') pillar(c, 0xffe28a, 7);
+        if (sk.pull) ring(c, sk.radius, 0xc08aff, 0.5, 1);
       });
       break;
     }
@@ -787,50 +1071,68 @@ G.castSkill = (i) => {
       const L = sk.length, W = sk.width;
       const end = p.pos.clone().addScaledVector(fwd, L);
       const hit = G.ents.filter((e) => hostile(e) && distToSeg(e.pos, p.pos, end) < W / 2 + 0.6 && new THREE.Vector3(e.pos.x - p.pos.x, 0, e.pos.z - p.pos.z).dot(fwd) > -0.5);
-      for (let k = 0; k <= 6; k++) G.after(k * 0.05, () => { const c = p.pos.clone().addScaledVector(fwd, (L * k) / 6); burst(c, s.cls === 'archer' ? 0xbfffd8 : 0xc89a5a, 5, 4, 0.3); });
-      if (s.cls === 'archer') projectile(p.pos, end, 0xbfffd8, null, { speed: 50 });
-      hit.forEach((e) => { const { d, crit } = rollDmg(pow, sk.mult * rankMul); G.after(dist2(p.pos, e.pos) / 40, () => hurtEnemy(e, d, { crit, stun: sk.stun })); });
-      break;
-    }
-    case 'buff': {
-      G.buffs = G.buffs.filter((b) => b.id !== sk.id);
-      G.buffs.push({ id: sk.id, name: sk.name, icon: sk.icon, until: now() + sk.dur, ...sk.buff });
-      ring(p.pos, 3, col, 0.6); pillar(p.pos, col, 4);
-      break;
-    }
-    case 'heal': {
-      const h = Math.round(p.maxHp * sk.pct + st.int * 2);
-      p.hp = Math.min(p.maxHp, p.hp + h); floater(p.pos, '+' + h, 'heal'); pillar(p.pos, 0x6fd86a, 4); burst(p.pos, 0x9fff8a, 12, 3);
-      break;
-    }
-    case 'shield': {
-      const amt = Math.round(p.maxHp * sk.pct * rankMul);
-      G.buffs = G.buffs.filter((b) => b.id !== sk.id);
-      G.buffs.push({ id: sk.id, name: sk.name, icon: sk.icon, until: now() + sk.dur, shield: amt });
-      const h = Math.round(p.maxHp * sk.heal); p.hp = Math.min(p.maxHp, p.hp + h); floater(p.pos, '+' + h, 'heal');
-      pillar(p.pos, 0xffe8a0, 6); ring(p.pos, 2.5, 0xffe8a0, 0.8);
-      break;
-    }
-    case 'dash': {
-      const steps = 14; const dir = fwd.clone().multiplyScalar(sk.dist / steps);
-      for (let k = 0; k < steps; k++) G.after(k * 0.015, () => tryMove(dir.x, dir.z));
-      G.buffs = G.buffs.filter((b) => b.id !== sk.id);
-      G.buffs.push({ id: sk.id, name: sk.name, icon: sk.icon, until: now() + sk.dur, ...sk.buff });
-      burst(p.pos, 0xdddddd, 8, 3, 0.3);
+      for (let k = 0; k <= 6; k++) G.after(k * 0.05, () => { const c = p.pos.clone().addScaledVector(fwd, (L * k) / 6); burst(c, s.cls === 'archer' ? 0xbfffd8 : s.cls === 'cleric' ? 0xffe28a : 0xc89a5a, 5, 4, 0.3); });
+      if (s.cls === 'archer' || s.cls === 'cleric') projectile(p.pos, end, s.cls === 'cleric' ? 0xffe28a : 0xbfffd8, null, { speed: 50 });
+      hit.forEach((e) => G.after(dist2(p.pos, e.pos) / 40, () => skillHit(e, sk, pow)));
       break;
     }
     case 'chain': {
-      let cur = t, from = p.pos.clone().add(new THREE.Vector3(0, 1.6, 0)); const hitSet = new Set(); let m = sk.mult * rankMul;
+      let cur = t, from = p.pos.clone().add(new THREE.Vector3(0, 1.6, 0)); const hitSet = new Set(); let m = sk.mult;
+      const color = s.cls === 'archer' ? 0xf2e6c2 : 0xbfe0ff;
       for (let j = 0; j <= sk.jumps && cur; j++) {
         const to = cur.pos.clone().add(new THREE.Vector3(0, 1.2, 0)); const e = cur, mm = m;
-        G.after(j * 0.1, () => { beam(from.clone(), to, 0xbfe0ff); const { d, crit } = rollDmg(pow, mm); hurtEnemy(e, d, { crit }); burst(e.pos, 0xbfe0ff, 5, 3); });
+        G.after(j * 0.1, () => { beam(from.clone(), to, color); skillHit(e, sk, pow, mm); burst(e.pos, color, 5, 3); });
         hitSet.add(cur); from = to; m *= 0.85;
         cur = G.ents.filter((e) => hostile(e) && !hitSet.has(e) && dist2(e.pos, cur.pos) < 9).sort((a, b) => dist2(a.pos, cur.pos) - dist2(b.pos, cur.pos))[0];
       }
       break;
     }
+    case 'buff': {
+      addBuff(sk, sk.buff);
+      ring(p.pos, 3, col, 0.6); pillar(p.pos, col, 4);
+      break;
+    }
+    case 'heal': {
+      const healMul = 1 + (st.pas?.healPct || 0) / 100;
+      const h = Math.round((p.maxHp * (sk.pct || 0) + (sk.pct ? st.heal : 0)) * healMul);
+      if (h > 0) { p.hp = Math.min(p.maxHp, p.hp + h); floater(p.pos, '+' + h, 'heal'); }
+      if (sk.hot) addBuff({ ...sk, id: sk.id }, { regen: sk.hot * healMul }, sk.hotDur || 8);
+      if (sk.buff) addBuff({ ...sk, id: sk.id + '_b' }, sk.buff, sk.dur || 6);
+      pillar(p.pos, 0x6fd86a, 4); burst(p.pos, 0x9fff8a, 12, 3);
+      break;
+    }
+    case 'shield': {
+      const amt = Math.round(p.maxHp * sk.pct + (s.cls === 'cleric' ? st.heal * 0.5 : 0));
+      addBuff(sk, { shield: amt });
+      const h = Math.round(p.maxHp * (sk.heal || 0)); if (h > 0) { p.hp = Math.min(p.maxHp, p.hp + h); floater(p.pos, '+' + h, 'heal'); }
+      pillar(p.pos, s.cls === 'mage' ? 0x9fe0ff : 0xffe8a0, 6); ring(p.pos, 2.5, s.cls === 'mage' ? 0x9fe0ff : 0xffe8a0, 0.8);
+      break;
+    }
+    case 'mana': {
+      const m = Math.round(p.maxMp * (sk.mpPct || 0)); p.mp = Math.min(p.maxMp, p.mp + m); floater(p.pos, '+' + m, 'mp');
+      if (sk.buff) addBuff(sk, sk.buff);
+      pillar(p.pos, 0x6a9aff, 5); burst(p.pos, 0x6a9aff, 12, 3);
+      break;
+    }
+    case 'taunt': {
+      const foes = enemiesNear(p.pos, sk.radius || 8);
+      foes.forEach((e) => { if (e.returning) e.returning = false; e.target = null; aggroOn(e, false); applyEffects(e, { weaken: sk.weaken, weakDur: sk.weakDur }, 0); });
+      ring(p.pos, sk.radius || 8, 0xff4a4a, 0.6, 0.9); burst(p.pos, 0xff6a4a, 14, 5);
+      if (!foes.length) floater(p.pos, 'No foes', 'miss');
+      break;
+    }
+    case 'dash': {
+      const steps = 14;
+      let dir = fwd.clone().multiplyScalar(sk.dist / steps);
+      if (sk.toTarget && t) { const d = Math.max(0, dist2(p.pos, t.pos) - 1.6); facePos(t.pos); dir = new THREE.Vector3(t.pos.x - p.pos.x, 0, t.pos.z - p.pos.z).normalize().multiplyScalar(Math.min(sk.dist, d) / steps); }
+      for (let k = 0; k < steps; k++) G.after(k * 0.015, () => tryMove(dir.x, dir.z));
+      if (sk.buff) addBuff(sk, sk.buff);
+      if (sk.mult) G.after(steps * 0.015 + 0.05, () => { ring(p.pos, sk.radius || 3, col, 0.4, 0.8); enemiesNear(p.pos, sk.radius || 3).forEach((e) => skillHit(e, sk, pow)); });
+      burst(p.pos, 0xdddddd, 8, 3, 0.3);
+      break;
+    }
   }
-};
+}
 function distToSeg(p, a, b) { const dx = b.x - a.x, dz = b.z - a.z, l = dx * dx + dz * dz; let t = ((p.x - a.x) * dx + (p.z - a.z) * dz) / l; t = clamp(t, 0, 1); return Math.hypot(p.x - (a.x + t * dx), p.z - (a.z + t * dz)); }
 
 G.usePot = (kind) => {
@@ -876,7 +1178,7 @@ function updateEnemy(e, dt, t) {
     if (e.kind === 'mob' && MON.animateMonster) MON.animateMonster(e.mesh, { t, dead: true, deadT: e.deadT, moving: false, atk: 0, hit: 0 }); else animate(e.mesh, { t, dead: true });
     if (e.deadT > 2.5) e.mesh.visible = false;
     if (e.respawnAt && now() >= e.respawnAt) {
-      e.dead = false; e.hp = e.maxHp; e.respawnAt = 0; e.target = null; e.returning = false; e.stun = e.root = 0;
+      e.dead = false; e.hp = e.maxHp; e.respawnAt = 0; e.target = null; e.returning = false; e.stun = e.root = 0; e.silence = 0; e.debuffs = []; e.aggroPt = null;
       if (e.kind === 'rival') { e.lvl = clamp(G.s.level + randi(-2, 2), 10, D.LEVEL_CAP); }
       placeInHome(e); e.mesh.visible = true; e.mesh.userData.body.rotation.z = 0; e.mesh.userData.body.position.y = 0;
     }
@@ -886,32 +1188,38 @@ function updateEnemy(e, dt, t) {
   e.mesh.visible = dP < 95;
   const leash = e.leash || (e.kind === 'rival' ? 45 : 36);
   let moving = false;
+  tickDebuffs(e); if (e.dead) return;
+  if (e.silence > 0) e.silence -= dt;
   if (e.stun > 0) { e.stun -= dt; (e.kind === 'mob' && MON.animateMonster ? MON.animateMonster : animate)(e.mesh, { t, moving: false, atk: 0, hit: 0, dead: false, deadT: 0 }); return; }
   if (e.root > 0) e.root -= dt;
-  // aggro
-  if (!e.target && !e.returning && !p.dead && e.st.aggro && dP < e.st.aggro && !G.Z.safe) e.target = 'player';
+  const slow = debuffVal(e, 'slow');
+  // aggro: aggressive (level range) + within aggro distance
+  if (!e.target && !e.returning && !p.dead && dP < (e.st.aggro || 0) && !G.Z.safe && isAggressive(e)) aggroOn(e);
   const homeD = Math.hypot(e.pos.x - e.home.x, e.pos.z - e.home.z);
-  if (e.target === 'player' && (p.dead || homeD > leash + e.home.r)) { e.target = null; e.returning = true; }
-  let dest = null, spd = e.st.speed;
+  if (e.target === 'player') {
+    if (e.boss) { if (!e.engagedAt) e.engagedAt = Date.now(); if (p.dead || dist2(p.pos, e.home) > e.home.r + 4) dropAggro(e); } // bosses never leash inside their room
+    else if (p.dead || G.Z.safe || homeD > leash + e.home.r || (e.aggroPt && Math.hypot(p.pos.x - e.aggroPt.x, p.pos.z - e.aggroPt.z) > 30)) dropAggro(e);
+  }
+  let dest = null, spd = e.st.speed * (1 - slow);
   if (e.target === 'player') {
     e.yaw = Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z);
     if (dP > e.st.range) dest = p.pos;
     else {
-      e.atkT -= dt * (e.boss && e.hp < e.maxHp * 0.25 ? 1.4 : 1);
+      e.atkT -= dt * (e.boss && e.hp < e.maxHp * 0.25 ? 1.4 : 1) * (1 - slow * 0.5);
       if (e.atkT <= 0) {
         e.atkT = e.st.atkCd; e.anim.atk = 0.001;
         const ranged = e.st.range > 5;
         let dmg = e.st.dmg;
-        if (e.kind === 'rival') { e.skillT -= e.st.atkCd; if (e.skillT <= 0) { dmg *= 2.2; e.skillT = rand(5, 9); burst(e.pos, D.CLASSES[e.cls].trim, 8, 4); } }
+        if (e.kind === 'rival' && !(e.silence > 0)) { e.skillT -= e.st.atkCd; if (e.skillT <= 0) { dmg *= 2.2; e.skillT = rand(5, 9); burst(e.pos, D.CLASSES[e.cls].trim, 8, 4); } }
         if (ranged) projectile(e.pos, p, e.def.glow || e.def.accent || 0xff8a5a, () => hurtPlayer(dmg, e), { speed: 22, arrow: e.cls === 'archer' });
         else G.after(0.2, () => { if (dist2(e.pos, p.pos) < e.st.range + 1.5) hurtPlayer(dmg, e); });
       }
     }
-    if (e.boss) bossAbilities(e, dt);
+    if (e.boss && !(e.silence > 0)) bossAbilities(e, dt);
   } else if (e.returning) {
-    dest = new THREE.Vector3(e.home.x, 0, e.home.z); spd *= 1.6;
+    dest = new THREE.Vector3(e.home.x, 0, e.home.z); spd = e.st.speed * 1.6;
     e.hp = Math.min(e.maxHp, e.hp + e.maxHp * dt * 0.5);
-    if (homeD < 3) { e.returning = false; e.hp = e.maxHp; }
+    if (homeD < 3) { e.returning = false; e.hp = e.maxHp; e.engagedAt = 0; }
   } else {
     e.wanderT -= dt;
     if (e.wanderT <= 0) { e.wanderT = rand(3, 8); if (Math.random() < 0.6) { const a = rand(0, 6.28), d = rand(0, e.home.r); e.wander = new THREE.Vector3(e.home.x + Math.cos(a) * d, 0, e.home.z + Math.sin(a) * d); } else e.wander = null; }
@@ -942,7 +1250,7 @@ function bossAbilities(e, dt) {
     e.phase = ph;
     const adds = G.Z.mobs.filter((m) => m[3] >= 3).map((m) => m[0]);
     G.toast(`${e.name} calls for aid!`);
-    for (let i = 0; i < 3; i++) { const a = spawnMob(pick(adds), e.lvl - 3, { x: e.pos.x, z: e.pos.z, r: 5 }, { respawn: 99999 }); a.target = 'player'; a.summoned = true; burst(a.pos, e.def.glow, 10, 4); }
+    for (let i = 0; i < 3; i++) { const a = spawnMob(pick(adds), e.lvl - 3, { x: e.pos.x, z: e.pos.z, r: 5 }, { respawn: 99999 }); a.summoned = true; aggroOn(a, false); burst(a.pos, e.def.glow, 10, 4); }
   }
   if (e.abilT > 0) return;
   e.abilT = rand(5, 7);
@@ -950,16 +1258,217 @@ function bossAbilities(e, dt) {
   if (ab === 'slam') {
     const c = e.pos.clone(), r = 7.5;
     telegraph(c, r, 1.6); G.log(`<span style="color:#ff8a7a">${e.name} raises its arms…</span>`);
-    G.after(1.6, () => { if (e.dead) return; ring(c, r, e.def.glow, 0.5, 1); burst(c, e.def.glow, 30, 10, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 2.6, e); });
+    G.after(1.6, () => { if (e.dead) return; ring(c, r, e.def.glow, 0.5, 1); burst(c, e.def.glow, 30, 10, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 2.6, e, { sure: true }); });
   } else {
     for (let k = 0; k < (e.hp < e.maxHp * 0.5 ? 3 : 1); k++) {
       G.after(k * 0.5, () => {
         const c = p.pos.clone(), r = 3.8;
         telegraph(c, r, 1.4);
-        G.after(1.4, () => { if (e.dead) return; burst(c, e.def.glow, 22, 8, 0.3); pillar(c, e.def.glow, 6); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 2.2, e); });
+        G.after(1.4, () => { if (e.dead) return; burst(c, e.def.glow, 22, 8, 0.3); pillar(c, e.def.glow, 6); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 2.2, e, { sure: true }); });
       });
     }
   }
+}
+
+
+// ================= TARGETING =================
+// Tab / mobile button: hostile targets within 30u, enemies attacking you first, then in front of the camera, then by distance.
+let cycleCache = { ids: [], t: 0 };
+G.cycleTarget = (dir = 1) => {
+  const p = G.p; if (!p || p.dead || !G.s) return null;
+  const fx = -Math.sin(G.cam.yaw), fz = -Math.cos(G.cam.yaw);
+  const list = G.ents.filter((e) => hostile(e) && e.mesh.visible && dist2(e.pos, p.pos) < 30);
+  if (!list.length) { G.target = null; return null; }
+  const score = (e) => { const d = dist2(e.pos, p.pos), dot = ((e.pos.x - p.pos.x) * fx + (e.pos.z - p.pos.z) * fz) / (d || 1); return (e.target === 'player' ? -1000 : 0) + d * (dot > 0.3 ? 1 : 1.8); };
+  let order;
+  // keep a stable order while the player is tabbing quickly (so every enemy gets visited)
+  if (G.target && cycleCache.ids.includes(G.target) && now() - cycleCache.t < 2.5 && list.every((e) => (e.target === 'player') === !!cycleCache.att?.has(e)) && list.every((e) => cycleCache.ids.includes(e)) && cycleCache.ids.length === list.length) order = cycleCache.ids;
+  else order = list.sort((a, b) => score(a) - score(b));
+  cycleCache = { ids: order, t: now(), att: new Set(list.filter((e) => e.target === 'player')) };
+  const i = order.indexOf(G.target);
+  G.target = order[i < 0 ? (dir > 0 ? 0 : order.length - 1) : (i + (dir > 0 ? 1 : -1) + order.length) % order.length];
+  G.selNpc = null;
+  return G.target;
+};
+// glowing selection decals
+function ringTex(ticks) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 34, 64, 64, 63);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.62, 'rgba(255,255,255,0.12)'); g.addColorStop(0.84, 'rgba(255,255,255,1)'); g.addColorStop(0.92, 'rgba(255,255,255,0.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  if (ticks) { x.fillStyle = '#fff'; for (let i = 0; i < 4; i++) { x.save(); x.translate(64, 64); x.rotate(i * Math.PI / 2); x.beginPath(); x.moveTo(0, -36); x.lineTo(-7, -48); x.lineTo(7, -48); x.closePath(); x.fill(); x.restore(); } }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function mkRing(ticks) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: ringTex(ticks), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2; m.renderOrder = 3; m.visible = false; m.frustumCulled = false; scene.add(m); return m;
+}
+const selRing = mkRing(true), hoverRing = mkRing(false);
+const entSize = (e) => (e.kind === 'mob' ? (e.def.scale || 1) * 1.9 + 0.7 : 2.2);
+function updateRings(t) {
+  const tg = G.target && !G.target.dead && G.target.mesh.visible ? G.target : (G.selNpc && G.ents.includes(G.selNpc) ? G.selNpc : null);
+  if (tg) {
+    selRing.visible = true; const sz = entSize(tg) * (1 + Math.sin(t * 4) * 0.04);
+    selRing.position.set(tg.pos.x, groundY(tg.pos.x, tg.pos.z) + 0.14, tg.pos.z); selRing.scale.set(sz, sz, 1); selRing.rotation.z = t * 0.8;
+    selRing.material.color.set(tg.kind === 'npc' ? 0xffc84a : 0xff3a2a); selRing.material.opacity = 0.95;
+  } else selRing.visible = false;
+  let soft = G.hover && !G.hover.dead && G.ents.includes(G.hover) ? G.hover : null;
+  if (!soft && !G.target && G.p && !G.p.dead && !G.Z.safe) soft = nearestHostile(25);
+  G.softTarget = soft && soft !== tg ? soft : null;
+  if (G.softTarget) {
+    const e = G.softTarget, sz = entSize(e) * 0.8;
+    hoverRing.visible = true; hoverRing.position.set(e.pos.x, groundY(e.pos.x, e.pos.z) + 0.12, e.pos.z); hoverRing.scale.set(sz, sz, 1);
+    hoverRing.material.color.set(e.kind === 'npc' ? 0xffe08a : 0xffa07a); hoverRing.material.opacity = 0.45 + Math.sin(t * 5) * 0.1;
+  } else hoverRing.visible = false;
+}
+
+// ================= AUTO-WALK (quest destinations, cross-zone) =================
+let AW = null;
+const zoneLinks = (zk) => { const Z = D.ZONES[zk]; if (!Z) return []; return Z.kind === 'dungeon' ? [Z.exitTo] : (Z.portals || []).map((p) => p.to); };
+function zoneRoute(a, b) {
+  if (a === b) return [a];
+  const prev = { [a]: null }, q = [a];
+  while (q.length) { const z = q.shift(); for (const n of zoneLinks(z)) if (!(n in prev)) { prev[n] = z; if (n === b) { const r = [b]; let c = z; while (c) { r.unshift(c); c = prev[c]; } return r; } q.push(n); } }
+  return null;
+}
+G.zoneRoute = zoneRoute;
+const hops = (a, b) => { const r = zoneRoute(a, b); return r ? r.length - 1 : 99; };
+function npcDest(id) {
+  const zone = NPC_ZONE[id]; const n = D.ZONES[zone].npcs.find((x) => x.id === id);
+  return { zone, x: n.x, z: n.z, npc: id, label: D.NPCS[id].name };
+}
+// nearest spawn area of any of `keys` (or any spawn in `onlyZone` for '*' bounties)
+function mobDest(keys, onlyZone) {
+  const cur = G.s.zone, plv = G.s.level, cands = [];
+  for (const [zk, Z] of Object.entries(D.ZONES)) {
+    if (onlyZone && zk !== onlyZone) continue;
+    (Z.spawns || []).forEach(([k, a, b, n, x, z, r]) => { if (!keys || keys.includes(k)) cands.push({ zone: zk, x, z, r, k, lv: (a + b) / 2 }); });
+    (Z.elites || []).forEach(([k, lv, x, z]) => { if (!keys || keys.includes(k)) cands.push({ zone: zk, x, z, r: 6, k, lv }); });
+    if (Z.kind === 'dungeon') Z.mobs.forEach(([k, a, b, room]) => { if (!keys || keys.includes(k)) { const [x, z, r] = Z.rooms[room]; cands.push({ zone: zk, x, z, r: r - 2.5, k, lv: (a + b) / 2, dung: true }); } });
+  }
+  if (!cands.length) return null;
+  const px = G.p.pos.x, pz = G.p.pos.z;
+  const sc = (c) => hops(cur, c.zone) * 10000 + (c.zone === cur ? Math.hypot(c.x - px, c.z - pz) : 0) + (onlyZone ? Math.abs(c.lv - plv) * 60 : 0) + (c.dung && !keys ? 5e4 : 0);
+  const c = cands.sort((a, b) => sc(a) - sc(b))[0];
+  return { zone: c.zone, x: c.x, z: c.z, stopR: Math.max(3, Math.min(8, c.r * 0.45)), label: `${onlyZone && !keys ? 'Hunting grounds' : D.MONSTERS[c.k].name} · ${D.ZONES[c.zone].name}` };
+}
+function bossDest(key) {
+  for (const [zk, Z] of Object.entries(D.ZONES)) if (Z.boss?.key === key) { const [x, z, r] = Z.rooms[Z.boss.room]; return { zone: zk, x, z, stopR: r * 0.5, label: `${D.MONSTERS[key].name} · ${Z.name}` }; }
+  return null;
+}
+G.questDest = (id) => {
+  const q = D.QUESTS[id]; if (!q || !G.s) return null;
+  const a = G.s.quests.active[id];
+  if (!a) return npcDest(q.giver);
+  if (G.questReady(id)) { const d = npcDest(G.questTurnInNpc(id)); d.label = `Turn in: ${d.label}`; return d; }
+  const i = q.obj.findIndex((o, k) => questObjProgress(id, k) < (o.n || 1));
+  const o = q.obj[i < 0 ? 0 : i];
+  if (o.t === 'talk') return npcDest(o.npc);
+  if (o.t === 'goto') return { zone: o.zone, x: o.x, z: o.z, stopR: Math.max(2, (o.r || 8) * 0.5), label: o.label || D.ZONES[o.zone].name };
+  if (o.t === 'kill') return o.m === '*' ? mobDest(null, NPC_ZONE[q.giver]) : mobDest([o.m]);
+  if (o.t === 'collect') return mobDest(o.from);
+  if (o.t === 'boss') return bossDest(o.m);
+  if (o.t === 'rival') return { zone: 'warfront', x: 0, z: -15, stopR: 10, label: 'Rivals · The Warfront' };
+  return null;
+};
+G.autoWalkQuest = (id) => {
+  const d = G.questDest(id);
+  if (!d) { G.toast('No destination for this quest.'); return false; }
+  return G.autoWalkTo({ ...d, quest: id });
+};
+G.autoWalkTo = (dest) => {
+  if (!G.p || G.p.dead || !dest) return false;
+  const zone = dest.zone || G.s.zone;
+  if (!D.ZONES[zone] || !zoneRoute(G.s.zone, zone)) { G.toast('No path there.'); return false; }
+  AW = { dest: { ...dest, zone }, label: dest.label || D.ZONES[zone].name, gt: 0, chk: 0, cx: G.p.pos.x, cz: G.p.pos.z, detour: null, side: 1, waitZone: null };
+  G.walkTo = null; G.queued = null; if (G.p.auto) G.p.auto = false;
+  G.toast(`🧭 Auto-walking to <b>${AW.label}</b>`);
+  G.onAutoWalk?.();
+  return true;
+};
+G.cancelAutoWalk = () => { if (!AW) return; AW = null; G.onAutoWalk?.(); };
+G.autoWalkState = () => ({ active: !!AW, label: AW ? AW.label : '', zone: AW?.dest.zone || null });
+function finishAutoWalk(msg) { AW = null; if (msg) G.toast(msg); G.onAutoWalk?.(); }
+function enterPortal(pt) {
+  const Z = D.ZONES[pt.to];
+  if (G.Z.kind === 'dungeon') G.travel(pt.to, G.Z.exitAt);
+  else G.travel(pt.to, Z.kind === 'dungeon' ? null : undefined);
+}
+// dungeons: follow room/corridor centre line (rooms are chained 0-1-2-...)
+function dungeonWaypoint(gx, gz) {
+  const R = G.Z.rooms, p = G.p.pos;
+  const roomAt = (x, z) => { let best = 0, bd = 1e9; R.forEach(([rx, rz, rr], i) => { const d = Math.hypot(x - rx, z - rz) - rr; if (d < bd) { bd = d; best = i; } }); return best; };
+  const a = roomAt(p.x, p.z), b = roomAt(gx, gz);
+  const inRoom = Math.hypot(p.x - R[a][0], p.z - R[a][1]) < R[a][2] - 1;
+  if (!inRoom) { // in a corridor: follow it toward the goal's side
+    let ci = 0, cd = 1e9;
+    for (let i = 0; i + 1 < R.length; i++) { const d = distToSeg(p, { x: R[i][0], z: R[i][1] }, { x: R[i + 1][0], z: R[i + 1][1] }); if (d < cd) { cd = d; ci = i; } }
+    const k = b > ci ? ci + 1 : ci;
+    if (k === b) return { x: gx, z: gz };
+    return { x: R[k][0], z: R[k][1] };
+  }
+  if (a === b) return { x: gx, z: gz };
+  const n = a < b ? a + 1 : a - 1;
+  const A = { x: R[a][0], z: R[a][1] }, B = { x: R[n][0], z: R[n][1] };
+  const off = distToSeg(p, A, B);
+  if (off > 1.6 && Math.hypot(p.x - A.x, p.z - A.z) > R[a][2] * 0.35) { // get onto the centre line first
+    const dx = B.x - A.x, dz = B.z - A.z, l = dx * dx + dz * dz; let t = ((p.x - A.x) * dx + (p.z - A.z) * dz) / l; t = clamp(t + 0.15, 0, 1);
+    return { x: A.x + dx * t, z: A.z + dz * t };
+  }
+  return B;
+}
+// steer around obstacle circles toward (gx,gz); returns direction unit vector
+function steerDir(gx, gz) {
+  const p = G.p.pos; let dx = gx - p.x, dz = gz - p.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+  if (!world?.obstacles?.length) return [dx, dz];
+  const rx = dz, rz = -dx; let block = null, bAlong = 1e9;
+  for (const o of world.obstacles) {
+    const ox = o.x - p.x, oz = o.z - p.z, along = ox * dx + oz * dz;
+    if (along < -0.5 || along > Math.min(d, 8) + o.r) continue;
+    const lat = ox * rx + oz * rz;
+    if (Math.abs(lat) < o.r + 0.9 && along < bAlong) { bAlong = along; block = { o, lat }; }
+  }
+  if (!block) return [dx, dz];
+  const { o, lat } = block; const side = Math.abs(lat) < 0.2 ? AW?.side || 1 : (lat > 0 ? -1 : 1);
+  const tx = o.x + rx * side * (o.r + 1.6) - p.x, tz = o.z + rz * side * (o.r + 1.6) - p.z; const L = Math.hypot(tx, tz) || 1;
+  return [tx / L, tz / L];
+}
+function updateAutoWalk(dt) {
+  if (!AW || !G.p || G.p.dead || !world) return false;
+  const p = G.p, dest = AW.dest;
+  AW.gt = (AW.gt || 0) + dt; // game time (frames can be slow; stuck checks use game time)
+  if (AW.waitZone) { if (G.s.zone === AW.waitZone) { AW.waitZone = null; AW.chk = AW.gt; AW.cx = p.pos.x; AW.cz = p.pos.z; } else { if (now() - AW.waitT > 15) finishAutoWalk(); return false; } }
+  let gx, gz, arriveR, onArrive;
+  if (G.s.zone !== dest.zone) {
+    const route = zoneRoute(G.s.zone, dest.zone); if (!route) { finishAutoWalk('No path there.'); return false; }
+    const pt = world.portals.find((x) => x.to === route[1]); if (!pt) { finishAutoWalk('No portal found.'); return false; }
+    gx = pt.pos.x; gz = pt.pos.z; arriveR = 2.2;
+    onArrive = () => { AW.waitZone = route[1]; AW.waitT = now(); enterPortal(pt); };
+  } else if (dest.npc) {
+    const ent = G.ents.find((e) => e.kind === 'npc' && e.id === dest.npc);
+    gx = ent ? ent.pos.x : dest.x; gz = ent ? ent.pos.z : dest.z; arriveR = 3;
+    onArrive = () => { finishAutoWalk(); if (ent) { G.selNpc = ent; openNpc(ent); } };
+  } else {
+    gx = dest.x; gz = dest.z; arriveR = dest.stopR || 2.5;
+    onArrive = () => finishAutoWalk(`Arrived: ${AW.label}`);
+  }
+  const d = Math.hypot(gx - p.pos.x, gz - p.pos.z);
+  if (d <= arriveR) { onArrive(); return false; }
+  // waypoint (dungeon corridors) + obstacle steering + stuck detour
+  let wx = gx, wz = gz;
+  if (G.Z.kind === 'dungeon') ({ x: wx, z: wz } = dungeonWaypoint(gx, gz));
+  if (AW.detour && AW.gt < AW.detour.until) { wx = AW.detour.x; wz = AW.detour.z; } else AW.detour = null;
+  const [ux, uz] = steerDir(wx, wz);
+  const spd = G.st.move * (G.mount ? 1.65 : 1), step = Math.min(spd * dt, Math.hypot(wx - p.pos.x, wz - p.pos.z) + 0.01);
+  let moved = tryMove(ux * step, uz * step);
+  if (!moved) { const a = 0.9 * AW.side; moved = tryMove((ux * Math.cos(a) - uz * Math.sin(a)) * step, (ux * Math.sin(a) + uz * Math.cos(a)) * step); }
+  p.yaw = Math.atan2(ux, uz);
+  if (AW.gt - AW.chk > 0.9) { // stuck? take a sideways detour, alternating sides
+    const prog = Math.hypot(p.pos.x - AW.cx, p.pos.z - AW.cz);
+    if (prog < spd * 0.9 * 0.25) { AW.side = -AW.side; const rx = uz * AW.side, rz = -ux * AW.side; AW.detour = { x: p.pos.x + rx * 5 - ux * 1.5, z: p.pos.z + rz * 5 - uz * 1.5, until: AW.gt + 0.9 }; AW.stuck = (AW.stuck || 0) + 1; if (AW.stuck > 14) { finishAutoWalk('Auto-walk got stuck. Try walking a bit.'); return false; } } else AW.stuck = 0;
+    AW.chk = AW.gt; AW.cx = p.pos.x; AW.cz = p.pos.z;
+  }
+  return moved;
 }
 
 // ================= INPUT =================
@@ -969,20 +1478,32 @@ function pickAt(cx, cy) {
   raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects(G.pick, false);
   for (const h of hits) { const e = h.object.userData.ent; if (e && !e.dead && e.mesh.visible) return e; }
-  return null;
+  // forgiving fallback: the entity closest to the tap on screen (within ~40px, more on phones)
+  const R = isTouch ? 48 : 36; let best = null, bd = R;
+  for (const e of G.ents) {
+    if (e.dead || !e.mesh.visible || dist2(e.pos, G.p.pos) > 60) continue;
+    _v.set(e.pos.x, e.pos.y + entH(e) * 0.5, e.pos.z).project(camera); if (_v.z > 1) continue;
+    const sx = (_v.x * 0.5 + 0.5) * innerWidth, sy = (-_v.y * 0.5 + 0.5) * innerHeight, d = Math.hypot(sx - cx, sy - cy);
+    if (d < bd) { bd = d; best = e; }
+  }
+  return best;
 }
+G.pickAt = pickAt;
 function selectEnt(e) {
   if (!e) return;
-  if (e.kind === 'npc') { G.target = null; G.walkTo = e; return; }
-  G.target = e;
+  G.cancelAutoWalk();
+  if (e.kind === 'npc') { G.target = null; G.selNpc = e; G.walkTo = e; return; }
+  G.target = e; G.selNpc = null;
 }
 (function setupInput() {
   const cv = renderer.domElement, joyz = $('joyzone'), knob = $('knob'), joy = $('joy');
   const ptrs = new Map(); let pinch = 0, joyId = null, joyO = null;
   const cap = (el, id) => { try { el.setPointerCapture(id); } catch {} };
   cv.addEventListener('pointerdown', (ev) => { cap(cv, ev.pointerId); ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, sx: ev.clientX, sy: ev.clientY, t: performance.now() }); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+  let hoverT = 0;
   cv.addEventListener('pointermove', (ev) => {
-    const pt = ptrs.get(ev.pointerId); if (!pt) return;
+    const pt = ptrs.get(ev.pointerId);
+    if (!pt) { if (ev.pointerType === 'mouse' && G.running && performance.now() - hoverT > 80) { hoverT = performance.now(); G.hover = pickAt(ev.clientX, ev.clientY); } return; }
     const dx = ev.clientX - pt.x, dy = ev.clientY - pt.y; pt.x = ev.clientX; pt.y = ev.clientY;
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); G.cam.dist = clamp(G.cam.dist * (pinch / d), 5, 26); pinch = d; return; }
     G.cam.yaw -= dx * 0.006; G.cam.pitch = clamp(G.cam.pitch + dy * 0.004, 0.12, 1.25);
@@ -1003,7 +1524,8 @@ function selectEnt(e) {
   // buttons
   const hold = (el, fn) => { el.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); el.classList.add('press'); fn(); }); const off = () => el.classList.remove('press'); el.addEventListener('pointerup', off); el.addEventListener('pointerleave', off); el.addEventListener('pointercancel', off); };
   hold($('btnAtk'), G.attackPressed);
-  for (let i = 0; i < 5; i++) hold($('sk' + i), () => G.castSkill(i));
+  G.bindSkillButtons = () => { for (let i = 0; i < 9; i++) { const b = $('sk' + i); if (b && !b._bound) { b._bound = 1; hold(b, () => G.castSkill(i)); } } };
+  G.bindSkillButtons();
   hold($('potH'), () => G.usePot('h')); hold($('potM'), () => G.usePot('m'));
   hold($('btnCtx'), () => G.interact());
   $('btnRespawn').onclick = () => G.respawn();
@@ -1017,11 +1539,11 @@ function selectEnt(e) {
     if (k === 'escape') { if (!$('panel').classList.contains('hidden')) UI.closePanel(); else G.target = null; }
     if (!$('panel').classList.contains('hidden')) return;
     if (k === ' ') { ev.preventDefault(); G.attackPressed(); }
-    if (k >= '1' && k <= '5') G.castSkill(+k - 1);
+    if (k >= '1' && k <= '9') G.castSkill(+k - 1);
     if (k === 'q') G.usePot('h'); if (k === 'e') G.usePot('m');
     if (k === 'f') G.interact();
     if (k === 'r') G.toggleMount();
-    if (k === 'tab') { ev.preventDefault(); const list = G.ents.filter((e) => hostile(e) && e.mesh.visible && dist2(e.pos, G.p.pos) < 30).sort((a, b) => dist2(a.pos, G.p.pos) - dist2(b.pos, G.p.pos)); if (list.length) { const i = list.indexOf(G.target); G.target = list[(i + 1) % list.length]; } }
+    if (k === 'tab') { ev.preventDefault(); G.cycleTarget(ev.shiftKey ? -1 : 1); }
     const map = { c: 'char', b: 'bag', i: 'bag', k: 'skills', l: 'quests', j: 'quests', m: 'map' };
     if (map[k]) UI.openPanel(map[k]);
   });
@@ -1042,9 +1564,7 @@ G.interact = () => {
   else {
     const pt = it.pt;
     if (pt.lvl && G.s.level < pt.lvl && !G._warned?.[pt.to]) { G._warned = { ...(G._warned || {}), [pt.to]: 1 }; G.toast(`⚠️ Recommended level ${pt.lvl}+. Tap again to enter anyway.`); return; }
-    const Z = D.ZONES[pt.to];
-    if (G.Z.kind === 'dungeon') G.travel(pt.to, G.Z.exitAt);
-    else G.travel(pt.to, Z.kind === 'dungeon' ? null : undefined);
+    enterPortal(pt);
   }
 };
 function openNpc(e) {
@@ -1052,6 +1572,44 @@ function openNpc(e) {
   e.mesh.rotation.y = Math.atan2(G.p.pos.x - e.pos.x, G.p.pos.z - e.pos.z);
   questEvent('talk', e.id);
   UI.openNpc(e.id);
+}
+
+
+// ================= NAMEPLATES: range, min size, de-overlap =================
+// Monster plates: only within 25m, or when targeted / attacking you / soft-targeted. Text kept >= ~12px tall.
+// Overlapping plates: the lower-priority one is lifted (up to 2 steps), else faded.
+const _pw = new THREE.Vector3(), _ps = new THREE.Vector3(), _pc = new THREE.Vector3();
+function declutterPlates() {
+  const list = [], P = G.p.pos, H = innerHeight, W = innerWidth;
+  const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  for (const e of G.ents) {
+    const pl = e.plate; if (!pl) continue;
+    pl.userData.baseY ??= pl.position.y; pl.userData.baseS ??= pl.scale.x;
+    const important = e === G.target || e === G.softTarget || e === G.selNpc || e.target === 'player' || e.boss;
+    const d = dist2(e.pos, P);
+    let show = !e.dead && e.mesh.visible && (e.kind === 'npc' ? d < 45 : important || d < 25);
+    pl.visible = show; if (!show) continue;
+    pl.position.y = pl.userData.baseY;
+    const ps = e.mesh.scale.y || 1;
+    pl.getWorldPosition(_pw); _pc.copy(_pw).project(camera); if (_pc.z > 1) { pl.visible = false; continue; }
+    const camD = camera.position.distanceTo(_pw);
+    const worldH = pl.userData.baseS / 4 * ps; // sprite height (world units, incl. parent scale)
+    let hPx = worldH / (2 * camD * tanH) * H;
+    const textPx = hPx * 0.42, k = textPx < 12 ? Math.min(2.6, 12 / Math.max(1, textPx)) : 1;
+    pl.scale.set(pl.userData.baseS * k, pl.userData.baseS / 4 * k, 1); hPx *= k;
+    const sx = (_pc.x * 0.5 + 0.5) * W, sy = (-_pc.y * 0.5 + 0.5) * H, wPx = hPx * 4 * 0.7; // text rarely fills the full canvas width
+    list.push({ e, pl, sx, sy, w: wPx, h: hPx * 0.8, pri: (e === G.target ? 0 : important ? 1 : e.kind === 'npc' ? 2 : 3) * 1000 + d, ps, worldH: worldH * k });
+  }
+  list.sort((a, b) => a.pri - b.pri);
+  const placed = [];
+  const hit = (r) => placed.some((q) => Math.abs(q.sx - r.sx) < (q.w + r.w) / 2 && Math.abs(q.sy - r.sy) < (q.h + r.h) / 2);
+  for (const r of list) {
+    let step = 0;
+    while (hit(r) && step < 2) { step++; r.sy -= r.h; }
+    if (step) r.pl.position.y = r.pl.userData.baseY + step * (r.worldH * 0.8) / r.ps;
+    r.pl.material.opacity = hit(r) ? 0.25 : 1;
+    placed.push(r);
+  }
 }
 
 // ================= MAIN LOOP =================
@@ -1098,13 +1656,16 @@ function tick() {
       const m = Math.min(1, L); ix /= L; iy /= L;
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       const spd = st.move * (G.mount ? 1.65 : 1); const mx = (fx * -iy + rx * ix) * spd * m * dt, mz = (fz * -iy + rz * ix) * spd * m * dt;
-      tryMove(mx, mz); p.yaw = Math.atan2(mx, mz); moving = true; G.walkTo = null;
+      tryMove(mx, mz); p.yaw = Math.atan2(mx, mz); moving = true; G.walkTo = null; G.selNpc = null;
       if (G.queued != null) G.queued = null;
+      G.cancelAutoWalk(); // any manual input cancels auto-walk
+    } else if (AW) {
+      moving = updateAutoWalk(dt);
     } else {
       // auto chase target or walk to npc
-      const goal = (p.auto && G.target && hostile(G.target)) ? G.target : G.walkTo;
+      const goal = ((p.auto || G.queued != null) && G.target && hostile(G.target)) ? G.target : G.walkTo;
       if (goal) {
-        const range = goal.kind === 'npc' ? 3.5 : (G.queued != null ? G.skills[G.queued].range || st.range : st.range) - 0.3;
+        const range = goal.kind === 'npc' ? 3.5 : (G.queued != null ? G.skills[G.queued]?.range || st.range : st.range) - 0.3;
         const d = dist2(p.pos, goal.pos);
         if (d > range) { const dx = goal.pos.x - p.pos.x, dz = goal.pos.z - p.pos.z; const s = st.move * dt / d; if (tryMove(dx * s, dz * s)) { p.yaw = Math.atan2(dx, dz); moving = true; } }
         else if (goal.kind === 'npc') openNpc(goal);
@@ -1114,9 +1675,10 @@ function tick() {
     if (G.target && !hostile(G.target)) { G.target = null; p.auto = false; }
     if (G.queued != null && G.target && dist2(p.pos, G.target.pos) <= (G.skills[G.queued]?.range || 3)) G.castSkill(G.queued);
     p.atkT -= dt;
-    if (p.auto && G.target && p.atkT <= 0 && dist2(p.pos, G.target.pos) <= st.range + 0.4 && G.gcd <= tn) doBasicAttack(G.target);
+    if (p.auto && G.target && p.atkT <= 0 && dist2(p.pos, G.target.pos) <= st.range + 0.4 && G.gcd <= tn) { doBasicAttack(G.target); if (p.auto === 'once') p.auto = false; }
   }
   if (p.stun > 0) p.stun -= dt;
+  updateRings(t);
   let dy = p.yaw - p.mesh.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
   p.mesh.rotation.y += dy * Math.min(1, dt * 14);
   if (p.anim.atk > 0) { p.anim.atk += dt * 3; if (p.anim.atk >= 1) { p.anim.atk = 0; p.anim.cast = false; } }
@@ -1147,6 +1709,7 @@ function tick() {
   const gy = groundY(want.x, want.z) + 1; if (want.y < gy) want.y = gy;
   camera.position.lerp(want, Math.min(1, dt * 10)); camera.lookAt(tgt);
   if (G.sunDir) sun.position.copy(p.pos).addScaledVector(G.sunDir, 60); else sun.position.set(p.pos.x + 30, p.pos.y + 40, p.pos.z + 20); sun.target.position.copy(p.pos); fill.position.set(p.pos.x - 30, p.pos.y + 25, p.pos.z - 20); fill.target.position.copy(p.pos);
+  declutterPlates();
   // floaters
   for (let i = G.floaters.length - 1; i >= 0; i--) {
     const f = G.floaters[i]; f.t += dt; f.pos.y += dt * 1.6;
@@ -1163,7 +1726,7 @@ function tick() {
   hudT -= dt; if (hudT <= 0) { hudT = 0.1; UI.updateHud(); }
   miniT -= dt; if (miniT <= 0) { miniT = 0.2; UI.drawMini(); }
   bossT -= dt; if (bossT <= 0) { bossT = 1; updateBossSign(); }
-  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); }
+  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); if (Object.keys(G.s.quests.active).some((id) => Q[id].obj.some((o) => o.t === 'goto' && o.zone === G.s.zone))) questEvent('goto'); }
   saveT += dt; if (saveT > 20) { saveT = 0; G.saveNow(); }
   draw();
 }
@@ -1173,6 +1736,7 @@ G.startGame = (s) => {
   G.s = s;
   // migrations / safety
   s.storage ||= Array(48).fill(null); s.bossTimers ||= {}; s.honor ||= 0;
+  migrateChar(s);
   G.p = null; G.buffs = []; G.cds = {};
   G.recalc();
   G.p = { kind: 'player', hp: 1, mp: 1, maxHp: G.st.maxHp, maxMp: G.st.maxMp, anim: { t: 0, atk: 0 }, yaw: 0, atkT: 0, lastCombat: 0, stun: 0, dead: false };
@@ -1183,15 +1747,15 @@ G.startGame = (s) => {
   const zone = D.ZONES[s.zone]?.kind === 'dungeon' ? D.ZONES[s.zone].exitTo : (D.ZONES[s.zone] ? s.zone : 'town');
   G.loadZone(zone, s.pos && D.ZONES[s.zone]?.kind !== 'dungeon' ? s.pos : D.ZONES[zone].spawn);
   UI.initHud();
-  G.bindMountButton?.();
+  G.bindMountButton?.(); G.bindSkillButtons?.();
   G.running = true;
   if (!s.quests.done.m1 && !s.quests.active.m1) G.after(1.5, () => G.toast('Elder Maren has a task for you. Look for the <b style="color:#ffd54f">!</b>'));
 };
-G.quitToTitle = () => { G.saveNow(); G.running = false; clearZone(); if (G.p?.mesh) scene.remove(G.p.mesh); G.p = null; G.s = null; $('hud').classList.add('hidden'); UI.closePanel(); UI.showTitle(); };
+G.quitToTitle = () => { G.cancelAutoWalk(); G.saveNow(); G.running = false; clearZone(); if (G.p?.mesh) scene.remove(G.p.mesh); G.p = null; G.s = null; $('hud').classList.add('hidden'); UI.closePanel(); UI.showTitle(); };
 addEventListener('visibilitychange', () => { if (document.hidden) G.saveNow(); });
 addEventListener('pagehide', () => G.saveNow());
 
 applyQuality();
-Net.init().finally(() => { $('loading').classList.add('hidden'); UI.showTitle(); });
+(async () => { try { await Net.init(); } catch (e) { console.warn(e); } $('loading').classList.add('hidden'); try { await AUTH.gate?.(); } catch (e) { console.warn(e); } UI.showTitle(); })();
 tick();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

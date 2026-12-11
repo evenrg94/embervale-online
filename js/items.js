@@ -1,5 +1,5 @@
 // Item generation, stat math, quest helpers. Pure functions (no 3D, no DOM).
-import { CLASSES, SKILLS, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP } from './data.js';
+import { CLASSES, PROMOTIONS, WEAPON_TYPES, SKILL_TREES, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP } from './data.js';
 
 export const state = {}; // shared runtime state (G)
 let uidN = Date.now() % 1e6;
@@ -12,11 +12,13 @@ const ACC = ['necklace', 'earring', 'ring'];
 export const isAcc = (slot) => ACC.includes(slot);
 const ARMOR_MULT = { fighter: 1.4, cleric: 1.15, archer: 0.9, mage: 0.62 };
 const SLOT_ARMOR = { top: 1, pants: 0.75, boots: 0.5, helmet: 0.6 };
-const PRIMARY = { fighter: ['str', 'end'], cleric: ['int', 'spr', 'end'], archer: ['dex', 'end'], mage: ['int', 'spr'] };
+// Class stat focus for gear rolls (first two weigh more).
+export const PRIMARY = { fighter: ['str', 'end', 'dex'], cleric: ['str', 'spr', 'end'], archer: ['str', 'dex', 'end'], mage: ['int', 'spr', 'end'] };
+const primPick = (cls) => { const P = PRIMARY[cls]; const r = Math.random(); return r < 0.42 ? P[0] : r < 0.8 ? P[1] : P[2]; };
 
 // ---------- generation ----------
 // opts: {slot, rarity, lvl, cls, set (set def), tier}
-export function genItem({ slot, rarity = 'white', lvl = 1, cls }) {
+export function genItem({ slot, rarity = 'white', lvl = 1, cls, wtype }) {
   lvl = clamp(lvl, 1, LEVEL_CAP);
   const t = tierOf(lvl);
   const ilvl = Math.max(1, lvl);
@@ -38,17 +40,22 @@ export function genItem({ slot, rarity = 'white', lvl = 1, cls }) {
   if (slot === 'weapon') {
     it.name = `${N.mat[t]} ${N.weapon[t % 3]}`;
     it.dmg = Math.round((6 + ilvl * 3.4) * (rarity === 'green' ? 1.12 : 1) * rand(0.95, 1.05));
+    if (cls === 'fighter') { // weapon style: sword & shield / greatsword / greataxe
+      it.wtype = wtype || (lvl <= 1 ? 'sword_shield' : pick(Object.keys(WEAPON_TYPES)));
+      it.name = `${N.mat[t]} ${{ sword_shield: 'Blade & Shield', greatsword: 'Greatsword', greataxe: 'Greataxe' }[it.wtype]}`;
+      it.dmg = Math.round(it.dmg * WEAPON_TYPES[it.wtype].dmg);
+    }
   } else {
     it.name = `${N.mat[t]} ${N[slot]}`;
     it.armor = Math.round((4 + ilvl * 2.4) * SLOT_ARMOR[slot] * ARMOR_MULT[cls] * (rarity === 'green' ? 1.1 : 1) * rand(0.95, 1.05));
   }
   if (rarity === 'white') {
-    if (Math.random() < 0.5) { const s = pick(PRIMARY[cls]); it.stats[s] = Math.max(1, Math.round(ilvl * rand(0.15, 0.3))); }
+    if (Math.random() < 0.5) { const s = primPick(cls); it.stats[s] = Math.max(1, Math.round(ilvl * rand(0.15, 0.3))); }
   } else if (rarity === 'green') {
     const sx = Math.random() < 0.7 ? pick(SUFFIXES.filter((x) => x.s.some((s) => PRIMARY[cls].includes(s)))) : pick(SUFFIXES);
     it.name += ' ' + sx.n;
     sx.s.forEach((s) => { it.stats[s] = Math.max(1, Math.round(ilvl * rand(0.45, 0.85))); });
-    if (Math.random() < 0.35) { const s = pick(STATS); it.stats[s] = (it.stats[s] || 0) + Math.max(1, Math.round(ilvl * rand(0.2, 0.4))); }
+    if (Math.random() < 0.35) { const s = Math.random() < 0.7 ? primPick(cls) : pick(STATS); it.stats[s] = (it.stats[s] || 0) + Math.max(1, Math.round(ilvl * rand(0.2, 0.4))); }
   }
   return it;
 }
@@ -59,7 +66,7 @@ export function genSetPiece(cls, tier, slot) {
   const it = genItem({ slot, rarity: 'white', lvl: S.lvl, cls });
   it.rarity = 'blue'; it.set = S.key; it.setTier = tier; it.stats = {};
   const prim = PRIMARY[cls];
-  prim.forEach((s, i) => { it.stats[s] = Math.round(S.lvl * (i === 0 ? 0.95 : 0.6)); });
+  prim.forEach((s, i) => { it.stats[s] = Math.round(S.lvl * [0.95, 0.6, 0.35][i]); });
   it.armor = Math.round(it.armor * 1.3);
   const piece = { top: ['Chestguard', 'Vestments', 'Tunic', 'Robes'], pants: ['Legguards', 'Leggings', 'Breeches', 'Trousers'], boots: ['Stompers', 'Sandals', 'Striders', 'Steps'] }[slot][Object.keys(CLASSES).indexOf(cls)];
   it.name = `${S.name.replace(/^(The )/, '')} ${piece}`;
@@ -112,11 +119,60 @@ export function setInfo(equip, cls) {
   return { counts, active, skillRank };
 }
 
+// ---------- hit / miss ----------
+// Chance that an attack with `aim` lands on a defender with `eva` (5%..98%).
+export const hitChance = (aim, eva) => { const r = (aim - eva) / (aim + eva + 10); return clamp(0.85 + (r > 0 ? 0.6 : 0.9) * r, 0.05, 0.98); };
+export const mobAim = (lv) => Math.round(lv * 5.4 + 10);
+export const mobEva = (lv) => Math.round(lv * 2.9 + 6);
+// (mob aim/eva roughly match a same-level hero with no DEX investment)
+
+// ---------- skills ----------
+const SKILL_INDEX = {};
+Object.entries(SKILL_TREES).forEach(([cls, L]) => L.forEach((k) => { SKILL_INDEX[k.id] = { ...k, cls }; }));
+Object.entries(SET_SKILLS).forEach(([cls, k]) => { SKILL_INDEX[k.id] = { ...k, cls, setSkill: true, maxRank: 3, reqLvl: 0, req: [] }; });
+export const skillDef = (id) => SKILL_INDEX[id] || null;
+// Resolve a skill at a rank: rank-scaled `r` values are flattened onto the object.
+export function skillAt(id, rank = 1) {
+  const d = SKILL_INDEX[id]; if (!d) return null;
+  rank = clamp(rank || 1, 1, d.maxRank || 5);
+  const o = { ...d, rank, lvl: d.reqLvl, passive: d.kind === 'passive' };
+  if (d.buff) o.buff = { ...d.buff };
+  for (const [k, [b, per]] of Object.entries(d.r || {})) {
+    const v = +(b + per * (rank - 1)).toFixed(3);
+    if (k.includes('.')) { const [g, f] = k.split('.'); (o[g] ||= {})[f] = v; } else o[k] = v;
+  }
+  if (d.setSkill) { o.mult = d.mult * (1 + 0.3 * (rank - 1)); if (d.pct) o.pct = d.pct * (1 + 0.3 * (rank - 1)); }
+  o.mp = Math.round(o.mp || 0);
+  if (o.cd == null) o.cd = 1;
+  if (o.buff && !o.dur) o.dur = 8;
+  return o;
+}
+const fmtNum = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
+export function skillDescText(o) {
+  if (!o) return '';
+  return String(o.desc || '').replace(/\{([\w.]+)(%?)\}/g, (m, key, pc) => {
+    const v = key.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+    if (typeof v !== 'number') return m;
+    return pc ? fmtNum(v * 100) + '%' : fmtNum(v);
+  });
+}
+// Sum of passive skill bonuses ({crit, hpPct, ...})
+export function passiveBonuses(s) {
+  const out = {};
+  for (const [id, rank] of Object.entries(s.skills || {})) {
+    const d = SKILL_INDEX[id]; if (!d || d.kind !== 'passive' || !rank) continue;
+    const o = skillAt(id, rank);
+    for (const [k, v] of Object.entries(o.pas || {})) out[k] = (out[k] || 0) + v;
+  }
+  return out;
+}
+
 export function computeStats(s) {
   const C = CLASSES[s.cls];
   const lv = s.level;
-  const st = {};
-  STATS.forEach((k) => { st[k] = Math.round(C.base[k] + C.grow[k] * (lv - 1)); });
+  const base = {};
+  STATS.forEach((k) => { base[k] = Math.round(C.base[k] + C.grow[k] * (lv - 1)); });
+  const alloc = s.alloc || {};
   const gearStats = {}; STATS.forEach((k) => { gearStats[k] = 0; });
   const buff = {}; Object.keys(BUFFS).forEach((k) => { buff[k] = 0; });
   let armor = 0, weapon = 3;
@@ -133,23 +189,38 @@ export function computeStats(s) {
     for (const [k, v] of Object.entries(S.two)) buff[k] += v;
     if (n >= 3) for (const [k, v] of Object.entries(S.three)) buff[k] += v;
   });
-  STATS.forEach((k) => { st[k] += gearStats[k]; });
+  const P = s.promo > 0 ? PROMOTIONS[s.cls]?.[s.promo - 1] : null;
+  if (P?.buffs) for (const [k, v] of Object.entries(P.buffs)) buff[k] += v;
+  const wtype = s.cls === 'fighter' ? (s.equip.weapon?.wtype || 'sword_shield') : null, W = wtype ? WEAPON_TYPES[wtype] : null;
+  if (W?.crit) buff.crit += W.crit;
+  const pas = passiveBonuses(s);
+  for (const k of Object.keys(BUFFS)) if (pas[k]) buff[k] += pas[k];
+  const st = {};
+  STATS.forEach((k) => { st[k] = base[k] + (alloc[k] || 0) + gearStats[k] + (P?.bonus?.[k] || 0); });
+  // Owner's definitions: STR physical dmg · END HP+defense · DEX aim+evasion · SPR MP+crit · INT magic dmg (mage)
+  const aim = Math.round(lv * 3 + st.dex * 2 + (pas.aim || 0));
+  const eva = Math.round(lv * 2 + st.dex * 1.0 + (pas.eva || 0));
   const out = {
-    ...st, gearStats, buff, armor: Math.round(armor), weapon: Math.round(weapon), setRank: si.skillRank, sets: si,
+    ...st, base, alloc: { ...alloc }, gearStats, buff, pas, armor: Math.round(armor), weapon: Math.round(weapon), setRank: si.skillRank, sets: si,
     maxHp: Math.round((80 + st.end * 12 + lv * 10) * C.hpMult * (1 + buff.hpPct / 100)),
-    maxMp: Math.round((30 + st.spr * 6 + st.int * 3) * (1 + buff.mpPct / 100)),
+    maxMp: Math.round((30 + lv * 4 + st.spr * 7) * (C.mpMult || 1) * (1 + buff.mpPct / 100)),
     atk: Math.round((weapon + st[C.atkStat] * 1.6) * C.atkMult),
-    spell: Math.round(weapon + st[C.skillStat] * 1.8),
-    crit: Math.min(55, 5 + st.dex * 0.08 + buff.crit),
+    spell: Math.round((weapon + st[C.skillStat] * 1.8) * (C.spellMult || 1)),
+    heal: Math.round((st.spr * 3 + lv * 4) * (1 + (pas.healPct || 0) / 100)),
+    crit: Math.min(60, 5 + (C.critBonus || 0) + st.spr * 0.08 + buff.crit),
     critDmg: 150 + buff.critDmg,
-    def: Math.round(armor + st.end * 0.8),
+    def: Math.round((armor + st.end * 1.0) * (1 + (pas.defPct || 0) / 100 + (W?.def || 0))),
+    block: W?.block || 0, wtype, promo: s.promo || 0,
     dr: Math.min(40, buff.dr),
     dmgPct: buff.dmgPct,
-    atkSpd: C.speed / (1 + buff.atkSpd / 100),
+    dotPct: pas.dotPct || 0,
+    atkSpd: C.speed * (W?.spd || 1) / (1 + buff.atkSpd / 100),
     move: 7.2 * (1 + buff.move / 100),
-    hpRegen: 1 + st.spr * 0.22 + st.end * 0.05 + buff.hpRegen,
-    mpRegen: 0.8 + st.spr * 0.16 + buff.mpRegen,
-    dodge: Math.min(20, st.dex * 0.04),
+    hpRegen: 1 + st.end * 0.2 + lv * 0.05 + buff.hpRegen,
+    mpRegen: 0.8 + st.spr * 0.14 + buff.mpRegen,
+    aim, eva,
+    hit: Math.round(hitChance(aim, mobEva(lv)) * 1000) / 10, // % vs same-level monster
+    dodge: Math.round((1 - hitChance(mobAim(lv), eva)) * 1000) / 10, // % a same-level monster misses you
     xpPct: buff.xpPct, goldPct: buff.goldPct,
     range: C.range,
   };
@@ -165,9 +236,21 @@ export function gearScore(it) {
   return Math.round(g);
 }
 
+export const EMPTY_SKILL = Object.freeze({ id: null, empty: true, name: '', icon: '', mp: 0, cd: 1, locked: true, lvl: 0, desc: '' });
+// Hotbar (8) resolved to skill objects + slot 8 = blue set skill (if a full set is worn).
 export function skillsFor(s, stats) {
-  const list = SKILLS[s.cls].map((sk) => ({ ...sk, locked: s.level < sk.lvl }));
-  if (stats.setRank) list.push({ ...SET_SKILLS[s.cls], lvl: 0, rank: stats.setRank, setSkill: true, locked: false });
+  const hb = s.hotbar || [];
+  const list = [];
+  for (let i = 0; i < 8; i++) {
+    const id = hb[i];
+    if (!id || !SKILL_INDEX[id]) { list.push(EMPTY_SKILL); continue; }
+    const rank = s.skills?.[id] || 0;
+    const o = skillAt(id, rank || 1);
+    o.locked = !rank; o.desc = skillDescText(o);
+    list.push(o);
+  }
+  if (stats.setRank) { const o = skillAt(SET_SKILLS[s.cls].id, stats.setRank); o.locked = false; o.lvl = 0; o.desc = skillDescText(o); list.push(o); }
+  else list.push(EMPTY_SKILL);
   return list;
 }
 
@@ -183,5 +266,7 @@ export function mobStats(def, lv, zoneKind) {
     atkCd: def.boss ? 2.0 : 1.8,
     range: def.ranged ? 11 : 2.0 + (def.scale || 1) * 0.9,
     aggro: def.passive ? 0 : def.boss ? 16 : 11,
+    aim: Math.round(mobAim(lv) * (def.boss ? 1.15 : def.elite ? 1.08 : 1)),
+    eva: Math.round(mobEva(lv) * (def.boss ? 1.1 : 1)),
   };
 }

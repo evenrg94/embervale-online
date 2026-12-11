@@ -11,6 +11,14 @@ Newest first. Each entry lists what changed for players; technical notes are ind
 - Easier target switching on PC and phones; auto-attack on/off setting; auto-walk to quest objectives.
 - Gear stats tuned per class.
 
+## 2026-12-10 — Unique set armor, promotions art, richer hunting grounds
+- Every blue set now has its own design (12 in total): e.g. Ironbark's bark-and-moss plate, Cinderguard's glowing forge plate, Vigil of Dawn's sunburst, Windrunner's wind ribbons, Pyreweaver's flame collar, Glacial Archon's ice crown.
+- Promotion outfits ready for Gladiator/Knight, Paladin/Holyknight, Hawkeye/Sharpshooter, Wizard/Dark Wizard (unlocked by the promotion quests in the next update).
+- Fighter weapon styles: sword & shield, two-handed greatsword, two-handed greataxe (selectable in the next update).
+- Hunting zones got landmarks around each monster area: Greenmoor farmstead with windmill, turtle pond, toadstool ring, Old Tusk's lair; Duskwood bandit camp, ruined shrine, wolf den; Ashen gnoll war camp, golem quarry, whelp nests; Frostveil troll cave, frozen ruins, spider crevasse.
+- Signposts at crossroads, cliffs framing the zones, puddles, butterflies, birds, bats and ice glints.
+- Dungeon rooms themed: candle-lit crypts with sarcophagi, forge halls with cranes and molten crucibles, a frozen throne room.
+
 ## 2026-12-10 — Hero transfer
 - Added "Transfer heroes" (export/import code) on the hero screens and in the menu, to move heroes between devices or from the claude.ai preview to the live site.
   - Cloud saves now debounce per hero, so importing several heroes saves all of them.

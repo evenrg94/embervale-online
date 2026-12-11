@@ -4,8 +4,8 @@
   "description": "A 3D fantasy MMORPG you can play in your browser or on your phone.",
   "start_url": "./",
   "scope": "./",
-  "display": "fullscreen",
-  "orientation": "landscape",
+  "display": "standalone",
+  "orientation": "any",
   "background_color": "#120c08",
   "theme_color": "#120c08",
   "icons": [

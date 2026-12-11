@@ -53,7 +53,26 @@ const ORB = ['#9fd8ff', '#6ab4ff', '#4ae8e0', '#c46aff', '#ff7a3a'];
 const CLS = Object.fromEntries(Object.entries(D.CLASSES).map(([k, C]) => [k, { c: hx(C.color), t: hx(C.trim) }]));
 
 // ================= GEAR PAINTERS =================
+function pAxe(x, o) {
+  rot(x, 40, () => {
+    const m = o.metal;
+    shape(x, (x) => rr(x, 29.5, 8, 5, 54, 2), soft(x, 29, 0, 35, 0, '#6a4022'));
+    for (let y = 44; y < 58; y += 3) line(x, [[29.8, y], [34.2, y + 1.5]], '#2a160a', 1);
+    shape(x, (x) => { x.moveTo(34, 10); x.quadraticCurveTo(58, 4, 60, 24); x.quadraticCurveTo(58, 40, 34, 32); x.closePath(); }, metal(x, 34, 8, 60, 36, m));
+    shape(x, (x) => { x.moveTo(30, 12); x.quadraticCurveTo(14, 10, 12, 22); x.quadraticCurveTo(16, 30, 30, 28); x.closePath(); }, metal(x, 12, 10, 30, 30, m), 3);
+    hilite(x, [[40, 10], [55, 11], [58, 22]], 0.9, 1.6);
+    shape(x, (x) => rr(x, 28, 8, 8, 26, 2), metal(x, 28, 0, 36, 0, o.t >= 2 ? '#e8b850' : dk(m, 0.2)), 2.4);
+    if (o.t >= 1) gem(x, 32, 21, 2.6, o.accent);
+    if (o.t >= 4) halo(x, 46, 20, 18, '#ff7a2a', 0.35);
+  });
+}
 function pSword(x, o) {
+  if (o.wtype === 'greataxe') return pAxe(x, o);
+  if (o.wtype === 'sword_shield') { // small round buckler behind the blade
+    x.beginPath(); circ(x, 22, 42, 14); ink(x, rad(x, 22, 42, 2, 14, [[0, lt(o.cc, 0.3)], [0.7, o.cc], [1, dk(o.cc, 0.5)]], -3, -3), 3.4);
+    x.beginPath(); circ(x, 22, 42, 9.5); x.strokeStyle = '#e8b850'; x.lineWidth = 1.8; x.stroke(); x.beginPath(); circ(x, 22, 42, 3.4); ink(x, metal(x, 18, 38, 26, 46, '#e8b850'), 2);
+  }
+  if (o.wtype === 'greatsword') { x.save(); x.translate(32, 32); x.scale(1.12, 1.12); x.translate(-32, -32); o = { ...o, t: Math.max(o.t, 3) }; }
   rot(x, 45, () => {
     const m = o.metal, wide = o.t >= 3 ? 1.5 : o.t >= 1 ? 0.8 : 0;
     // blade
@@ -70,6 +89,7 @@ function pSword(x, o) {
     x.beginPath(); circ(x, 32, 61, 3.6); ink(x, metal(x, 28, 58, 36, 64, gc), 3);
     if (o.t >= 1) gem(x, 32, 46.8, 2.6, o.accent);
   });
+  if (o.wtype === 'greatsword') x.restore();
 }
 function pMace(x, o) {
   rot(x, 40, () => {
@@ -343,7 +363,7 @@ function pPotionSmall(x, L) {
 // ================= PUBLIC: ITEMS =================
 function gearOpts(it, cls) {
   const t = D.tierOf(it.lvl || 1), k = it.cls || cls || 'fighter';
-  const o = { t, cls: k, metal: METAL[t], cc: CLS[k].c, ct: CLS[k].t, set: !!it.set, rarity: it.rarity || 'white', unique: !!it.unique };
+  const o = { wtype: it.wtype, t, cls: k, metal: METAL[t], cc: CLS[k].c, ct: CLS[k].t, set: !!it.set, rarity: it.rarity || 'white', unique: !!it.unique };
   if (it.set) { const S = D.SETS[k]?.[it.setTier]; o.c = S ? hx(S.color) : '#4fa3ff'; o.t = Math.max(t, (it.setTier || 0) + 2); }
   o.accent = o.set ? '#4ab0ff' : o.rarity === 'green' ? '#3ad86a' : ['#d84a3a', '#4a8ad8', '#4ab0ff', '#c46aff', '#ff7a2a'][o.t];
   return o;
@@ -355,7 +375,7 @@ function itemKey(it) {
   if (it.type === 'cons') return 'c:' + it.key;
   if (it.type === 'quest') return 'q:' + it.key;
   const t = D.tierOf(it.lvl || 1);
-  return `g:${it.slot}:${it.cls || '-'}:${t}:${it.rarity}:${it.set ? it.set : ''}:${it.unique ? hashStr(it.name) % 5 : ''}`;
+  return `g:${it.slot}:${it.cls || '-'}:${it.wtype || ''}:${t}:${it.rarity}:${it.set ? it.set : ''}:${it.unique ? hashStr(it.name) % 5 : ''}`;
 }
 const hashStr = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
@@ -440,18 +460,67 @@ const SKILL_PAINT = {
   m_meteor: (x) => { for (let i = 0; i < 3; i++) line(x, [[6 + i * 6, 6], [30 + i * 2, 30 + i * 2]], `rgba(255,${160 + i * 30},60,${0.9 - i * 0.2})`, 7 - i * 2); x.beginPath(); circ(x, 38, 38, 14); ink(x, rad(x, 38, 38, 0, 14, [[0, '#ffd070'], [0.5, '#a0502a'], [1, '#4a2010']], -4, -4)); for (const [a, b, r] of [[42, 42, 3], [34, 34, 2], [44, 32, 1.6]]) { x.beginPath(); circ(x, a, b, r); x.fillStyle = '#ff7a2a'; x.fill(); } },
   m_set: (x) => { const bolt = [[36, 4], [22, 30], [32, 30], [20, 60], [44, 26], [33, 26], [42, 4]]; x.beginPath(); bolt.forEach((p, i) => (i ? x.lineTo(...p) : x.moveTo(...p))); x.closePath(); ink(x, lin(x, 20, 4, 44, 60, [[0, '#ffffff'], [0.5, '#fff6a0'], [1, '#ffd24a']])); line(x, [[40, 30], [52, 38], [48, 46], [58, 54]], '#e0e8ff', 2); line(x, [[24, 36], [12, 40], [16, 48], [6, 52]], '#e0e8ff', 2); },
 };
+// ---- generic motifs so any new skill gets a sensible painted icon (picked from id / name / kind / element / emoji) ----
+const MOTIF = {
+  fire: SKILL_PAINT.m_bolt, meteor: SKILL_PAINT.m_meteor, ice: SKILL_PAINT.m_nova, ward: SKILL_PAINT.m_shield, lightning: SKILL_PAINT.m_set,
+  holy: SKILL_PAINT.c_smite, heal: SKILL_PAINT.c_heal, sanct: SKILL_PAINT.c_sanct, judge: SKILL_PAINT.c_judge, aegis: SKILL_PAINT.c_set,
+  arrow: SKILL_PAINT.a_power, volley: SKILL_PAINT.a_multi, rain: SKILL_PAINT.a_rain, dash: SKILL_PAINT.a_roll, wind: SKILL_PAINT.a_set,
+  cleave: SKILL_PAINT.f_cleave, bash: SKILL_PAINT.f_bash, cry: SKILL_PAINT.f_cry, whirl: SKILL_PAINT.f_whirl, earth: SKILL_PAINT.f_set,
+  slash: (x) => { x.beginPath(); x.arc(30, 34, 24, Math.PI * 0.95, Math.PI * 1.85); x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 4; x.stroke(); x.beginPath(); x.arc(30, 34, 18, Math.PI * 1.0, Math.PI * 1.75); x.strokeStyle = 'rgba(255,220,160,.6)'; x.lineWidth = 2; x.stroke(); rot(x, 40, () => { shape(x, (x) => { x.moveTo(32, 4); x.lineTo(36.5, 11); x.lineTo(36.5, 42); x.lineTo(27.5, 42); x.lineTo(27.5, 11); x.closePath(); }, metal(x, 27, 0, 37, 0, '#e8eef4')); hilite(x, [[29, 12], [29, 40]], 0.9, 1.2); shape(x, (x) => rr(x, 19, 42, 26, 5, 2), metal(x, 0, 42, 0, 47, GOLD), 2.6); shape(x, (x) => rr(x, 29.5, 47, 5, 10, 1.5), '#6a3a1e', 2.4); x.beginPath(); circ(x, 32, 59.5, 3.2); ink(x, GOLD, 2.4); }); },
+  arcane: (x) => { for (let i = 0; i < 3; i++) { x.beginPath(); x.ellipse(32, 32, 26, 9, i * Math.PI / 3, 0, Math.PI * 2); x.strokeStyle = 'rgba(230,200,255,.75)'; x.lineWidth = 2; x.stroke(); } x.beginPath(); circ(x, 32, 32, 11); ink(x, rad(x, 32, 32, 0, 11, [[0, '#ffffff'], [0.4, '#e0b0ff'], [1, '#7a2ad8']], -3, -3), 3); star(x, 32, 32, 7, '#fff'); for (const [a, b] of [[10, 22], [54, 42], [44, 10]]) star(x, a, b, 3.2, '#f0d8ff'); },
+  buff: (x) => { halo(x, 32, 34, 26, '#ffe08a', 0.55); for (const [cx, h] of [[18, 26], [32, 34], [46, 26]]) shape(x, (x) => { x.moveTo(cx, 56 - h - 10); x.lineTo(cx + 9, 56 - h + 2); x.lineTo(cx + 4, 56 - h + 2); x.lineTo(cx + 4, 56); x.lineTo(cx - 4, 56); x.lineTo(cx - 4, 56 - h + 2); x.lineTo(cx - 9, 56 - h + 2); x.closePath(); }, lin(x, 0, 10, 0, 56, [[0, '#ffffff'], [0.5, '#ffd45a'], [1, '#c8761a']]), 3); },
+  debuff: (x) => { halo(x, 32, 30, 26, '#c46aff', 0.5); shape(x, (x) => { x.moveTo(16, 30); x.bezierCurveTo(14, 10, 50, 10, 48, 30); x.quadraticCurveTo(48, 40, 42, 42); x.lineTo(42, 50); x.lineTo(22, 50); x.lineTo(22, 42); x.quadraticCurveTo(16, 40, 16, 30); x.closePath(); }, rad(x, 32, 26, 2, 24, [[0, '#ffffff'], [1, '#b8a8c8']], -4, -6)); for (const cx of [25, 39]) { x.beginPath(); x.ellipse(cx, 31, 4.5, 5, 0, 0, Math.PI * 2); x.fillStyle = '#3a0a5a'; x.fill(); } shape(x, (x) => { x.moveTo(32, 36); x.lineTo(35, 41); x.lineTo(29, 41); x.closePath(); }, '#3a0a5a', 1.5); for (const cx of [27, 32, 37]) line(x, [[cx, 45], [cx, 50]], '#3a0a5a', 1.6); shape(x, (x) => { x.moveTo(50, 44); x.lineTo(58, 44); x.lineTo(58, 54); x.lineTo(62, 54); x.lineTo(54, 62); x.lineTo(46, 54); x.lineTo(50, 54); x.closePath(); }, '#ff5a8a', 2.6); },
+  poison: (x) => { shape(x, (x) => { x.moveTo(32, 6); x.bezierCurveTo(40, 20, 50, 30, 50, 40); x.bezierCurveTo(50, 52, 42, 58, 32, 58); x.bezierCurveTo(22, 58, 14, 52, 14, 40); x.bezierCurveTo(14, 30, 24, 20, 32, 6); x.closePath(); }, rad(x, 32, 40, 2, 24, [[0, '#e0ffb0'], [0.45, '#6ad83a'], [1, '#1a5a0a']], -5, -6)); hilite(x, [[22, 34], [21, 46]], 0.8, 2); for (const [a, b, r] of [[50, 14, 4], [56, 26, 2.6], [12, 18, 3]]) { x.beginPath(); circ(x, a, b, r); ink(x, '#9aff6a', 1.6); } line(x, [[27, 42], [37, 50]], '#0a3a04', 2.2); line(x, [[37, 42], [27, 50]], '#0a3a04', 2.2); },
+  trap: (x) => { x.beginPath(); x.ellipse(32, 46, 26, 9, 0, 0, Math.PI * 2); ink(x, metal(x, 6, 38, 58, 56, '#8a96a4'), 3); for (const s of [-1, 1]) shape(x, (x) => { x.moveTo(8, 44); for (let i = 0; i <= 8; i++) x.lineTo(8 + i * 6, 44 + s * (i % 2 ? -14 : -4) * (s < 0 ? -1 : 1) * -1); x.lineTo(56, 44); x.quadraticCurveTo(32, 44 + s * 6, 8, 44); x.closePath(); }, metal(x, 8, 28, 56, 48, '#c8d0d8'), 2.4); x.beginPath(); circ(x, 32, 46, 4); ink(x, GOLD, 2); line(x, [[32, 50], [32, 62]], OUT, 3); },
+  taunt: (x) => { halo(x, 32, 32, 28, '#ff4a2a', 0.6); for (let i = 0; i < 3; i++) { x.beginPath(); x.arc(20, 34, 12 + i * 8, -0.7, 0.7); x.strokeStyle = 'rgba(255,230,180,.9)'; x.lineWidth = 3; x.stroke(); } shape(x, (x) => { x.moveTo(48, 8); x.lineTo(56, 8); x.lineTo(54, 40); x.lineTo(50, 40); x.closePath(); }, lin(x, 0, 8, 0, 40, [[0, '#fff2a0'], [1, '#ff8a2a']]), 3); x.beginPath(); circ(x, 52, 49, 4.4); ink(x, '#ffd45a', 3); shape(x, (x) => { x.moveTo(6, 22); x.quadraticCurveTo(20, 18, 22, 34); x.quadraticCurveTo(20, 48, 6, 46); x.closePath(); }, '#7a1a10', 2.6); },
+};
+const SKILL_KEYS = [
+  ['meteor', /meteor|comet|star ?fall/], ['fire', /fire|flame|burn|blaze|ember|inferno|pyre|scorch|ignite|🔥/], ['ice', /frost|ice|freez|blizzard|snow|glacial|chill|❄/],
+  ['lightning', /lightning|thunder|shock|storm|chain|spark|bolt(?!.*fire)|⚡/], ['poison', /poison|venom|toxic|blight|plague|acid|🧪|☠/], ['trap', /trap|snare|caltrop|net/],
+  ['taunt', /taunt|provoke|challenge|roar|intimidat|threat/], ['debuff', /curse|weaken|hex|sunder|expose|silence|slow|cripple|blind|debuff|mark/],
+  ['heal', /heal|mend|renew|restor|regen|prayer|cure|revive|life|💚|✚/], ['aegis', /aegis|divine shield|holy shield|bulwark/], ['ward', /ward|barrier|mana shield|bubble|🔷/],
+  ['bash', /bash|stun|slam|shield|block|guard|parry|skin|iron|fortif|wall|unbreak|stalwart|🛡/], ['sanct', /sanctu|consecrat|aura|sacred ground|⛪/], ['judge', /judg|wrath|verdict|⚖/],
+  ['holy', /holy|smite|light|divine|radian|sun|bless|☀|🔆/], ['rain', /rain|barrage|hail of|storm of arrow|🌧/], ['volley', /volley|multi|spread|fan|scatter|🪶/],
+  ['wind', /wind|gale|gust|pierc|cyclone|tornado|🌪/], ['dash', /dash|roll|tumble|leap|charge|blink|evade|sprint|step|💨/], ['whirl', /whirl|spin|blade storm|🌀/],
+  ['earth', /earth|quake|split|stone|rock|tremor|⛰/], ['arrow', /arrow|shot|snipe|aim|bow|🎯/], ['cry', /cry|shout|rally|horn|war|rage|fury|berserk|📯/],
+  ['buff', /buff|empower|haste|focus|might|inspire|enchant/], ['arcane', /arcane|mana|missile|magic|rune|astral|void|blink|🔮|✨/], ['cleave', /cleave|axe|chop|🪓/],
+  ['slash', /slash|strike|cut|blade|sword|stab|thrust|rend|lunge|⚔|🗡/],
+];
+const MOTIF_BG = { fire: 'fire', meteor: 'fire', ice: 'ice', ward: 'ice', lightning: 'storm', wind: 'storm', earth: 'earth', heal: 'heal', poison: 'poison', debuff: 'curse', taunt: 'fighter', arcane: 'mage', holy: 'cleric', judge: 'cleric', sanct: 'cleric', aegis: 'cleric', buff: 'cleric' };
+SKILL_BG.poison = ['#0e2a06', '#4a9a1a', '#d8ffa0']; SKILL_BG.curse = ['#1a0628', '#6a2a9a', '#f0c8ff'];
+function motifFor(sk) {
+  // most specific first: the display name (+ explicit element/school/emoji), then the id
+  for (const hay of [[sk.name, sk.element, sk.school, sk.type, sk.icon], [String(sk.id || '').replace(/^[a-z]_/, '')]].map((L) => L.filter(Boolean).join(' ').toLowerCase())) {
+    if (hay) for (const [m, re] of SKILL_KEYS) if (re.test(hay)) return m;
+  }
+  return { single: 'slash', cone: 'cleave', aoeSelf: 'whirl', aoeTarget: 'meteor', buff: 'buff', heal: 'heal', shield: 'ward', dash: 'dash', line: 'wind', chain: 'lightning', debuff: 'debuff', dot: 'poison' }[sk.kind] || 'arcane';
+}
 export function skillIconURL(sk) {
   if (!sk) return '';
   const k = 'sk:' + sk.id; if (cache.has(k)) return cache.get(k);
-  const f = SKILL_PAINT[sk.id]; if (!f) { cache.set(k, ''); return ''; }
-  const cls = { f: 'fighter', c: 'cleric', a: 'archer', m: 'mage' }[sk.id[0]];
-  const [bg0, bg1, bg2] = SKILL_BG[SKILL_BG_OF[sk.id] || cls];
+  const own = SKILL_PAINT[sk.id], motif = own ? null : motifFor(sk), f = own || MOTIF[motif];
+  const cls = sk.cls || { f: 'fighter', c: 'cleric', a: 'archer', m: 'mage' }[String(sk.id)[0]] || 'mage';
+  const [bg0, bg1, bg2] = SKILL_BG[SKILL_BG_OF[sk.id] || (motif && MOTIF_BG[motif]) || cls] || SKILL_BG.mage;
   const [c, x] = canvas();
   x.beginPath(); circ(x, 32, 32, 32); x.fillStyle = rad(x, 32, 32, 2, 34, [[0, bg2], [0.4, bg1], [1, bg0]], -6, -8); x.fill();
   // painterly swirl in the background
   const r = seeded(hashStr(sk.id));
   for (let i = 0; i < 7; i++) { x.beginPath(); x.arc(r() * 64, r() * 64, 6 + r() * 14, r() * 6, r() * 6 + 2); x.strokeStyle = `rgba(255,255,255,${0.05 + r() * 0.08})`; x.lineWidth = 3 + r() * 4; x.stroke(); }
-  try { f(x); } catch (e) { /* keep background */ }
+  if (!own) { // kind backdrop + slight per-skill variation so skills sharing a motif still read differently
+    const k = sk.passive ? 'passive' : sk.kind, w = 'rgba(255,255,255,.22)';
+    x.save();
+    if (k === 'aoeSelf' || k === 'aoeTarget') for (const rr2 of [14, 22, 30]) { x.beginPath(); circ(x, 32, 32, rr2); x.strokeStyle = w; x.lineWidth = 2.4; x.stroke(); }
+    else if (k === 'cone') { x.beginPath(); x.moveTo(32, 58); x.arc(32, 58, 52, -Math.PI * 0.78, -Math.PI * 0.22); x.closePath(); x.fillStyle = 'rgba(255,255,255,.13)'; x.fill(); }
+    else if (k === 'line') { x.fillStyle = 'rgba(255,255,255,.14)'; x.translate(32, 32); x.rotate(-0.6); x.fillRect(-34, -6, 68, 12); }
+    else if (k === 'chain') { line(x, [[4, 40], [16, 26], [26, 42], [38, 24], [48, 40], [60, 26]], w, 2.4); }
+    else if (k === 'buff' || k === 'mana') for (let i = 0; i < 6; i++) { const rx = 8 + i * 10, ry = 50 - (i % 3) * 14; line(x, [[rx, ry], [rx, ry - 8]], w, 2.2); }
+    else if (k === 'passive') { for (let i = 0; i < 14; i++) { const a = Math.PI * (0.62 + i / 13 * 1.76); x.beginPath(); x.ellipse(32 + Math.cos(a) * 27, 32 + Math.sin(a) * 27, 4, 2, a + 1.2, 0, Math.PI * 2); x.fillStyle = 'rgba(255,230,150,.35)'; x.fill(); } }
+    x.restore();
+    const rr = seeded(hashStr(sk.id + 'v')); x.save(); x.translate(32, 32); x.rotate((rr() - 0.5) * 0.45); const sc = 0.9 + rr() * 0.14; x.scale(sc, sc); x.translate(-32, -32);
+    try { f(x); } catch (e) { /* keep background */ }
+    x.restore();
+    if (k === 'passive') { x.beginPath(); circ(x, 51, 51, 7); ink(x, rad(x, 51, 51, 0, 7, [[0, '#fff6c0'], [1, '#c8861a']], -2, -2), 2.4); star(x, 51, 51, 4.5, '#fff'); }
+  } else try { f(x); } catch (e) { /* keep background */ }
   // inner vignette
   x.beginPath(); circ(x, 32, 32, 32); x.fillStyle = rad(x, 32, 32, 22, 33, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.55)']]); x.fill();
   const u = c.toDataURL(); cache.set(k, u); return u;
@@ -500,6 +569,7 @@ const MENU_PAINT = {
     x.beginPath(); x.ellipse(53, 40, 1.6, 1.1, 0.5, 0, Math.PI * 2); x.fillStyle = '#3a2214'; x.fill();
     hilite(x, [[18, 50], [17, 34], [22, 22]], 0.45, 1.6);
   },
+  target: (x) => { for (const r of [22, 13]) { x.beginPath(); circ(x, 32, 32, r); x.strokeStyle = OUT; x.lineWidth = 6; x.stroke(); x.strokeStyle = r > 20 ? '#ff6a4a' : '#fff2d8'; x.lineWidth = 3; x.stroke(); } for (const [a, b, c, d] of [[32, 2, 32, 14], [32, 50, 32, 62], [2, 32, 14, 32], [50, 32, 62, 32]]) { line(x, [[a, b], [c, d]], OUT, 5.5); line(x, [[a, b], [c, d]], '#fff2d8', 2.6); } x.beginPath(); circ(x, 32, 32, 4); ink(x, '#ff4a2a', 2.4); shape(x, (x) => { x.moveTo(48, 6); x.lineTo(60, 12); x.lineTo(50, 18); x.closePath(); }, GOLD, 2.4); },
   xp: (x) => { halo(x, 32, 32, 30, '#c79bff', 0.6); star(x, 32, 32, 26, '#e8d0ff'); x.beginPath(); circ(x, 32, 32, 11); ink(x, rad(x, 32, 32, 0, 11, [[0, '#ffffff'], [0.5, '#c79bff'], [1, '#5a2aa8']], -3, -3), 3); star(x, 29, 29, 4, '#fff'); },
   storage: (x) => { shape(x, (x) => rr(x, 8, 24, 48, 32, 3), soft(x, 8, 24, 56, 56, '#9a6a3a')); shape(x, (x) => { x.moveTo(8, 26); x.quadraticCurveTo(8, 8, 32, 8); x.quadraticCurveTo(56, 8, 56, 26); x.closePath(); }, soft(x, 0, 8, 0, 26, '#b07a42')); for (const cx of [16, 48]) { line(x, [[cx, 9], [cx, 55]], OUT, 5); line(x, [[cx, 10], [cx, 54]], '#c8d0d8', 2.6); } shape(x, (x) => rr(x, 27, 22, 10, 12, 2), metal(x, 27, 22, 37, 34, GOLD), 2.4); x.fillStyle = '#2a1a10'; x.fillRect(31, 26, 2, 5); },
 };
