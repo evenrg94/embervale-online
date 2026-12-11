@@ -6,6 +6,7 @@ import * as MAP from './mapui.js';
 import * as AUTH from './auth.js';
 import * as THREE from 'three';
 import { buildHumanoid, animate } from './models.js';
+import * as HERO from './assets.js';
 import { itemIconHtml, skillIconHtml, slotGhostURL, crestURL, glyph, glyphURL, installTextures } from './icons.js';
 installTextures();
 const ico = (it, cls) => itemIconHtml(it, itemIcon(it), cls);   // painted icon, emoji fallback
@@ -15,7 +16,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.10.2';
+export const VERSION = 'v0.11.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -115,13 +116,14 @@ function autoPicker(force) {
   const ab = $('autoBtn'), r = ab.getBoundingClientRect();
   document.body.insertAdjacentHTML('beforeend', `<div id="autoPick"><button data-m="quest"><i>📜</i><b>Do quests</b><small>Follow your quest log (tap AUTO)</small></button><button data-m="hunt"><i>⚔</i><b>Hunt here</b><small>Fight within ${G.settings.autoRadius || 30}m</small></button>${G.autoPlay ? '<button data-m="off"><i>■</i><b>Stop</b></button>' : ''}</div>`);
   pk = $('autoPick');
-  pk.style.right = Math.max(6, innerWidth - r.right) + 'px'; pk.style.bottom = (innerHeight - r.top + 8) + 'px';
+  pk.style.bottom = (innerHeight - r.top + 8) + 'px'; const pw = pk.offsetWidth || 170; pk.style.left = Math.max(6, Math.min(innerWidth - pw - 6, r.left + r.width / 2 - pw / 2)) + 'px';
   pk.querySelectorAll('[data-m]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); pk.remove(); if (b.dataset.m === 'off') { G.toggleAutoPlay(false); last.ap = null; refreshAuto(); } else apStart(b.dataset.m); }; });
   setTimeout(() => { const off = (e) => { if (!pk.contains(e.target)) { pk.remove(); removeEventListener('pointerdown', off, true); } }; addEventListener('pointerdown', off, true); }, 0);
 }
 function refreshAuto() {
   const ab = $('autoBtn'); if (!ab) return;
   const on = !!G.autoPlay, q = on && apMode() === 'quest', qok = apQuestOK();
+  if (!q && $('aqCard')) { aqCur = null; $('aqCard').remove(); } // quest prompt only lives while quest auto-play runs
   const key = `${on}|${q}|${qok}`;
   if (last.ap !== key) {
     last.ap = key;
@@ -357,7 +359,7 @@ function bulkSheet() {
 }
 // ---- auto-play quest prompt ----
 let aqCur = null;
-function aqDo(k) { const c = aqCur; aqCur = null; $('aqCard')?.remove(); try { c?.[k]?.(); } catch (e) { console.warn(e); } }
+function aqDo(k) { const c = aqCur; aqCur = null; $('aqCard')?.remove(); if (!(G.autoPlay && apMode() === 'quest')) return; try { c?.[k]?.(); } catch (e) { console.warn(e); } }
 function showAutoQuestPrompt(o) {
   aqCur = o; $('aqCard')?.remove();
   const qid = typeof o.quest === 'string' ? o.quest : o.quest?.id, Q = D.QUESTS[qid] || o.quest || {};
@@ -480,7 +482,7 @@ function statAlloc() {
   return `<div class="sect">Attributes <span class="pill ptsb ${free > 0 ? 'has' : ''}" style="margin-left:4px">${free} point${free === 1 ? '' : 's'}</span></div>
     ${rows}
     <div class="sect" style="font-size:12px">${used ? 'Preview' : 'Derived stats'}</div>${prev}
-    <div class="row" style="margin-top:8px">${used ? `<button class="btn pri sm" data-act="stok">Confirm (${used})</button><button class="btn sm" data-act="stcancel">Cancel</button>` : ''}
+    <div class="row ${used ? 'stbar' : ''}" style="margin-top:8px">${used ? `<button class="btn pri sm" data-act="stok">Confirm (${used})</button><button class="btn sm" data-act="stcancel">Cancel</button>` : ''}
       ${!used && free > 0 && G.allocRecommended ? '<button class="btn sm" data-act="stauto">Auto-assign</button>' : ''}
       ${spent && G.resetStats ? `<button class="btn sm bad" data-act="streset">Reset · ${fmt(cost)}g</button>` : ''}</div>`;
 }
@@ -706,7 +708,8 @@ function pSys() {
   setPanel(`${gi('sys')} Menu`, `
     <div class="sect">Graphics</div>
     <div class="row">${['low', 'medium', 'high'].map((q) => `<button class="btn sm ${st.quality === q ? 'pri' : ''}" data-act="quality" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}
-    <button class="btn sm ${st.shadows ? 'pri' : ''}" data-act="shadows">Shadows: ${st.shadows ? 'On' : 'Off'}</button></div>
+    <button class="btn sm ${st.shadows ? 'pri' : ''}" data-act="shadows">Shadows: ${st.shadows ? 'On' : 'Off'}</button>
+    <button class="btn sm ${st.newModels ? 'pri' : ''}" data-act="newModels">New character models (beta): ${st.newModels ? 'On' : 'Off'}</button></div>
     <p class="soft" style="font-size:12px">If the game feels slow on your phone, choose Low and turn shadows off.</p>
     <div class="sect">Gameplay</div>
     <div class="row"><button class="btn sm ${st.autoAttack ? 'pri' : ''}" data-act="autoatk">Auto-attack: ${st.autoAttack ? 'On' : 'Off'}</button></div>
@@ -720,7 +723,7 @@ function pSys() {
     <div class="sect">Controls</div>
     <div class="soft" style="font-size:13px">
       <b>Phone:</b> drag anywhere on the left half to move · swipe the right side to turn the camera · pinch to zoom · tap a monster to target it · tap an NPC to walk over and talk.<br>
-      <b>Desktop:</b> WASD move · drag to look · scroll to zoom · Space attack · 1–5 skills · Tab next target · Q/E potions · F talk/enter · C character · B bag · K skills · L quests · M map.
+      <b>Desktop:</b> WASD move · drag to look · scroll to zoom · Space attack · 1–8 hotbar skills · 9 set skill · Tab next target · Q/E potions · Z auto-play · R mount · F talk/enter · C character · B bag · K skills · L quests · M map.
     </div>`);
 }
 
@@ -820,7 +823,7 @@ function rewardChips(q) {
   if (r.pots) Object.entries(r.pots).forEach(([k, n]) => out.push(`<span class="rc ri"><span class="slot">${ico({ type: 'cons', key: k })}</span><b>×${n}</b></span>`));
   return `<div class="qrew"><span class="rl">Rewards</span>${out.join('')}</div>`;
 }
-const objPreview = (o) => { const M = (k) => k === '*' ? 'monsters' : (D.MONSTERS[k]?.name || k); return o.t === 'kill' ? { t: `Defeat ${o.n} ${M(o.m)}`, simple: true } : o.t === 'collect' ? { t: `Collect ${o.n} ${D.QUEST_ITEMS[o.i]?.name || o.i}`, simple: true } : o.t === 'talk' ? { t: `Speak with ${D.NPCS[o.npc]?.name || o.npc}`, simple: true } : o.t === 'boss' ? { t: `Defeat ${M(o.m)}`, simple: true } : o.t === 'rival' ? { t: `Defeat ${o.n} rivals`, simple: true } : { t: '', simple: true }; };
+const objPreview = (o) => { const M = (k) => k === '*' ? 'monsters' : (D.MONSTERS[k]?.name || k); return o.t === 'goto' ? { t: `Explore ${o.label || D.ZONES[o.zone]?.name || 'the area'}`, simple: true } : o.t === 'kill' ? { t: `Defeat ${o.n} ${M(o.m)}`, simple: true } : o.t === 'collect' ? { t: `Collect ${o.n} ${D.QUEST_ITEMS[o.i]?.name || o.i}`, simple: true } : o.t === 'talk' ? { t: `Speak with ${D.NPCS[o.npc]?.name || o.npc}`, simple: true } : o.t === 'boss' ? { t: `Defeat ${M(o.m)}`, simple: true } : o.t === 'rival' ? { t: `Defeat ${o.n} rivals`, simple: true } : { t: '', simple: true }; };
 const objList = (id) => `<div class="qobjs">${D.QUESTS[id].obj.map((o, i) => { const t = G.s.quests.active[id] ? G.objText(id, i) : objPreview(o); return `<div class="qobj ${t.done ? 'up' : ''}">${o.t === 'collect' ? ii({ type: 'quest', key: o.i }) : t.done ? '✔' : '◇'} ${esc(t.t)}${t.simple ? '' : ` <b>${t.p}/${t.n}</b>`}</div>`; }).join('')}</div>`;
 function npcHasQuestStuff(id) { return !!G.npcQuestState(id) || Object.keys(G.s.quests.active).some((q) => D.QUESTS[q].giver === id); }
 function tQuests(id) {
@@ -921,8 +924,8 @@ function tEnhance() {
 function tStorage() {
   const s = G.s;
   return `<p class="soft" style="font-size:12px;margin-top:0">Your vault is shared by nothing and no one. Tap an item to move it.</p>
-    <div class="sect">Bag (${s.bag.filter(Boolean).length}/${s.bag.length})</div><div class="grid">${s.bag.map((it, i) => slotTile(it, 'bag2store', `data-i="${i}"`)).join('')}</div>
-    <div class="sect">Storage (${s.storage.filter(Boolean).length}/${s.storage.length})</div><div class="grid">${s.storage.map((it, i) => slotTile(it, 'store2bag', `data-i="${i}"`)).join('')}</div>`;
+    <div class="sect">Storage (${s.storage.filter(Boolean).length}/${s.storage.length})</div><div class="grid">${s.storage.map((it, i) => slotTile(it, 'store2bag', `data-i="${i}"`)).join('')}</div>
+    <div class="sect">Bag (${s.bag.filter(Boolean).length}/${s.bag.length})</div>${bagGrid('bag2store')}`;
 }
 function tTravel() {
   const s = G.s;
@@ -987,7 +990,7 @@ function act(a, d) {
       const items = s.bag.filter(Boolean).sort((a, b) => order[a.type] - order[b.type] || (r[a.rarity] ?? 3) - (r[b.rarity] ?? 3) || (b.lvl || 0) - (a.lvl || 0) || String(a.key || a.slot).localeCompare(b.key || b.slot));
       s.bag = [...items, ...Array(s.bag.length - items.length).fill(null)]; renderPanel(); return;
     }
-    case 'quality': G.settings.quality = d.q; G.writeStore(); G.applyQuality(); renderPanel(); G.toast('Graphics updated. Re-enter a zone to apply fully.'); return;
+    case 'quality': G.settings.quality = d.q; G.writeStore(); G.applyQuality(); G.world?.applyQuality?.(G.settings.quality); renderPanel(); G.toast('Graphics updated.'); return;
     case 'sksel': skSel = skSel === d.id ? null : d.id; renderPanel(); if (skSel) $('pBody').scrollTop = 0; return;
     case 'skclose': skSel = null; renderPanel(); return;
     case 'skbr': skBranch = d.br === 'undefined' ? undefined : d.br; renderPanel(); return;
@@ -1027,6 +1030,7 @@ function act(a, d) {
     case 'autoatk': G.settings.autoAttack = !G.settings.autoAttack; G.writeStore(); renderPanel(); G.toast(`Auto-attack ${G.settings.autoAttack ? 'on' : 'off'}`); return;
     case 'autowalk': closePanel(); G.autoWalkQuest?.(d.id); return;
     case 'shadows': G.settings.shadows = !G.settings.shadows; G.writeStore(); G.applyQuality(); renderPanel(); return;
+    case 'newModels': G.settings.newModels = !G.settings.newModels; G.writeStore(); G.rebuildPlayer?.(); renderPanel(); return;
     case 'savenow': G.saveNow(); G.toast('Saved.'); return;
     case 'xfer': G.saveNow(); transferDialog(); return;
     case 'title': G.quitToTitle(); return;
@@ -1079,6 +1083,7 @@ function lightRig(scene) {
 }
 // Renders a look into a dataURL through the game's own renderer (render target + readback), so no extra WebGL context.
 const snapCache = new Map(); let snapScene = null;
+const glbSnaps = new Map(); // look key -> glTF hero being loaded for a portrait
 // Free a model built by buildHumanoid: its baked geometries and per-build face material/texture.
 // (Cached shared materials are left alone; a shared geometry that gets disposed is simply re-uploaded on next use.)
 function disposeMesh(root) {
@@ -1096,12 +1101,24 @@ export function snapshot(look, mode, w, h) {
   const key = mode + w + 'x' + h + JSON.stringify(look);
   if (snapCache.has(key)) return snapCache.get(key);
   let url = '';
+  // glTF heroes (Settings > New character models): portraits come from the glTF head once it has loaded; until then the
+  // procedural portrait is shown (not cached) and the HUD portrait refreshes when the glTF hero is ready
+  let glbRoot = null;
+  if (G.useGLB?.() && mode !== 'full') {
+    glbRoot = glbSnaps.get(key);
+    if (!glbRoot) { glbRoot = HERO.buildHeroGLB(look); glbRoot.userData.lodLock = 0; glbSnaps.set(key, glbRoot); glbRoot.userData.glbPromise?.then(() => { if (glbRoot.userData.glb?.ready) { snapCache.delete(key); refreshPortrait(); } }); }
+    if (!glbRoot.userData.glb?.ready) glbRoot = null;
+  }
   try {
     if (!snapScene) { snapScene = new THREE.Scene(); lightRig(snapScene); }
-    const mesh = buildHumanoid(look); snapScene.add(mesh);
-    animate(mesh, { t: 0.4 }); mesh.updateMatrixWorld(true);
+    const mesh = glbRoot || buildHumanoid(look); snapScene.add(mesh);
+    (glbRoot ? HERO.animate : animate)(mesh, { t: 0.4 }); mesh.updateMatrixWorld(true);
     const W = w * 2, H = h * 2, cam = new THREE.PerspectiveCamera(mode === 'head' ? 20 : 26, W / H, 0.05, 50);
-    if (mode === 'head' || mode === 'bust') {
+    if (glbRoot) { // glTF head: world-space framing (hero faces +z, head bone = top of the neck)
+      const b = mode === 'bust', hp = glbRoot.userData.glb.bones.get('head').getWorldPosition(new THREE.Vector3());
+      const tg = hp.clone().add(new THREE.Vector3(0, b ? -0.18 : 0.15, 0.04));
+      cam.position.copy(tg).add(new THREE.Vector3(b ? 0.45 : 0.22, b ? 0.12 : 0.03, b ? 3.0 : 1.9)); cam.up.set(0, 1, 0); cam.lookAt(tg);
+    } else if (mode === 'head' || mode === 'bust') {
       const b = mode === 'bust', hd = mesh.userData.parts.head || mesh, tg = hd.localToWorld(new THREE.Vector3(0, b ? -0.42 : -0.02, 0.08));
       cam.position.copy(hd.localToWorld(new THREE.Vector3(b ? 0.5 : 0.24, b ? -0.2 : 0.06, b ? 3.3 : 2.0))); cam.up.set(0, 1, 0); cam.lookAt(tg);
     } else {
@@ -1116,7 +1133,7 @@ export function snapshot(look, mode, w, h) {
     r.setRenderTarget(rt); r.setClearColor(0x000000, 0); r.clear(); r.render(snapScene, cam);
     const buf = new Uint8Array(W * H * 4); r.readRenderTargetPixels(rt, 0, 0, W, H, buf);
     r.setRenderTarget(prev); r.setClearColor(cc, ca); r.shadowMap.enabled = sm; rt.dispose();
-    disposeMesh(mesh);
+    if (glbRoot) { snapScene.remove(glbRoot); glbSnaps.delete(key); } else disposeMesh(mesh);
     const big = document.createElement('canvas'); big.width = W; big.height = H; const bx = big.getContext('2d'), id = bx.createImageData(W, H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const si = ((H - 1 - y) * W + x) * 4, di = (y * W + x) * 4; id.data[di] = S2L[buf[si]]; id.data[di + 1] = S2L[buf[si + 1]]; id.data[di + 2] = S2L[buf[si + 2]]; id.data[di + 3] = buf[si + 3]; }
     bx.putImageData(id, 0, 0);
@@ -1141,7 +1158,7 @@ function pvEnsure() {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.035, 8, 48), new THREE.MeshStandardMaterial({ color: 0xe0b25a, metalness: 0.9, roughness: 0.3, emissive: 0x4a2a08 })); ring.rotation.x = Math.PI / 2; ped.add(ring);
   const glow = new THREE.Mesh(new THREE.CircleGeometry(1.05, 40), new THREE.MeshBasicMaterial({ color: 0xff8a3a, transparent: true, opacity: 0.22, depthWrite: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.005; ped.add(glow);
   scene.add(ped);
-  const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50); cam.position.set(0, 1.7, 7.2); cam.lookAt(0, 1.42, 0);
+  const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50); cam.position.set(0, 1.82, 7.6); cam.lookAt(0, 1.52, 0);
   const canvas = renderer.domElement; canvas.className = 'pvcanvas';
   PV = { renderer, scene, cam, canvas, mesh: null, key: '', yaw: 0.35, spin: 0.35, drag: null, idle: 0, t: 0, raf: 0, last: performance.now(), glow };
   canvas.addEventListener('pointerdown', (e) => { PV.drag = e.clientX; PV.idle = 0; try { canvas.setPointerCapture(e.pointerId); } catch {} });
@@ -1156,7 +1173,9 @@ function pvEnsure() {
     if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.fov = w / h < 0.62 ? 34 : 28; cam.updateProjectionMatrix(); }
     // face the camera (front 3/4) with a gentle sway; after a drag, ease back to the front
     if (PV.drag == null) { PV.idle += dt; const want = 0.35 + Math.sin(PV.t * 0.6) * 0.28; const d = Math.atan2(Math.sin(want - PV.yaw), Math.cos(want - PV.yaw)); PV.yaw += d * Math.min(1, dt * (PV.idle > 2.5 ? 2 : 0.15)); }
-    if (PV.mesh) { PV.mesh.rotation.y = PV.yaw; animate(PV.mesh, { t: PV.t }); }
+    if (PV.mesh) { PV.mesh.rotation.y = PV.yaw; (PV.mesh.userData.glb ? HERO.animate : animate)(PV.mesh, { t: PV.t }); }
+    if (PV.mesh?.userData.glb?.ready) { const d = (2.36 / 0.7) / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)); cam.position.set(0, 1.3, d); cam.lookAt(0, 1.18, 0); } // glTF hero fills ~70% of the stage
+    else { cam.position.set(0, 1.82, 7.6); cam.lookAt(0, 1.52, 0); }
     PV.glow.material.opacity = 0.18 + Math.sin(PV.t * 2) * 0.06;
     renderer.render(scene, cam);
   };
@@ -1168,7 +1187,7 @@ function pvShow(look, slot) {
   if (slot && pv.canvas.parentNode !== slot) slot.prepend(pv.canvas);
   const key = JSON.stringify(look); if (key === pv.key) return; pv.key = key;
   if (pv.mesh) { disposeMesh(pv.mesh); pv.mesh = null; }
-  try { pv.mesh = buildHumanoid(look); pv.scene.add(pv.mesh); } catch (e) { console.warn('preview failed', e); pv.mesh = null; }
+  try { pv.mesh = G.useGLB?.() ? HERO.buildHeroGLB(look) : buildHumanoid(look); if (pv.mesh.userData.glb) pv.mesh.userData.lodLock = 0; pv.scene.add(pv.mesh); } catch (e) { console.warn('preview failed', e); pv.mesh = null; }
 }
 export function disposePreview() {
   if (!PV) return;

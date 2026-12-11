@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import * as D from './data.js';
 import { state as G, uid, rand, randi, pick, clamp, genItem, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit } from './items.js';
 import * as MODELS from './models.js';
-import { buildHumanoid, animate, nameplate, marker, mat, glowSprite } from './models.js';
+import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
+import * as HERO from './assets.js';
 import * as MON from './monsters.js';
 import { buildMonster } from './monsters.js';
 import { buildZone } from './world.js';
@@ -35,7 +36,7 @@ G.normalizeChar = (s) => {
 };
 (G.store.chars || []).forEach((c) => G.normalizeChar(c));
 G.store.settings ||= {};
-G.settings = Object.assign({ quality: 'high', shadows: true, camDist: 13, autoAttack: true, autoRadius: 30, autoSkills: true, autoHpPct: 40, autoSpendPoints: false, autoRestock: true, autoRevive: true, autoMode: 'quest', autoAcceptQuests: false }, G.store.settings);
+G.settings = Object.assign({ newModels: false, quality: 'high', shadows: true, camDist: 13, autoAttack: true, autoRadius: 30, autoSkills: true, autoHpPct: 40, autoSpendPoints: false, autoRestock: true, autoRevive: true, autoMode: 'quest', autoAcceptQuests: false }, G.store.settings);
 if (!G.store.settings.gfx2) { G.settings.quality = 'high'; G.settings.shadows = true; G.settings.gfx2 = 1; } // graphics upgrade: start everyone on High
 G.writeStore = () => { try { G.store.settings = G.settings; localStorage.setItem(STORE, JSON.stringify(G.store)); } catch (e) { console.warn(e); } };
 G.saveNow = () => {
@@ -95,6 +96,13 @@ view.appendChild(renderer.domElement);
 G.renderer = renderer;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 400);
+// glTF heroes (js/assets.js) behind Settings > "New character models (beta)"; procedural models.js otherwise and on Low quality
+const useGLB = () => !!G.settings.newModels && G.settings.quality !== 'low';
+const buildHero = (look) => { if (!useGLB()) return buildHumanoid(look); try { return HERO.buildHeroGLB(look); } catch (e) { console.warn('[glb] fallback', e); return buildHumanoid(look); } };
+const animate = (m, st) => (m.userData.glb ? HERO.animate(m, st) : animateProc(m, st));
+const heroPlateY = (mesh) => (mesh.userData.glb ? 2.75 : 3.1);
+HERO.setLodCamera(camera);
+G.useGLB = useGLB;
 const hemi = new THREE.HemisphereLight(0xfff4e0, 0x4a3a2a, 1.6); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d0, 2.2); sun.position.set(30, 60, 20); scene.add(sun); scene.add(sun.target);
 sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 140 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
@@ -302,7 +310,7 @@ function rivalLook(cls, lvl) {
 function spawnRival() {
   const cls = pick(Object.keys(D.CLASSES));
   const lvl = rivalLevel();
-  const mesh = buildHumanoid(rivalLook(cls, lvl));
+  const mesh = buildHero({ ...rivalLook(cls, lvl), gender: Math.random() < 0.5 ? 'f' : 'm' });
   const alloc = {}; for (const [k, v] of Object.entries(D.CLASSES[cls].suggest)) alloc[k] = v * (lvl - 1);
   const fake = computeStats({ cls, level: lvl, equip: {}, alloc, promo: lvl > D.PROMO_CAP_LVL ? 1 : 0 });
   const st = { maxHp: Math.round(fake.maxHp * 1.6), dmg: Math.round(fake.atk * 1.15 + lvl * 3), def: Math.round(lvl * 6), speed: 6, atkCd: D.CLASSES[cls].speed, range: D.CLASSES[cls].range > 5 ? 12 : 2.8, aggro: 17, aim: fake.aim, eva: fake.eva };
@@ -318,7 +326,7 @@ function rivalLevel() { const b = bracketDef(bracketOf(G.s.level)); return clamp
 function rivalRank() { const R = honorRanks(), w = [30, 28, 20, 12, 7, 3]; let x = Math.random() * 100; for (let i = 0; i < R.length; i++) { x -= w[i] || 1; if (x <= 0) return R[i][1]; } return R[0][1]; }
 function rivalPlate(e) {
   if (e.plate) { e.mesh.remove(e.plate); e.plate.material?.map?.dispose(); }
-  e.plate = nameplate(e.name, '#ff7a6a', `Lv ${e.lvl} ${D.CLASSES[e.cls].name}${e.rank ? ' · ' + e.rank : ''}`); e.plate.position.y = 3.1; e.mesh.add(e.plate);
+  e.plate = nameplate(e.name, '#ff7a6a', `Lv ${e.lvl} ${D.CLASSES[e.cls].name}${e.rank ? ' · ' + e.rank : ''}`); e.plate.position.y = heroPlateY(e.mesh); e.mesh.add(e.plate);
 }
 function buildPlayerMesh() {
   const s = G.s, C = D.CLASSES[s.cls], e = s.equip;
@@ -327,10 +335,10 @@ function buildPlayerMesh() {
   const setTier = ['top', 'pants', 'boots'].reduce((m, k) => (e[k]?.set && typeof e[k].setTier === 'number' ? Math.max(m, e[k].setTier) : m), -1); // highest blue set tier worn
   const look = { ...UI.heroLook(s), promo: s.promo || 0, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
   const old = G.p?.mesh;
-  const mesh = buildHumanoid(look);
+  const mesh = buildHero(look);
   if (old) { mesh.position.copy(old.position); mesh.rotation.y = old.rotation.y; scene.remove(old); disposeTree(old); }
   scene.add(mesh);
-  const plate = nameplate(s.name, '#9fe0ff'); plate.position.y = 3.1; plate.visible = false; mesh.add(plate); // own name hidden (HUD shows it)
+  const plate = nameplate(s.name, '#9fe0ff'); plate.position.y = heroPlateY(mesh); plate.visible = false; mesh.add(plate); // own name hidden (HUD shows it)
   if (G.p) { G.p.mesh = mesh; if (!G.p.pos) G.p.pos = mesh.position.clone(); mesh.position.copy(G.p.pos); }
   return mesh;
 }
@@ -599,8 +607,10 @@ G.zoneReq = (zoneId) => {
   const minLevel = Z.minLevel || 0, q = Z.reqQuest && Q[Z.reqQuest] ? { id: Z.reqQuest, name: Q[Z.reqQuest].name, giver: Q[Z.reqQuest].giver, done: !!s?.quests.done[Z.reqQuest] } : null;
   const over = !!(Z.maxLevel && s && s.level >= Z.maxLevel + D.DUNGEON_OVERLVL);
   let ok = true, reason = '';
-  if (s && s.level < minLevel) { ok = false; reason = `Requires Lv ${minLevel}`; }
-  else if (q && !q.done) { ok = false; reason = `Requires the quest "${q.name}"`; }
+  const need = [];
+  if (s && s.level < minLevel) need.push(`Lv ${minLevel}`);
+  if (q && !q.done) need.push(`the quest "${q.name}"`);
+  if (need.length) { ok = false; reason = `Requires ${need.join(' and ')}`; }
   return { minLevel, maxLevel: Z.maxLevel || null, quest: q, ok, reason, over, overNote: over ? 'Too high level: no XP or set drops here' : '' };
 };
 G.zoneGate = G.zoneReq; // alias used by the UI
@@ -684,7 +694,8 @@ G.loadZone = (key, at) => {
   if (!G.p) G.p = { kind: 'player', hp: 1, mp: 1, maxHp: 1, maxMp: 1, anim: { t: 0, atk: 0 }, yaw: 0, atkT: 0, lastCombat: 0, stun: 0, dead: false };
   if (!G.p.mesh) buildPlayerMesh(); else scene.add(G.p.mesh);
   G.p.pos.set(pos[0], groundY(pos[0], pos[1]), pos[1]);
-  G.cam.yaw = Z.kind === 'dungeon' ? Math.atan2(Z.rooms[0][0] - Z.rooms[1][0], Z.rooms[0][1] - Z.rooms[1][1]) : Math.atan2(G.p.pos.x, G.p.pos.z) + 0.8;
+  G.p.mesh.position.copy(G.p.pos); HERO.resetSway(G.p.mesh);
+  G.cam.yaw = (pos === Z.spawn ? world.spawnView?.yaw : null) ?? (Z.kind === 'dungeon' ? Math.atan2(Z.rooms[0][0] - Z.rooms[1][0], Z.rooms[0][1] - Z.rooms[1][1]) : Math.atan2(G.p.pos.x, G.p.pos.z) + 0.8); // BUG-22: world may suggest a spawn view
   if (G.p.dead) { G.p.dead = false; G.p.hp = Math.round(G.p.maxHp * 0.6); G.p.mp = Math.round(G.p.maxMp * 0.6); }
   $('death').classList.add('hidden'); G.p.auto = false; G.walkTo = null; G.queued = null; G.selNpc = null; G.hover = null; G.softTarget = null;
   // npcs
@@ -794,13 +805,27 @@ G.turnInQuest = (id, opts = {}) => {
   const items = [];
   if (r.item) items.push(r.item.slot === 'ring' || isAcc(r.item.slot) ? genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }) : genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }));
   if (r.pots) for (const [k, n] of Object.entries(r.pots)) items.push(mkCons(k, n));
-  const gearCount = items.filter((i) => i.type === 'gear').length;
-  if (G.freeSlots() < gearCount) { G.toast('Make room in your bag first.'); return false; }
+  // slots: gear + reward potions that can't stack (quest items handed in free their slots); potions that don't fit go to storage
+  const freed = q.obj.reduce((n, o) => n + (o.t === 'collect' && G.count('quest', o.i) <= o.n ? G.s.bag.filter((x) => x && x.type === 'quest' && x.key === o.i).length : 0), 0);
+  const stacks = (arr, it) => arr.some((x) => x && x.type === it.type && x.key === it.key && x.qty < 999);
+  const gearCount = items.filter((i) => i.type === 'gear').length, newCons = items.filter((i) => i.type !== 'gear' && !stacks(G.s.bag, i));
+  const free = G.freeSlots() + freed;
+  if (free < gearCount) { G.toast('Make room in your bag first.'); return false; }
+  const overflow = newCons.slice(Math.max(0, free - gearCount));
+  const stFree = (G.s.storage || []).filter((x) => !x).length, stNeed = overflow.filter((i) => !stacks(G.s.storage || [], i)).length;
+  if (overflow.length && stFree < stNeed) { G.toast('Make room in your bag first.'); return false; }
   q.obj.forEach((o) => { if (o.t === 'collect') G.removeItems('quest', o.i, o.n); });
   delete G.s.quests.active[id];
   G.s.quests.done[id] = (G.s.quests.done[id] || 0) + 1;
   track('quest', { id, lvl: G.s.level });
-  items.forEach((it) => G.addItem(it));
+  items.forEach((it) => {
+    if (overflow.includes(it)) { // bag full: into storage (stack if possible)
+      const st = G.s.storage, ex = st.find((x) => x && x.type === it.type && x.key === it.key && x.qty < 999);
+      if (ex) ex.qty += it.qty; else st[st.findIndex((x) => !x)] = it;
+      G.log(`Bag full: <b>${itemName(it)}</b> ×${it.qty} sent to your storage (Pim in Thornwick).`); return;
+    }
+    G.addItem(it);
+  });
   G.s.gold += r.gold || 0;
   if (r.honor) addHonor(r.honor, 'quest');
   G.toast(`Quest complete: <b>${q.name}</b>`, true);
@@ -1182,7 +1207,8 @@ function doBasicAttack(t) {
   const { d, crit } = hit ? rollDmg(st.atk) : { d: 0, crit: false };
   const land = () => { if (hit) hurtEnemy(t, d, { crit }); else { floater(t.pos, 'Miss', 'miss', entH(t) * 0.8); aggroOn(t); } };
   if (C.range > 5) projectile(p.pos, t, C.weapon === 'bow' ? 0xf2e6c2 : 0xb48aff, land, { arrow: C.weapon === 'bow', speed: 30 });
-  else { G.after(0.08, () => slash(p.pos, p.yaw, crit ? 0xffd84a : C.weapon === 'mace' ? 0xffe8a0 : 0xdfefff, 2.1)); G.after(0.18, () => { if (dist2(p.pos, t.pos) < C.range + 2) { land(); if (hit) burst(t.pos, 0xffffff, 5, 3, 1.2); } }); }
+  else { const hitAt = p.mesh?.userData.glb ? HERO.hitTime({ wtype: G.s.equip?.weapon?.wtype, weapon: C.weapon }, (p.atkN = (p.atkN || 0) + 1) - 1) : 0.18; // glTF: land on the clip's impact frame
+    G.after(Math.max(0.02, hitAt - 0.1), () => slash(p.pos, p.yaw, crit ? 0xffd84a : C.weapon === 'mace' ? 0xffe8a0 : 0xdfefff, 2.1)); G.after(hitAt, () => { if (dist2(p.pos, t.pos) < C.range + 2) { land(); if (hit) burst(t.pos, 0xffffff, 5, 3, 1.2); } }); }
 }
 G.doBasicAttack = doBasicAttack;
 const TARGET_KINDS = ['single', 'aoeTarget', 'chain'];
@@ -1576,9 +1602,25 @@ G.questDest = (id) => {
   if (o.t === 'rival') return { zone: 'warfront', x: 0, z: -15, stopR: 10, label: 'Rivals · The Warfront' };
   return null;
 };
-G.autoWalkQuest = (id) => {
+// target level of the quest's current objective when it is >= hero + 3 (boss / monsters), else null
+G.questDanger = (id) => {
+  const q = D.QUESTS[id], a = G.s?.quests.active[id]; if (!q || !a || G.questReady(id)) return null;
+  const i = q.obj.findIndex((o, k) => questObjProgress(id, k) < (o.n || 1)), o = q.obj[i]; if (!o) return null;
+  let lvl = 0, name = '';
+  if (o.t === 'boss') { const d = bossDest(o.m); if (d) { lvl = D.ZONES[d.zone].boss.lvl; name = D.MONSTERS[o.m].name; } }
+  else if (o.t === 'kill' || o.t === 'collect') { const k = o.t === 'kill' ? (o.m === '*' ? null : [o.m]) : o.from; const h = huntArea(k, o.m === '*' ? NPC_ZONE[q.giver] : null); if (h) { lvl = Math.round(h.lv); name = k ? D.MONSTERS[k[0]].name : 'monsters'; } }
+  return lvl && lvl >= G.s.level + 3 ? { lvl, name, hero: G.s.level } : null;
+};
+// opts.force skips the danger warning; otherwise the first tap warns and a second tap within 8s goes anyway
+G.autoWalkQuest = (id, opts = {}) => {
   const d = G.questDest(id);
   if (!d) { G.toast('No destination for this quest.'); return false; }
+  const dg = G.questDanger(id);
+  if (dg && !opts.force && !(G._goWarn?.id === id && now() - G._goWarn.t < 8)) {
+    G._goWarn = { id, t: now() };
+    G.toast(`⚠️ ${dg.name} is Lv ${dg.lvl} (you are Lv ${dg.hero}). Tap Go again to go anyway.`); return false;
+  }
+  G._goWarn = null;
   return G.autoWalkTo({ ...d, quest: id });
 };
 G.autoWalkTo = (dest) => {
@@ -1924,6 +1966,14 @@ G.toggleAutoPlay = (on, mode = G.settings.autoMode || 'quest') => {
   if (AP && AP.mode === mode) return true;
   if (AP) stopAutoPlay('switch', ' ');
   const p = G.p; if (!p || p.dead || !G.s) return false;
+  // inside a dungeon, AUTO hunts the dungeon unless a quest objective is right here (boss / dungeon monsters);
+  // asking for quest mode again within 10 s means "really follow the quest log" (may leave the dungeon)
+  if (mode === 'quest' && G.Z.kind === 'dungeon') {
+    const local = Object.keys(G.s.quests.active).some((id) => { if (!Q[id] || G.questReady(id)) return false; const t = objTask(id); return t && !t.skip && t.zone === G.s.zone; });
+    const again = G._dqAsk && now() - G._dqAsk < 10;
+    if (!local && !again) { G._dqAsk = now(); mode = 'hunt'; G._dqToast = `Hunting in ${G.Z.name} <span style="font-size:13px;color:#cdb">(choose Do quests again to follow your quest log)</span>`; }
+    else G._dqAsk = 0;
+  }
   if (mode === 'quest') {
     if (G.Z.pvp) { G.toast('Auto-play is not allowed in PvP zones.'); return false; }
     G.cancelAutoWalk(); G.walkTo = null; G.queued = null;
@@ -1936,8 +1986,9 @@ G.toggleAutoPlay = (on, mode = G.settings.autoMode || 'quest') => {
   if (G.Z.safe) { G.toast('Auto-play works in hunting grounds, not in town.'); return false; }
   if (G.Z.pvp) { G.toast('Auto-play is not allowed in PvP zones.'); return false; }
   G.cancelAutoWalk(); G.walkTo = null; G.queued = null;
-  AP = { mode: 'hunt', anchor: { x: p.pos.x, z: p.pos.z }, zone: G.s.zone, think: 0, gt: 0, retreat: false, home: false };
-  G.toast(`Auto-play on <span style="font-size:13px;color:#cdb">(hunting within ${G.settings.autoRadius}m)</span>`);
+  const dung = G.Z.kind === 'dungeon';
+  AP = { mode: 'hunt', anchor: { x: p.pos.x, z: p.pos.z }, zone: G.s.zone, think: 0, gt: 0, retreat: false, home: false, dungeon: dung, radius: dung ? 1e9 : undefined };
+  G.toast(G._dqToast || (dung ? `Auto-play on <span style="font-size:13px;color:#cdb">(hunting all of ${G.Z.name})</span>` : `Auto-play on <span style="font-size:13px;color:#cdb">(hunting within ${G.settings.autoRadius}m)</span>`)); G._dqToast = null;
   track('autoplay', { on: true, mode: 'hunt', zone: G.s.zone, lvl: G.s.level });
   G.onAutoPlay?.();
   return true;
@@ -1951,11 +2002,13 @@ function questMobKeys() {
   });
   return keys;
 }
+// dungeon room index (rooms are chained 0-1-2-...), used to rank targets by path order rather than straight-line distance
+function roomOf(x, z) { const R = G.Z.rooms; if (!R) return 0; let b = 0, bd = 1e9; R.forEach(([rx, rz, rr], i) => { const d = Math.hypot(x - rx, z - rz) - rr; if (d < bd) { bd = d; b = i; } }); return b; }
 function apPickTarget() {
   const p = G.p, A = AP.anchor, R = AP.radius || G.settings.autoRadius, lv = G.s.level, qk = questMobKeys(), F = AP.focus;
   let best = null, bs = 1e9;
   for (const e of G.ents) {
-    if (e.kind !== 'mob' || e.dead || !e.mesh.visible || e.returning) continue;
+    if (e.kind !== 'mob' || e.dead || (!e.mesh.visible && !AP.dungeon) || e.returning) continue;
     if (AP.black?.get(e) > AP.gt) continue; // unreachable recently
     const attacking = e.target === 'player';
     if (AP.mode === 'quest') { // quest-first: objective monsters, or attackers that won't let go
@@ -1969,7 +2022,9 @@ function apPickTarget() {
       if (focus && e.lvl > lv + 5 && !e.boss) continue;
       if (Math.hypot(e.pos.x - A.x, e.pos.z - A.z) > R) continue;
     } else if (dist2(e.pos, p.pos) > R) continue;
-    const sc = dist2(e.pos, p.pos) + Math.max(0, 2 - G.clearanceAt(e.pos.x, e.pos.z)) * 8 /* monsters hugging walls/props last */ - (attacking ? 1000 : 0) - (F?.has(e.key) ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
+    const sc = dist2(e.pos, p.pos) + Math.max(0, 2 - G.clearanceAt(e.pos.x, e.pos.z)) * 8 /* monsters hugging walls/props last */
+      + (AP.dungeon ? Math.abs(roomOf(e.pos.x, e.pos.z) - roomOf(p.pos.x, p.pos.z)) * 25 : 0) /* dungeons: same room first, then the next rooms */
+      + (AP.dungeon && e.boss && !attacking && !F?.has(e.key) ? 1e6 : 0) - (attacking ? 1000 : 0) - (F?.has(e.key) ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
     if (sc < bs) { bs = sc; best = e; }
   }
   return best;
@@ -2005,11 +2060,13 @@ function updateAutoPlay(dt) {
   if (quest) { if (G.Z.pvp) { stopAutoPlay('pvp'); return false; } if (G.Z.safe) return false; }
   else if (AP.sellTrip) return huntSellTrip();
   else if (G.s.zone !== AP.zone || G.Z.safe || G.Z.pvp) { stopAutoPlay('zone'); return false; }
-  if (!quest && needSell()) { // bag (nearly) full: walk to the nearest merchant, sell, come back
+  if (!quest && AP.dungeon) { // dungeons: never walk out to sell; with a full bag keep hunting (XP) and say so once
+    if (G.freeSlots() === 0 && !AP.fullWarned) { AP.fullWarned = true; G.toast('Bag full: still hunting, but loot is left behind.'); }
+  } else if (!quest && needSell()) { // bag (nearly) full: walk to the nearest merchant, sell, come back
     const npc = nearestVendorNpc(); AP.sellTrip = { npc, phase: 'go' }; G.target = null; p.auto = false;
     G.toast('Bag nearly full: going to sell'); G.autoWalkTo({ ...npcPos(npc), npc, noOpen: true, quiet: true }); return false;
   }
-  if (G.freeSlots() === 0 && !(quest && needSell())) { stopAutoPlay('bagfull', 'Auto-play stopped: your bag is full.'); return false; }
+  if (G.freeSlots() === 0 && !(quest && needSell()) && !(!quest && AP.dungeon)) { stopAutoPlay('bagfull', 'Auto-play stopped: your bag is full.'); return false; }
   AP.gt += dt;
   // potions
   const hpPct = p.hp / p.maxHp * 100;
@@ -2026,12 +2083,12 @@ function updateAutoPlay(dt) {
   AP.think -= dt;
   let t = G.target && hostile(G.target) && G.target.kind === 'mob' ? G.target : null;
   if (quest && t && t !== AP.pick) t = null; // quest-first: only targets the picker chose
-  if (t && t.target !== 'player' && Math.hypot(t.pos.x - A.x, t.pos.z - A.z) > G.settings.autoRadius + 8) t = null; // don't chase out of the area
+  if (t && !AP.dungeon && t.target !== 'player' && Math.hypot(t.pos.x - A.x, t.pos.z - A.z) > G.settings.autoRadius + 8) t = null; // don't chase out of the area
   if (!t || AP.think <= 0) { AP.think = 0.4; const n = apPickTarget(); if (quest) { if (!n || !t || (n.target === 'player' && t.target !== 'player')) t = n; } else if (!t || (n && n.target === 'player' && t.target !== 'player')) t = n; AP.pick = t; }
   if (t) { G.target = t; G.selNpc = null; p.auto = true; AP.home = false; apUseSkills(t); return false; }
   G.target = null; p.auto = false;
   apUseSkills(null); // buffs/heals while idle
-  if (AP.fightOnly) return false;
+  if (AP.fightOnly || AP.dungeon) return false; // dungeons: wait where we are for the next pack / respawn
   if (dA > 4 || AP.home) { AP.home = dA > 1.5; return AP.home ? apMoveTo(A, dt) : false; }
   return false;
 }
@@ -2168,7 +2225,9 @@ G.toggleAutoQuest = (on) => G.toggleAutoPlay(on == null ? !(AP && AP.mode === 'q
 const qOrder = (a, b) => (Q[b].main ? 1 : 0) - (Q[a].main ? 1 : 0) || Q[a].lvl - Q[b].lvl;
 const npcPos = (id) => { const zone = NPC_ZONE[id], n = D.ZONES[zone].npcs.find((x) => x.id === id); return { zone, x: n.x, z: n.z }; };
 function npcTask(npc, step, act, quest) { return { key: `npc:${npc}:${step}`, npc, ...npcPos(npc), step, act, quest }; }
-const offeredBy = (npc, repeat) => Object.keys(Q).filter((id) => Q[id].giver === npc && G.questForMe(id) && G.questAvailable(id) && !!Q[id].repeat === !!repeat && !AP?.declined?.has(id)).sort(qOrder);
+// grey quests (>= 6 levels below the hero, not main story) are not worth auto-play's walking time
+const greyQuest = (id) => !Q[id].main && !Q[id].promo && Q[id].lvl <= (G.s?.level || 1) - 6;
+const offeredBy = (npc, repeat) => Object.keys(Q).filter((id) => Q[id].giver === npc && G.questForMe(id) && G.questAvailable(id) && !!Q[id].repeat === !!repeat && !AP?.declined?.has(id) && !greyQuest(id)).sort(qOrder);
 function acceptAllFrom(npc) { offeredBy(npc).forEach((id) => G.acceptQuest(id)); }
 // Before ACCEPTING, auto-quest asks the player (unless settings.autoAcceptQuests). It waits (no timeout) for an answer.
 function offerQuests(npc, ids) {
@@ -2249,15 +2308,18 @@ function planQuest() {
   if (needSell()) return npcTask(nearestVendorNpc(), 'Selling junk', sellJunk);
   if (needRestock()) return npcTask('lissa', 'Buying potions', buyPotions);
   const active = Object.keys(s.quests.active).filter((id) => Q[id]);
-  // 1. turn in
-  const ready = active.filter((id) => G.questReady(id)).sort(qOrder);
+  // 1. turn in (local turn-ins first; a turn-in in another zone waits while this zone still has doable objectives)
+  const here = (zk) => zk === s.zone;
+  const ready = active.filter((id) => G.questReady(id)).sort((a, b) => (here(NPC_ZONE[G.questTurnInNpc(b)]) ? 1 : 0) - (here(NPC_ZONE[G.questTurnInNpc(a)]) ? 1 : 0) || qOrder(a, b));
+  const localWork = () => !G.Z.safe && active.some((id) => { if (G.questReady(id)) return false; const t = objTask(id); return t && !t.skip && here(t.zone); });
   for (const id of ready) {
     const npc = G.questTurnInNpc(id);
+    if (!here(NPC_ZONE[npc]) && !Q[id].reward.promote && localWork()) break;
     if (Q[id].reward.promote) return { ...npcTask(npc, 'Promotion ready', (ent) => { openNpc(ent); stopAutoPlay('promotion', '⭐ Promotion ready: choose your path!'); }, id) };
     return npcTask(npc, `Turning in ${Q[id].name}`, () => { G.turnInQuest(id); offerQuests(npc, offeredBy(npc)); }, id);
   }
   // 2. accept quests from givers in this zone
-  const avail = Object.keys(Q).filter((id) => G.questForMe(id) && G.questAvailable(id) && !Q[id].repeat && !AP.declined?.has(id)).sort(qOrder);
+  const avail = Object.keys(Q).filter((id) => G.questForMe(id) && G.questAvailable(id) && !Q[id].repeat && !AP.declined?.has(id) && !greyQuest(id)).sort(qOrder);
   // story soft cap: kills give 20% XP, so push the chapter finale (accept the next main quest first, then only main quests)
   const sc = G.softCap();
   if (sc.capped) { const mq = avail.find((id) => Q[id].main); if (mq) return npcTask(Q[mq].giver, `Accepting ${Q[mq].name}`, () => offerQuests(Q[mq].giver, [mq, ...offeredBy(Q[mq].giver).filter((x) => x !== mq)]), mq); }
@@ -2265,7 +2327,11 @@ function planQuest() {
   if (hereQ && !(sc.capped && active.some((x) => Q[x].main))) return npcTask(Q[hereQ].giver, `Accepting ${Q[hereQ].name}`, () => offerQuests(Q[hereQ].giver, offeredBy(Q[hereQ].giver)), hereQ);
   // 3. progress active quests (main first, then lowest level); remember level gates
   const skipped = [];
-  for (const id of active.sort(qOrder)) {
+  // main story first; then objectives in this zone; then lowest level. Grey side quests last.
+  const tzone = (id) => { const t = objTask(id); return t && !t.skip ? t.zone : null; };
+  const ord = active.map((id) => [id, here(tzone(id)) ? 0 : 1]).sort((a, b) => (Q[b[0]].main ? 1 : 0) - (Q[a[0]].main ? 1 : 0) || (greyQuest(a[0]) ? 1 : 0) - (greyQuest(b[0]) ? 1 : 0) || a[1] - b[1] || Q[a[0]].lvl - Q[b[0]].lvl).map((x) => x[0]);
+  for (const id of ord) {
+    if (greyQuest(id)) continue; // grinding at-level monsters beats grey objectives (turn-ins of finished ones still happen)
     if (sc.capped && !Q[id].main && active.some((x) => Q[x].main)) continue;
     if (capped && !Q[id].promo) continue;
     const t = objTask(id); if (!t) continue;
@@ -2420,6 +2486,7 @@ G.interact = () => {
   if (it.type === 'npc') openNpc(it.e);
   else {
     const pt = it.pt;
+    const gate = G.zoneReq(pt.to); if (!gate.ok) { G.toast(`🔒 ${D.ZONES[pt.to].name}: ${gate.reason}`); return; } // hard gate: no "enter anyway"
     if (pt.lvl && G.s.level < pt.lvl && !G._warned?.[pt.to]) { G._warned = { ...(G._warned || {}), [pt.to]: 1 }; G.toast(`⚠️ Recommended level ${pt.lvl}+. Tap again to enter anyway.`); return; }
     enterPortal(pt);
   }
@@ -2596,7 +2663,7 @@ function tick() {
   // fx
   for (let i = G.fx.length - 1; i >= 0; i--) { const f = G.fx[i]; if (!f.update(f, dt)) { if (f.obj) { scene.remove(f.obj); if (f.obj.geometry && f.obj.geometry !== burstGeo && f.obj.geometry !== projGeo && f.obj.geometry !== arrowGeo) f.obj.geometry.dispose(); } G.fx.splice(i, 1); } }
   // camera
-  const c = G.cam, tgt = p.pos.clone().add(new THREE.Vector3(0, 1.6, 0));
+  const c = G.cam, tgt = p.pos.clone().add(new THREE.Vector3(0, p.mesh?.userData.glb ? 1.45 : 1.6, 0));
   const bossNear = G.target?.boss && !G.target.dead && dist2(p.pos, G.target.pos) < 25;
   c.eff = (c.eff ?? c.dist) + ((bossNear ? Math.max(c.dist, 17) : c.dist) - (c.eff ?? c.dist)) * Math.min(1, dt * 2);
   if (bossNear) tgt.y += 1.2;

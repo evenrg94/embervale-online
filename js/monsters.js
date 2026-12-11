@@ -258,18 +258,50 @@ function mergeSk(list, full) {
   g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere(); return g;
 }
 const noRay = () => {};
+let GLOWSH = null;
+function glowShellMat() { if (!GLOWSH) GLOWSH = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }); return GLOWSH; }
+// one shared additive point-sprite material: per-vertex colour, size and spin (about the original emitter centre)
+const PU = { uTime: U.uTime, uScale: { value: 400 }, map: { value: null } };
+let PMAT = null;
+function pointsMat() {
+  if (PMAT) return PMAT;
+  PU.map.value = glowDot();
+  PMAT = new THREE.ShaderMaterial({ uniforms: PU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: 'uniform float uTime; uniform float uScale; attribute vec3 aCenter; attribute float aSpin; attribute float aSize; attribute vec3 color; varying vec3 vC;\nvoid main(){ vec3 p = position - aCenter; float a = uTime * aSpin; float c = cos(a), s = sin(a); p.xz = mat2(c, -s, s, c) * p.xz; p += aCenter;\n vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_PointSize = aSize * uScale / -mv.z; gl_Position = projectionMatrix * mv; vC = color; }',
+    fragmentShader: 'uniform sampler2D map; varying vec3 vC; void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vC * t.rgb, t.a); }' });
+  return PMAT;
+}
+// merge every Points emitter of a monster into ONE Points per bone (normally one per monster); none on Low quality
+function mergePoints(body, keep) {
+  const groups = new Map(), all = [];
+  body.traverse((o) => { if (o.isPoints) all.push(o); });
+  const boneOf = (o) => { let q = o.parent; while (q && !(q.userData.boneIndex >= 0)) q = q.parent; return q || body; };
+  for (const o of all) { o.parent.remove(o); if (!keep) continue; const b = boneOf(o); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(o); }
+  const inv = new THREE.Matrix4(), mm = new THREE.Matrix4(), v = new THREE.Vector3();
+  for (const [b, list] of groups) {
+    inv.copy(b.matrixWorld).invert(); let n = 0; list.forEach((o) => { n += o.geometry.attributes.position.count; });
+    const pos = new Float32Array(n * 3), cen = new Float32Array(n * 3), col = new Float32Array(n * 3), spin = new Float32Array(n), size = new Float32Array(n); let k = 0;
+    for (const o of list) {
+      mm.multiplyMatrices(inv, o.matrixWorld); const c0 = new THREE.Vector3().applyMatrix4(mm), A = o.geometry.attributes.position, m = o.material;
+      for (let i = 0; i < A.count; i++, k++) { v.fromBufferAttribute(A, i).applyMatrix4(mm); pos.set([v.x, v.y, v.z], k * 3); cen.set([c0.x, c0.y, c0.z], k * 3); col.set([m.color.r, m.color.g, m.color.b], k * 3); spin[k] = o.userData.spin || 0; size[k] = m.size; }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aCenter', new THREE.BufferAttribute(cen, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aSpin', new THREE.BufferAttribute(spin, 1)); g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+    g.computeBoundingSphere(); g.boundingSphere.radius += 0.5;
+    const P0 = new THREE.Points(g, pointsMat()); P0.raycast = noRay; P0.userData.lodDetail = true; P0.userData.fxNear = true; b.add(P0);
+  }
+}
 // merge everything under body into skinned meshes; returns bone inverse matrices for cloning
 function skinBuild(body, outline) {
   body.updateMatrixWorld(true);
   const bones = [body]; body.userData.boneIndex = 0;
   body.traverse((o) => { if (o !== body && o.userData.pivot) { o.userData.boneIndex = bones.length; bones.push(o); } });
   const boneOf = (o) => { let p = o.parent; while (p && !(p.userData.boneIndex >= 0)) p = p.parent; return p ? p.userData.boneIndex : 0; };
-  const main = [], outl = [], extra = new Map(), kill = [];
+  const main = [], outl = [], extra = [], kill = [];
   body.traverse((c) => {
     if (!c.isMesh) return; kill.push(c);
     const m = c.material, g = c.geometry, mw = c.matrixWorld.clone(), bi = boneOf(c);
     if (!g.boundingSphere) g.computeBoundingSphere(); _s.setFromMatrixScale(mw);
-    if (m.transparent && (m.blending === THREE.AdditiveBlending || m.opacity < 0.5)) { if (!extra.has(m)) extra.set(m, []); extra.get(m).push({ g, m: mw, bi }); return; }
+    if (m.transparent && (m.blending === THREE.AdditiveBlending || m.opacity < 0.5)) { if (outline) extra.push({ g, m: mw, bi, col: m.color, a: m.opacity }); return; }
     const e = m.emissive ? [m.emissive.r * m.emissiveIntensity, m.emissive.g * m.emissiveIntensity, m.emissive.b * m.emissiveIntensity] : [0, 0, 0];
     const it = { g: m.flatShading ? flatGeo(g) : g, m: mw, bi, col: m.color, tile: [...tileOf(m.map), ...tileOf(m.emissiveMap)], emis: [...e, m.userData.pulse ? m.userData.pulse.amp : 0] };
     main.push(it); if (m.side === THREE.DoubleSide) main.push({ ...it, flip: true });
@@ -284,8 +316,9 @@ function skinBuild(body, outline) {
   };
   mk(mergeSk(main, true), mainMat(), true).userData.main = true;
   if (outl.length) mk(mergeSk(outl, false), outlineMat(), false).userData.lodDetail = true;
-  for (const [m, list] of extra) mk(mergeSk(list, false), m, false).userData.lodDetail = true;
-  body.traverse((o) => { if (o.isPoints) o.userData.lodDetail = true; });
+  // all translucent glow shells -> ONE additive skinned mesh (vertex colour = colour * opacity), shared material
+  if (extra.length) { const geo = mergeSk(extra.map((e) => ({ ...e, col: new THREE.Color(e.col).multiplyScalar(e.a), tile: [0, 0, 0, 0], emis: [0, 0, 0, 0] })), true); const sm = mk(geo, glowShellMat(), false); sm.userData.lodDetail = true; sm.userData.fxNear = true; }
+  mergePoints(body, outline);
   return skel.boneInverses;
 }
 
@@ -1593,6 +1626,7 @@ function build(def) {
   const flags = {}; if (parts.float) flags.float = true; if (parts.humanoid || parts.legL) flags.humanoid = true;
   return { root, kind: def.model, height: h * sc, flags, inverses, style, boss: !!def.boss, elite, ranged: !!def.ranged, S: sc };
 }
+const FX_FAR = 16, OUTLINE_FAR = 22, _lodV = new THREE.Vector3();
 function instantiate(t) {
   const root = t.root.clone(true), parts = { legs: [], ...t.flags }, bones = [], spins = [], detail = [], fx = []; let body = null, main = null;
   root.traverse((o) => {
@@ -1603,12 +1637,21 @@ function instantiate(t) {
     if (u.lodDetail) detail.push(o);
     if (o.isPoints) fx.push(o);
     if (u.main) main = o;
-    if (o.isPoints && u.spin) o.onBeforeRender = () => { o.rotation.y = performance.now() * 0.001 * u.spin; };
   });
   const skel = new THREE.Skeleton(bones, t.inverses);
   root.traverse((o) => { if (o.isSkinnedMesh) { o.bind(skel, o.bindMatrix); o.raycast = noRay; } });
-  if (main) main.onBeforeRender = () => { const tt = performance.now() * 0.001; U.uTime.value = tt; for (const [b, sp] of spins) b.rotation.y = tt * sp; };
-  root.userData = { parts, kind: t.kind, height: t.height, body, lod: { detail }, style: t.style, boss: t.boss, elite: t.elite, ranged: t.ranged, baseScale: t.S, fx };
+  // own distance LOD (works with or without the game's applyLod): particles/glow shells beyond FX_FAR, ink outline beyond OUTLINE_FAR
+  const near = detail.filter((o) => o.userData.fxNear), ol = detail.filter((o) => !o.userData.fxNear), far = t.boss ? 1.8 : 1;
+  if (main) main.onBeforeRender = (r, sc, cam) => {
+    const tt = performance.now() * 0.001; U.uTime.value = tt; for (const [b, sp] of spins) b.rotation.y = tt * sp;
+    PU.uScale.value = r.domElement.height * 0.5;
+    if (cam.isOrthographicCamera || !cam.parent && cam.position.lengthSq() === 0) return;
+    root.getWorldPosition(_lodV); const d2 = cam.position.distanceToSquared(_lodV) / (far * far);
+    const fx = d2 < FX_FAR * FX_FAR, on = d2 < OUTLINE_FAR * OUTLINE_FAR;
+    if (near.length && near[0].visible !== fx) for (const o of near) o.visible = fx; // re-checked each frame so the game's applyLod can't leave them on
+    if (ol.length && ol[0].visible !== on) for (const o of ol) o.visible = on;
+  };
+  root.userData = { parts, kind: t.kind, height: t.height, body, lod: { detail, fxFar: FX_FAR, outlineFar: OUTLINE_FAR }, style: t.style, boss: t.boss, elite: t.elite, ranged: t.ranged, baseScale: t.S, fx };
   return root;
 }
 export function buildMonster(def) {

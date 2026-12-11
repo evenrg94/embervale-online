@@ -230,6 +230,144 @@ class Kit {
   }
 }
 
+// ---------- SKINNED CHARACTER BAKE (perf): one rigid-skinned mesh per shading model ----------
+// Every Kit piece is rigidly bound (weight 1) to the pivot it was added to; pivots act as bones with identity inverses,
+// so the existing animate() keeps working. All painted textures go into one per-look atlas; solid colours become vertex colours.
+// Draw calls per hero: toon + metal (+ transparent bits) + one outline + face (+ weapon fx when enhanced).
+const EMAX = 2.0, ATLAS_T = 128;
+const outlineSkinMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, uniforms: { thick: { value: 0.03 } },
+  vertexShader: `#include <common>
+#include <skinning_pars_vertex>
+attribute float othick; uniform float thick;
+void main(){
+#include <beginnormal_vertex>
+#include <skinbase_vertex>
+#include <skinnormal_vertex>
+#include <begin_vertex>
+#include <skinning_vertex>
+  vec3 p = transformed + normalize(objectNormal) * thick * othick;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}`,
+  fragmentShader: 'void main(){ gl_FragColor = vec4(0.07, 0.04, 0.03, 1.0); }',
+});
+const atlasCache = new Map();
+let transMat = null;
+const _mA = new THREE.Matrix4(), _vS = new THREE.Vector3(), _id4 = new THREE.Matrix4();
+function matInfo(m) {
+  const em = m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.001 ? m.emissive.clone().multiplyScalar(Math.min(EMAX, m.emissiveIntensity ?? 1) / EMAX) : null;
+  const metal = !!m.isMeshStandardMaterial;
+  const emHex = em ? em.getHexString() : '';
+  const mr = metal ? `${(+m.metalness).toFixed(2)},${(+m.roughness).toFixed(2)}` : '';
+  const map = m.map || null, emap = m.emissiveMap || null;
+  return { m, metal, em, map, emap, mr, key: map ? `T${map.uuid}|${emap ? emap.uuid : ''}|${emHex}|${mr}` : `C${emHex}|${mr}` };
+}
+function buildAtlas(infos) { // infos: unique by key
+  const tiles = infos.filter((i) => i.map), cells = infos.filter((i) => !i.map);
+  const n = tiles.length + 1, T = ATLAS_T, cols = n <= 4 ? n : n <= 8 ? 4 : n <= 16 ? 4 : 8, rows = Math.ceil(n / cols), W = cols * T, H = rows * T;
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const cc = mk(W, H), cx = cc.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H);
+  const anyEm = infos.some((i) => i.em || i.emap), anyMetal = infos.some((i) => i.metal);
+  const ec = anyEm ? mk(W / 2, H / 2) : null, ex = ec?.getContext('2d'); if (ex) { ex.fillStyle = '#000'; ex.fillRect(0, 0, W / 2, H / 2); }
+  const mc = anyMetal ? mk(W / 4, H / 4) : null, mx = mc?.getContext('2d'); if (mx) { mx.fillStyle = 'rgb(0,200,0)'; mx.fillRect(0, 0, W / 4, H / 4); }
+  const uv = new Map(), pad = 3;
+  const mrFill = (i, x, y, w, h) => { if (!mx || !i.metal) return; const [me, ro] = i.mr.split(',').map(Number); mx.fillStyle = `rgb(0,${Math.round(ro * 255)},${Math.round(me * 255)})`; mx.fillRect(x / 4, y / 4, Math.max(1, w / 4), Math.max(1, h / 4)); };
+  tiles.forEach((i, k) => {
+    const x0 = (k % cols) * T, y0 = Math.floor(k / cols) * T, img = i.map.image, rx = Math.max(1, Math.round(i.map.repeat.x)), ry = Math.max(1, Math.round(i.map.repeat.y));
+    for (let a = 0; a < rx; a++) for (let b = 0; b < ry; b++) cx.drawImage(img, x0 + a * T / rx, y0 + b * T / ry, T / rx, T / ry);
+    if (ex) { if (i.emap) { ex.globalAlpha = Math.min(1, (i.m.emissiveIntensity ?? 1) / EMAX); for (let a = 0; a < rx; a++) for (let b = 0; b < ry; b++) ex.drawImage(i.emap.image, (x0 + a * T / rx) / 2, (y0 + b * T / ry) / 2, T / rx / 2, T / ry / 2); ex.globalAlpha = 1; }
+      else if (i.em) { ex.fillStyle = '#' + i.em.getHexString(); ex.fillRect(x0 / 2, y0 / 2, T / 2, T / 2); } }
+    mrFill(i, x0, y0, T, T);
+    uv.set(i.key, [(x0 + pad) / W, 1 - (y0 + T - pad) / H, (x0 + T - pad) / W, 1 - (y0 + pad) / H]);
+  });
+  const k0 = tiles.length, sx = (k0 % cols) * T, sy = Math.floor(k0 / cols) * T, cs = T / 8; // swatch tile: 8x8 cells
+  cells.slice(0, 64).forEach((i, k) => {
+    const x = sx + (k % 8) * cs, y = sy + Math.floor(k / 8) * cs;
+    if (ex && i.em) { ex.fillStyle = '#' + i.em.getHexString(); ex.fillRect(x / 2, y / 2, cs / 2, cs / 2); }
+    mrFill(i, x, y, cs, cs);
+    uv.set(i.key, [(x + cs / 2) / W, 1 - (y + cs / 2) / H]);
+  });
+  const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const map = tex(cc, true), emi = ec ? tex(ec, true) : null, mr = mc ? tex(mc, false) : null;
+  const toon = new THREE.MeshToonMaterial({ map, vertexColors: true, gradientMap: toonRamp, side: THREE.DoubleSide });
+  const metal = new THREE.MeshStandardMaterial({ map, vertexColors: true, metalness: 1, roughness: 1, envMap: metalEnv(), envMapIntensity: 0.85, side: THREE.DoubleSide });
+  if (mr) { metal.metalnessMap = mr; metal.roughnessMap = mr; }
+  toon.shadowSide = metal.shadowSide = THREE.BackSide; // double-sided shading, but cast like closed solids (no shadow acne)
+  if (emi) for (const m of [toon, metal]) { m.emissiveMap = emi; m.emissive = new THREE.Color(0xffffff); m.emissiveIntensity = EMAX; }
+  return { uv, toon, metal };
+}
+Kit.prototype.bakeSkinned = function (container, outline) {
+  const buckets = [...this.b.values()]; this.b.clear();
+  container.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(container.matrixWorld).invert();
+  const bones = [], boneIdx = new Map(), boneScale = [];
+  const bi = (o) => { let i = boneIdx.get(o); if (i === undefined) { i = bones.length; boneIdx.set(o, i); bones.push(o); _mA.multiplyMatrices(inv, o.matrixWorld); _vS.setFromMatrixScale(_mA); boneScale.push((_vS.x + _vS.y + _vS.z) / 3); } return i; };
+  // ---- materials -> atlas ----
+  const infos = new Map(), binfo = new Map();
+  for (const bk of buckets) { if (bk.m.transparent) continue; const i = matInfo(bk.m); if (!infos.has(i.key)) infos.set(i.key, i); binfo.set(bk, infos.get(i.key)); }
+  const akey = [...infos.keys()].sort().join(';');
+  let atlas = atlasCache.get(akey);
+  if (!atlas) { atlas = buildAtlas([...infos.values()]); atlasCache.set(akey, atlas); if (atlasCache.size > 48) atlasCache.delete(atlasCache.keys().next().value); }
+  // ---- geometry per group ----
+  const groups = { toon: [], metal: [], trans: [] }, hull = [];
+  for (const bk of buckets) {
+    const grp = bk.m.transparent ? 'trans' : bk.m.isMeshStandardMaterial ? 'metal' : 'toon', b = bi(bk.parent), info = binfo.get(bk);
+    const all = bk.list.map((x) => [x, false]).concat(bk.smalls.map((x) => [x, true]));
+    for (const [[geo, mx], small] of all) {
+      const piece = { geo, mx, b, info, m: bk.m };
+      groups[grp].push(piece);
+      if (outline && grp !== 'trans' && !small && bk.no !== true) hull.push({ ...piece, ot: (bk.no === 'thin' ? 0.25 : 1) * boneScale[b] });
+    }
+  }
+  const build = (pieces, kind) => {
+    let nv = 0, ni = 0; for (const p of pieces) { nv += p.geo.attributes.position.count; ni += p.geo.index ? p.geo.index.count : p.geo.attributes.position.count; }
+    if (!nv) return null;
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), sIdx = new Uint16Array(nv * 4), sW = new Float32Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    const uvs = kind === 'hull' ? null : new Float32Array(nv * 2), cn = kind === 'trans' ? 4 : 3, col = kind === 'hull' ? null : new Float32Array(nv * cn), oth = kind === 'hull' ? new Float32Array(nv) : null;
+    let vo = 0, io = 0;
+    for (const p of pieces) {
+      const P = p.geo.attributes.position, N = p.geo.attributes.normal, U = p.geo.attributes.uv, n = P.count, mx = p.mx;
+      _m3.getNormalMatrix(mx); const flip = mx.determinant() < 0;
+      const r = kind !== 'hull' && kind !== 'trans' ? atlas.uv.get(p.info.key) : null, c = p.m.color;
+      for (let i = 0; i < n; i++) {
+        const o = vo + i;
+        _v.fromBufferAttribute(P, i).applyMatrix4(mx); pos[o * 3] = _v.x; pos[o * 3 + 1] = _v.y; pos[o * 3 + 2] = _v.z;
+        if (N) { _v.fromBufferAttribute(N, i).applyMatrix3(_m3).normalize(); nor[o * 3] = _v.x; nor[o * 3 + 1] = _v.y; nor[o * 3 + 2] = _v.z; }
+        sIdx[o * 4] = p.b; sW[o * 4] = 1;
+        if (oth) oth[o] = p.ot;
+        if (uvs) {
+          if (r && r.length === 4 && U) { const u = Math.min(1, Math.max(0, U.getX(i))), v = Math.min(1, Math.max(0, U.getY(i))); uvs[o * 2] = r[0] + u * (r[2] - r[0]); uvs[o * 2 + 1] = r[1] + v * (r[3] - r[1]); }
+          else if (r) { uvs[o * 2] = r[0]; uvs[o * 2 + 1] = r[1]; }
+          col[o * cn] = c.r; col[o * cn + 1] = c.g; col[o * cn + 2] = c.b; if (cn === 4) col[o * cn + 3] = p.m.opacity;
+        }
+      }
+      if (p.geo.index) { const I = p.geo.index.array; for (let i = 0; i < I.length; i += 3) { idx[io++] = I[i] + vo; idx[io++] = I[flip ? i + 2 : i + 1] + vo; idx[io++] = I[flip ? i + 1 : i + 2] + vo; } }
+      else for (let i = 0; i < n; i += 3) { idx[io++] = vo + i; idx[io++] = vo + (flip ? i + 2 : i + 1); idx[io++] = vo + (flip ? i + 1 : i + 2); }
+      vo += n;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(sIdx, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sW, 4));
+    if (uvs) { g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, cn)); }
+    if (oth) g.setAttribute('othick', new THREE.BufferAttribute(oth, 1));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    return g;
+  };
+  const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+  const sphere = new THREE.Sphere(new THREE.Vector3(0, 1.3, 0), 2.6), out = {};
+  const add = (geo, m, shadow) => {
+    if (!geo) return null;
+    const me = new THREE.SkinnedMesh(geo, m); me.bind(skeleton, _id4); me.boundingSphere = sphere; me.castShadow = shadow; me.receiveShadow = true; me.userData.noOutline = true;
+    container.add(me); return me;
+  };
+  out.toon = add(build(groups.toon, 'toon'), atlas.toon, true);
+  out.metal = add(build(groups.metal, 'metal'), atlas.metal, true);
+  if (groups.trans.length) out.trans = add(build(groups.trans, 'trans'), transMat ||= new THREE.MeshToonMaterial({ vertexColors: true, transparent: true, depthWrite: false, gradientMap: toonRamp }), false);
+  if (hull.length) { out.hull = add(build(hull, 'hull'), outlineSkinMat, false); if (out.hull) out.hull.raycast = () => {}; }
+  return out;
+};
+
+
 // ---------- PAINTED TEXTURES (canvas, hand-painted look) ----------
 const texStore = new Map();
 function paint(key, w, h, fn, post) {
@@ -493,8 +631,8 @@ function weaponTier(color, glow) { const i = WEAPON_COLS.indexOf(color); return 
 
 // ---------- WEAPONS ----------
 // type: sword|mace|bow|staff|blade. tier 0..4 (derived from the weapon colour when omitted). glow = enhancement colour.
-export function buildWeapon(type, color = 0xb0b8c0, glow, tier) {
-  const g = new THREE.Group(), K = new Kit();
+export function buildWeapon(type, color = 0xb0b8c0, glow, tier, KK) {
+  const g = new THREE.Group(), K = KK || new Kit();
   tier = tier ?? weaponTier(color, glow);
   const metal = glow ? mat(color, { metal: true, emissive: glow, ei: 0.55 }) : mat(color, { metal: true });
   const edge = mat(lighten(color, 0.45), { metal: true, rough: 0.2, ...(glow ? { emissive: glow, ei: 0.9 } : {}) });
@@ -587,8 +725,8 @@ export function buildWeapon(type, color = 0xb0b8c0, glow, tier) {
     A(metal, C.box(0.22, 0.05, 0.07), [0, 0.1, 0]);
     A(leather, C.cyl(0.03, 0.035, 0.2), [0, 0.0, 0]);
   }
-  K.bake();
-  g.userData.fx = fx; g.userData.tier = tier; g.userData.detail = K.detail;
+  if (!KK) K.bake();
+  g.userData.fx = fx; g.userData.tier = tier; g.userData.detail = KK ? [] : K.detail;
   if (glow && (type === 'staff' || type === 'greataxe' || tier >= 2)) { // soft halo on the business end
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
     halo.position.set(type === 'bow' ? -0.1 : 0, fx.y0 + fx.len * (type === 'staff' ? 0.5 : 0.55), 0); halo.scale.setScalar(type === 'staff' ? 0.7 : 0.45); g.add(halo); g.userData.halo = halo;
@@ -1017,7 +1155,8 @@ export function buildHumanoid(look) {
 
   // ---- per-slot gear grades (look.gear) — legacy looks map their old tier onto the same grades ----
   const npcLike = npc || !!look.monster;
-  const vet = role === 'honor' ? { m: 'set', pvp: 3, lv: 5, set: 1, green: true, t: 3 } : null; // the honor quartermaster wears the Vanguard set he sells
+  const guardPlate = role === 'guard' || role === 'quartermaster' ? { m: 'plate', lv: 3, set: -1, green: true, t: role === 'guard' ? 4 : 3 } : null;
+  const vet = guardPlate || (role === 'honor' ? { m: 'set', pvp: 3, lv: 5, set: 1, green: true, t: 3 } : null); // the honor quartermaster wears the Vanguard set he sells
   const TOP = vet || gearGrade(look, 'top', tier, npcLike), PANTS = vet || gearGrade(look, 'pants', tier, npcLike), BOOTS = vet || gearGrade(look, 'boots', tier, npcLike), HELM = gearGrade(look, 'helmet', tier, npcLike);
   const gm = !!look.gear, caster = style === 'mage' || style === 'cleric', archer = style === 'archer', fighter = style === 'fighter';
   const STEEL = 0xb8c0ca, HIDE = 0x8a5a36, LEATH = 0x6a4428, LINEN = 0xe9dcc2;
@@ -1560,7 +1699,7 @@ export function buildHumanoid(look) {
   // ---- weapon ----
   const wkind = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe') ? look.wtype : look.weapon;
   if (look.weapon) {
-    const w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier);
+    const w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, look.monster ? undefined : K);
     if (look.weapon === 'bow') { w.rotation.set(0, Math.PI / 2, 0); parts.foreL.add(w); w.position.set(0, -0.33, 0.05); }
     else {
       // idle grips: sword rests angled down-forward-outward so the blade reads; staff is gripped low and held out from the sleeve
@@ -1639,10 +1778,10 @@ export function buildHumanoid(look) {
       for (const s of [-1, 1]) A(chest, pg, strandGeo([[s * 0.12, 1.62, 0.25], [s * 0.15, 1.4, 0.31], [s * 0.13, 1.04, 0.3]], 0.03, 0.025, 0.2, 5, 6));
       A(chest, coat, lathe([[0.16, 1.62], [0.22, 1.66], [0.27, 1.82]], 20, Math.PI * 0.5, Math.PI));
       for (let i = 0; i < 3; i++) for (const s of [-1, 1]) A(chest, pg, C.sph(0.016, 6, 5), [s * 0.12, 1.2 + i * 0.12, 0.3]);
-      if (parts.weapon) { const W = parts.weapon; W.add(mesh(C.cyl(0.022, 0.022, 0.24, 10), mat(0x2a2a2a, { metal: true }), -0.12, 0.6, 0)).rotation.z = Math.PI / 2; W.add(mesh(C.cyl(0.03, 0.03, 0.03, 10), mat(0x7ad8ff, { emissive: 0x2a8aff, ei: 0.8 }), -0.25, 0.6, 0)).rotation.z = Math.PI / 2; }
+      if (parts.weapon) { const W = parts.weapon; A(W, mat(0x2a2a2a, { metal: true }), C.cyl(0.022, 0.022, 0.24, 10), [-0.12, 0.6, 0], [0, 0, Math.PI / 2]); A(W, mat(0x7ad8ff, { emissive: 0x2a8aff, ei: 0.8 }), C.cyl(0.03, 0.03, 0.03, 10), [-0.25, 0.6, 0], [0, 0, Math.PI / 2]); }
     } else if (style === 'mage' && promo === 1) { // Wizard: grand hat ornaments, staff crescent topper, floating tome
       if (look.head === 'hat') { A(H, pg, plaque(0.12, 0.09, 0.02), [0, 0.24, 0.335], [-0.1, 0, 0]); const sm = mat(0xffe28a, { emissive: 0xffc04a, ei: 1 }); for (let i = 0; i < 5; i++) { const a = -1.3 + i * 0.65; A(H, pg, C.cyl(0.005, 0.005, 0.14, 4), [Math.sin(a) * 0.62, 0.1, Math.cos(a) * 0.62 - 0.05]); A(H, sm, C.oct(0.045), [Math.sin(a) * 0.62, 0.02, Math.cos(a) * 0.62 - 0.05], [0, 0, 0], [1, 1.4, 0.5]); } }
-      if (parts.weapon) { const W = parts.weapon, cm = mat(0xffe28a, { metal: true, emissive: 0xffc04a, ei: 0.6 }); W.add(mesh(G.tor(0.22, 0.02, 6, 24, Math.PI * 1.3), cm, 0, 1.68, 0)).rotation.z = -0.5; }
+      if (parts.weapon) { const W = parts.weapon, cm = mat(0xffe28a, { metal: true, emissive: 0xffc04a, ei: 0.6 }); A(W, cm, C.tor(0.22, 0.02, 6, 24, Math.PI * 1.3), [0, 1.68, 0], [0, 0, -0.5]); }
       const tm = pivot(-0.62, 1.75, 0.1); tm.scale.setScalar(1.6); chest.add(tm); parts.tome = tm;
       A(tm, mat(0x6a1a3a), C.rbox(0.2, 0.26, 0.05, 0.02), [0, 0, 0], [0.3, 0.5, 0]); A(tm, mat(0xf5ecd0), C.box(0.18, 0.24, 0.035), [0.008, 0, 0.004], [0.3, 0.5, 0]); A(tm, pg, C.oct(0.03), [0.02, 0, 0.03], [0.3, 0.5, 0]);
     } else if (style === 'mage' && promo === 2) { // Dark Wizard: shadow mantle with horns, violet hand flames, shadow particles
@@ -1654,9 +1793,12 @@ export function buildHumanoid(look) {
       const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x7a3aff, map: glowSprite(), size: 0.32, transparent: true, depthWrite: false, opacity: 0.7 })); pts.frustumCulled = false; body.add(pts); parts.shadowFx = pts;
     }
   }
-  K.bake();
-  const detail = K.detail; if (parts.weapon?.userData.detail) detail.push(...parts.weapon.userData.detail);
-  if (look.outline) {
+  let detail;
+  if (!look.monster) { // heroes, rivals, NPCs: rigid-skinned merged meshes (a handful of draw calls)
+    const sk = K.bakeSkinned(body, !!look.outline);
+    detail = sk.hull ? [sk.hull] : []; parts.skinned = sk;
+  } else { K.bake(); detail = K.detail; if (parts.weapon?.userData.detail) detail.push(...parts.weapon.userData.detail); }
+  if (look.outline && look.monster) {
     const hulls = []; addOutline(body, hulls);
     // hard draw-call budget (phones): drop the ink hulls of the smallest parts first until the character fits in 90 meshes
     let n = 0; root.traverse((o) => { if (o.isMesh) n++; });
@@ -1961,8 +2103,7 @@ export function buildMount(kind = 'emberhorse', tier = 0) {
     const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: glowC, map: kind === 'frostwolf' || kind === 'fluffbird' ? sparkleSprite() : glowSprite(), size: 0.22, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     pts.frustumCulled = false; body.add(pts); parts.fx = pts; pts.userData.by = saddleY - 0.4;
   }
-  K.bake();
-  const detail = K.detail; addOutline(body, detail);
+  const sk = K.bakeSkinned(body, true); const detail = sk.hull ? [sk.hull] : []; parts.skinned = sk;
   root.userData = { parts, kind: 'mount', mountKind: kind, tier, height, body, lod: { detail } };
   return root;
 }

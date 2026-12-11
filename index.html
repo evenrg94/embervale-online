@@ -779,6 +779,54 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
 .qcard.soon .qrew{margin-top:4px}
 .qlv.lvb{background:#3a2414;color:#ffe08a;border-radius:8px;padding:1px 8px}
 #target .tlv.con-white{color:#1a1a1a;background:#f0ece0}
+
+/* ================= QA fixes (BUG-06/12/13/14/16/21) ================= */
+.stbar{position:sticky;bottom:-12px;z-index:3;margin:8px -12px -12px!important;padding:10px 12px;background:linear-gradient(#1a110b00,#1a110bf5 30%)}
+.wnode b,.wnode small,.wnode .wreq{background:#f2e0b4e8;border-radius:5px;padding:0 4px;position:relative;z-index:1}
+.wnode .wreq{display:block;font-size:10px;margin-top:1px;white-space:nowrap}
+.pvname{top:6px;padding:4px 0 8px;background:linear-gradient(#120a06e6,#120a0600)}
+@media (hover:hover) and (pointer:fine){#joy,#joyzone{display:none}}
+@media (pointer:coarse){
+ .btn.sm{min-height:40px}
+ .tab{min-height:40px;padding-top:9px}
+ .brt,.bagtab,.rchk,.chip{min-height:40px}
+ .sw{width:40px;height:40px}
+ .sbtn{min-width:44px;height:40px}
+ .hbs,.x2{width:40px;height:40px}
+ .qgo{min-height:32px;min-width:48px;padding:0 9px;font-size:11px}
+ #apPill{min-height:40px}
+ #autoPick button{min-height:44px}
+}
+@media (orientation:portrait) and (max-width:600px){
+ #menubar{grid-template-columns:repeat(3,40px);gap:4px} .mb{width:40px;height:40px}
+ #potH,#potM,#btnMount,#btnTarget,#autoBtn,#sk8,#actions.hb #potH,#actions.hb #potM,#actions.hb #btnMount,#actions.hb #btnTarget,#actions.hb #autoBtn,#actions.hb #sk8{width:44px;height:44px}
+ #potH,#actions.hb #potH{right:184px;bottom:2px} #potM,#actions.hb #potM{right:184px;bottom:50px} #btnMount,#actions.hb #btnMount{right:184px;bottom:98px}
+ #btnTarget,#actions.hb #btnTarget{right:232px;bottom:2px} #autoBtn,#actions.hb #autoBtn{right:232px;bottom:50px} #sk8,#actions.hb #sk8{right:232px;bottom:98px}
+ .pgb,#actions.hb .pgb{width:40px;height:40px;right:2px;bottom:90px}
+ #joy{width:96px;height:96px;left:calc(6px + var(--sa-l));bottom:calc(40px + var(--sa-b))}
+ #xptext{left:calc(8px + var(--sa-l));transform:none;bottom:calc(12px + var(--sa-b));font-size:9px}
+ #xpPromo{bottom:calc(282px + var(--sa-b))}
+}
+@media (max-height:430px) and (orientation:landscape){
+ #actions,#actions.hb{transform:scale(.92)}
+ .mb{width:40px;height:40px}
+ #potH,#potM,#btnMount,#btnTarget,#autoBtn,#sk8,#actions.hb #potH,#actions.hb #potM,#actions.hb #btnMount,#actions.hb #btnTarget,#actions.hb #autoBtn,#actions.hb #sk8{width:44px;height:44px}
+ #potH,#actions.hb #potH{right:184px;bottom:2px} #potM,#actions.hb #potM{right:184px;bottom:50px} #btnMount,#actions.hb #btnMount{right:184px;bottom:98px}
+ #btnTarget,#actions.hb #btnTarget{right:232px;bottom:2px} #autoBtn,#actions.hb #autoBtn{right:232px;bottom:50px} #sk8,#actions.hb #sk8{right:232px;bottom:98px}
+ .pgb,#actions.hb .pgb{width:44px;height:44px;right:2px;bottom:90px}
+}
+
+@media (pointer:coarse){
+ .qgo{min-height:40px;margin:-4px 0;border:6px solid transparent;background-clip:padding-box;padding:0 8px}
+ #ptsPill{min-height:40px;border:10px solid transparent!important;background-clip:padding-box;box-shadow:none;margin:-8px -6px -8px 0;outline:1.5px solid #5ad84a;outline-offset:-11px}
+ #xpPromo{min-height:40px;border:7px solid transparent!important;background-clip:padding-box;outline:1.5px solid currentColor;outline-offset:-8px}
+ .sheet header .x{width:42px;height:42px}
+ .tab{min-height:42px}
+ .btn.sm{min-height:42px}
+ .sbtn{height:42px}
+}
+@media (max-height:430px) and (orientation:landscape){#xpPromo{left:calc(160px + var(--sa-l));transform:none;max-width:calc(100vw - 450px)}}
+@media (orientation:portrait) and (max-width:600px){#actions,#actions.hb{bottom:calc(26px + var(--sa-b))}}
 #rotate{display:none}
 </style>
 

@@ -148,6 +148,7 @@ export function mkQuest(key, qty = 1) { return { uid: uid(), type: 'quest', key,
 export function itemValue(it) {
   if (it.type === 'cons') { const c = CONSUMABLES[it.key]; return Math.max(1, Math.floor((c.sell ?? c.price / 4))); }
   if (it.type === 'quest') return 0;
+  if (it.pvp) return Math.round(it.lvl * 2 + 5); // honor gear: token sell price (no honor -> gold conversion)
   return Math.round((it.lvl * 6 + 10) * ({ white: 1, green: 2.6, blue: 7 }[it.rarity]) * (1 + it.plus * 0.35));
 }
 export function itemIcon(it) {

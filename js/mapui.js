@@ -162,13 +162,22 @@ function draw() {
   // NPCs
   V.mk.npcs.forEach((n) => { const [a, b] = at(n.x, n.z); x.beginPath(); x.arc(a, b, 13 * dpr, 0, 7); x.fillStyle = '#2a1a10e0'; x.fill(); x.strokeStyle = '#e0b25a'; x.lineWidth = 2 * dpr; x.stroke(); icon(x, n.icon, a, b, 20 * dpr); if (n.q === 'avail' || n.q === 'ready') qMark(x, a + 10 * dpr, b - 14 * dpr, n.q === 'ready' ? '?' : '!', n.q === 'ready', dpr * 0.8); V.hits.push({ kind: 'npc', a, b, r: 18 * dpr, n }); });
   // labels with greedy collision avoidance (portals + NPCs + camps), selected item always labelled
-  const boxes = [], fs = Math.round(11.5 * dpr);
+  const fs = Math.round(11.5 * dpr);
+  // reserved screen areas: zone banner (top centre), tool column (left), help pill (bottom), compass, quest/NPC/portal markers
+  const boxes = [[W / 2 - 110 * dpr, 0, W / 2 + 110 * dpr, 40 * dpr], [0, 0, 56 * dpr, 230 * dpr], [W / 2 - 150 * dpr, H - 26 * dpr, W / 2 + 150 * dpr, H], [W - 76 * dpr, H - 86 * dpr, W, H]];
+  V.hits.forEach((h) => boxes.push([h.a - h.r * 0.8, h.b - h.r * 0.8, h.a + h.r * 0.8, h.b + h.r * 0.8]));
   x.font = `800 ${fs}px "Nunito Sans", system-ui, sans-serif`; x.textBaseline = 'middle';
   const lab = (txt, a, b, col, force) => {
-    const w = x.measureText(txt).width + 8 * dpr, h = fs + 4 * dpr; let lx = a - w / 2, ly = b + 16 * dpr;
-    lx = Math.max(4, Math.min(W - w - 4, lx)); ly = Math.max(4, Math.min(H - h - 4, ly));
-    const box = [lx, ly, lx + w, ly + h];
-    if (!force && boxes.some((o) => !(box[2] < o[0] || box[0] > o[2] || box[3] < o[1] || box[1] > o[3]))) return;
+    const w = x.measureText(txt).width + 8 * dpr, h = fs + 4 * dpr, g = 16 * dpr;
+    const hitAny = (bx) => boxes.some((o) => !(bx[2] < o[0] || bx[0] > o[2] || bx[3] < o[1] || bx[1] > o[3]));
+    // try below, above, right, left of the anchor; skip the label if all collide (selected label always shows)
+    let box = null;
+    for (const [ox, oy] of [[-w / 2, g], [-w / 2, -g - h], [g, -h / 2], [-g - w, -h / 2]]) {
+      let lx = Math.max(4, Math.min(W - w - 4, a + ox)), ly = Math.max(4, Math.min(H - h - 4, b + oy)); const bx = [lx, ly, lx + w, ly + h];
+      if (force || !hitAny(bx)) { box = bx; break; }
+    }
+    if (!box) return;
+    const [lx, ly] = box;
     boxes.push(box);
     x.fillStyle = 'rgba(36,22,10,.78)'; rrect(x, lx, ly, w, h, 5 * dpr); x.fill();
     x.fillStyle = col; x.textAlign = 'left'; x.fillText(txt, lx + 4 * dpr, ly + h / 2 + 0.5);
@@ -233,7 +242,7 @@ function hideCard() { document.getElementById('mapcard')?.classList.add('hidden'
 function reqText(zone, plvl, short) {
   const g = (G.zoneGate || G.zoneReq)?.(zone);
   if (g) {
-    if (short) return g.ok === false ? ` · <span class="req bad">🔒${g.minLevel ? g.minLevel + '+' : ''}</span>` : g.over ? ' · <span class="req">⬇XP</span>' : '';
+    if (short) return g.ok === false ? `<span class="req bad wreq">🔒 ${g.minLevel && (G.s?.level || 1) < g.minLevel ? 'Lv ' + g.minLevel : ''}${g.quest && !g.quest.done ? ((G.s?.level || 1) < (g.minLevel || 0) ? ' + ' : '') + 'quest' : ''}</span>` : g.over ? '<span class="req wreq">⬇ low XP</span>' : '';
     const parts = [];
     if (g.minLevel) parts.push(`<span class="req ${g.ok === false && (G.s?.level || 1) < g.minLevel ? 'bad' : ''}">Requires Lv ${g.minLevel}+</span>`);
     if (g.quest) parts.push(`<span class="req ${g.quest.done ? '' : 'bad'}">${g.quest.done ? '✔' : '🔒'} Quest “${esc(g.quest.name)}”</span>`);
@@ -270,7 +279,7 @@ export function worldMapHtml() {
   const svg = edges.map(([a, b]) => { const [x1, y1] = P(a), [x2, y2] = P(b), known = s.discovered.includes(a) && s.discovered.includes(b); return `<path d="M${x1} ${y1} Q${(x1 + x2) / 2 + (x1 === x2 ? 6 : 0)} ${(y1 + y2) / 2 + (y1 === y2 ? 6 : 0)} ${x2} ${y2}" class="${known ? 'k' : ''}"/>`; }).join('');
   const nodes = Object.entries(D.ZONES).map(([k, Z]) => {
     const [x, y] = P(k), known = s.discovered.includes(k), here = s.zone === k;
-    return `<button class="wnode wk-${Z.kind} ${known ? '' : 'unk'} ${here ? 'here' : ''}" style="left:${x}%;top:${y}%" data-wz="${k}"><span class="wi">${known ? `<img src="${KIND_ICON[Z.kind]?.() || ''}" alt="">` : '?'}</span><b>${known ? esc(Z.name) : '???'}</b><small>Lv ${Z.lvl}${reqText(k, 0, true)}${Z.kind === 'dungeon' ? ' · Dungeon' : Z.kind === 'pvp' ? ' · PvP' : Z.kind === 'town' ? ' · Town' : ''}</small>${here ? '<i class="youhere">You</i>' : ''}</button>`;
+    return `<button class="wnode wk-${Z.kind} ${known ? '' : 'unk'} ${here ? 'here' : ''}" style="left:${x}%;top:${y}%" data-wz="${k}"><span class="wi">${known ? `<img src="${KIND_ICON[Z.kind]?.() || ''}" alt="">` : '?'}</span><b>${known ? esc(Z.name) : '???'}</b><small>Lv ${Z.lvl}${Z.kind === 'dungeon' ? ' · Dungeon' : Z.kind === 'pvp' ? ' · PvP' : Z.kind === 'town' ? ' · Town' : ''}</small>${reqText(k, 0, true)}${here ? '<i class="youhere">You</i>' : ''}</button>`;
   }).join('');
   return `<div class="worldmap"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="wroads">${svg}</svg>${nodes}<div class="mapcard hidden" id="wcard"></div></div>
     <p class="soft" style="font-size:12px;margin:6px 2px 0">Tap a place to travel there on foot. Odo the Wayfinder in Thornwick can send you to places you have visited.</p>`;

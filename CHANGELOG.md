@@ -2,6 +2,12 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-11 — v0.11.0: Auto-play in dungeons, fixes, faster town, new models beta
+- Auto-play inside a dungeon now hunts the whole dungeon room by room and never walks you out (no sell trips there; waits for respawns). If your quest objective is in the dungeon (like the boss), quest mode works it there.
+- Fixes: gated portals give one clear message; Go warns before sending you to much higher-level objectives; quest potions that don't fit go to storage; PvP gear sell price; quest auto-play skips grey side quests and finishes the current zone first.
+- Phone performance: town and fields draw far fewer objects; Low quality is much lighter and quality changes apply instantly; mirrored signpost text fixed.
+- New character models (beta): Settings → "New character models (beta)" swaps in the new modelled heroes (work in progress, off by default, not used on Low).
+
 ## 2026-12-11 — v0.10.2: Memory fix
 - Fixed graphics memory building up every time you changed zones or swapped gear, which could slow down or crash the game on phones after a long session.
 

@@ -1,6 +1,6 @@
 // Offline support: network first, fall back to the saved copy.
-const C = 'embervale-v16';
-const FILES = ['./', 'index.html', 'js/game.js', 'js/ui.js', 'js/icons.js', 'js/data.js', 'js/items.js', 'js/models.js', 'js/monsters.js', 'js/world.js', 'js/net.js', 'js/auth.js', 'js/mapui.js', 'gallery.html', 'admin.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const C = 'embervale-v17';
+const FILES = ['./', 'index.html', 'js/game.js', 'js/ui.js', 'js/icons.js', 'js/data.js', 'js/items.js', 'js/models.js', 'js/monsters.js', 'js/world.js', 'js/net.js', 'js/auth.js', 'js/mapui.js', 'js/style.js', 'js/sway.js', 'js/face_shader.js', 'js/assets.js', 'gallery.html', 'admin.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(FILES)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== C).map((x) => caches.delete(x))))); self.clients.claim(); });
 self.addEventListener('fetch', (e) => {

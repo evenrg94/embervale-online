@@ -36,6 +36,7 @@ function M(px = 0, py = 0, pz = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz =
 // shared time uniform for every wind / water / cloud shader
 const U = { time: { value: 0 } };
 let LOWQ = false, STREAM = null;
+const QUALITY = { low: false }; // live quality (world.applyQuality)
 
 // =====================================================================
 // painted canvas textures (cached)
@@ -369,6 +370,7 @@ function occPatch(sh) {
 }
 // install onBeforeCompile = (material-specific patch) + occlusion patch
 function finishMat(m, key, patch) {
+  if (patch) m.userData.patched = true; // sway / cloth / noflip: never baked into a shared bucket
   m.onBeforeCompile = (sh) => { patch?.(sh); occPatch(sh); };
   m.customProgramCacheKey = () => key + '|occ';
   return m;
@@ -714,6 +716,10 @@ const STYLES = {
 export function buildZone(key, Z, scene, opts = {}) {
   const low = !!opts.low; LOWQ = low;
   occReset(); NAVX.boxes = []; NAVX.lines = [];
+  QUALITY.low = low;
+  // extras built at every quality and hidden on Low by world.applyQuality (so switching quality needs no reload)
+  const tagMed = (fn) => { const n0 = group.children.length; const r = fn(); for (let i = n0; i < group.children.length; i++) group.children[i].userData.q = 'med'; return r; };
+  const qctl = { lods: [], refresh: () => {} };
   resetNightGlow();
   const group = new THREE.Group(); scene.add(group);
   const animated = []; // {update(t, dt, focus)}
@@ -828,6 +834,7 @@ export function buildZone(key, Z, scene, opts = {}) {
         if (o.tint) { const v = o.tint; col.setRGB(1 - v / 2 + R() * v, 1 - v / 2 + R() * v, 1 - v / 2 + R() * v); if (o.hue) col.multiply(C(o.hue[Math.floor(R() * o.hue.length)])); im.setColorAt(i, col); cols.push(col.clone()); }
       });
       if (o.dyn) im.userData.dyn = true;
+      if (o.occ === OC.rock) im.castShadow = false; // small ground rocks: shadows not worth a shadow-pass draw
       group.add(im);
       let ids = null;
       if (o.occ) { // camera occluders: one id per (large enough) instance
@@ -838,17 +845,18 @@ export function buildZone(key, Z, scene, opts = {}) {
       }
       if (o.lo !== undefined) {
         const lo = o.lo ? new THREE.InstancedMesh(o.lo, material, list.length) : null;
-        if (lo) { lo.castShadow = o.shadow ?? true; lo.receiveShadow = true; lo.frustumCulled = false; group.add(lo); }
+        if (lo) { lo.castShadow = false; lo.receiveShadow = true; lo.frustumCulled = false; group.add(lo); }
         im.frustumCulled = false;
-        lodSets.push({ hi: im, lo, mats, cols, ids, xz: list.map(([x, z]) => [x, z]), r2: (o.lodR || LOD_R) ** 2 });
+        const baseR = o.lodR || 40;
+        lodSets.push({ hi: im, lo, mats, cols, ids, xz: list.map(([x, z]) => [x, z]), baseR, r2: (QUALITY.low ? baseR * 0.7 : baseR) ** 2 });
       }
       return im;
     };
-    const LOD_R = low ? 28 : 40;
+    qctl.lods = lodSets; qctl.refresh = () => { lodAt = null; };
     const trees = []; // [x,z,radius] for ground AO
     let lodAt = null;
     animated.push({ update: (t, dt, f) => {
-      if (lodAt && Math.hypot(f.x - lodAt.x, f.z - lodAt.z) < 4) return;
+      if (lodAt && Math.hypot(f.x - lodAt.x, f.z - lodAt.z) < 4) return; // eslint-disable-line
       lodAt = { x: f.x, z: f.z };
       for (const L of lodSets) {
         let nh = 0, nl = 0;
@@ -908,7 +916,7 @@ export function buildZone(key, Z, scene, opts = {}) {
       small.forEach(([x, z, sc], i) => { if (i % 3 === 0) glows.push([x, heightAt(x, z) + 0.4, z, 0x5affd0]); });
       { const bp = { dark: 0x0e2a24, mid: 0x1e4a3a, light: 0x2e6a52, seed: 3, berries: [0x8affd8, 0xc8a0ff] }; inst(SPECIES.bush(bp), vcMat('bushDusk', { sway: 0.02, swayMin: 0.3 }), scatter(70, 0.7, 1.4, 0, null), { y: 0, lo: SPECIES.bush(bp, true) }); }
       inst(SPECIES.rock({ rock: 0x4a5250, cap: 0x2e5a3a, seed: 4 }), vcMat('rockMoss'), scatter(55, 0.5, 1.9, 0.8, null), { occ: OC.rock, y: 0.1 });
-      if (!low) inst(tuftGeo(rng(3), 7, 0.9, 0.24, 0.85, 0x1e4a34, 0x5a9a6a, 2), vcMat('fern', { side: THREE.DoubleSide, sway: 0.05, swayMin: 0.1 }), scatter(500, 0.8, 1.6, 0, null), { shadow: false, lo: null, lodR: 45 });
+      tagMed(() => inst(tuftGeo(rng(3), 7, 0.9, 0.24, 0.85, 0x1e4a34, 0x5a9a6a, 2), vcMat('fern', { side: THREE.DoubleSide, sway: 0.05, swayMin: 0.1 }), scatter(500, 0.8, 1.6, 0, null), { shadow: false, lo: null, lodR: 45 }));
     } else {
       // Greenmoor / Thornwick / Warfront: round broadleaf, birch, pine, blossom
       const lush = { bark: 0x6a4a2e, dark: 0x2a5a26, mid: 0x4e9a3a, light: 0x9ad860, seed: 1 };
@@ -934,9 +942,9 @@ export function buildZone(key, Z, scene, opts = {}) {
       }
       inst(SPECIES.rock({ rock: pvp ? 0x8a7a6a : 0x8a8a82, cap: pvp ? null : 0x5a9a3a, seed: 2 }), vcMat(pvp ? 'rockWar' : 'rockGreen'), scatter(Z.kind === 'town' ? 20 : 55, 0.5, 1.8, 0.8, null), { occ: OC.rock, y: 0.1 });
       inst(SPECIES.rockCluster({ rock: pvp ? 0x8a7a6a : 0x8a8a82, cap: pvp ? null : 0x5a9a3a, seed: 5 }), vcMat(pvp ? 'rockWarC' : 'rockGreenC'), scatter(Z.kind === 'town' ? 8 : 25, 0.7, 1.4, 0.8, null), { occ: OC.cluster, y: 0 });
-      if (!low && !pvp) { // tall meadow clumps
+      if (!pvp) tagMed(() => { // tall meadow clumps
         inst(tuftGeo(rng(9), 8, 0.95, 0.16, 0.45, 0x4a8a30, 0xc8ec80, 2), vcMat('tallgrass', { side: THREE.DoubleSide, sway: 0.08, swayMin: 0.1 }), scatter(Z.kind === 'town' ? 250 : 900, 0.8, 1.4, 0, (x, z) => noise(x / 20 + 9, z / 20) > 0.42), { shadow: false, lo: null, lodR: 38 });
-      }
+      });
       if (pvp) { // craters
         for (let i = 0; i < 9; i++) { const pl = scatter(1, 1, 1, 0, null, 4)[0]; if (pl) special.push([pl[0], pl[1], 4 + R() * 4]); }
       }
@@ -947,7 +955,7 @@ export function buildZone(key, Z, scene, opts = {}) {
     const terrain = buildTerrain(Z, style, group, heightAt, roadDist, noise, R, trees, flats, special, lake, pond, animated);
 
     // ---------------- grass window around the player ----------------
-    if (!low && style.grass) {
+    if (style.grass) {
       const grassOK = (x, z) => {
         if (Math.max(Math.abs(x), Math.abs(z)) > half - 6) return 0;
         const rd = roadDist(x, z); let k = smooth(2.6, 4.2, rd);
@@ -960,17 +968,17 @@ export function buildZone(key, Z, scene, opts = {}) {
         for (const [cx, cz, cr] of special) if (Math.hypot(x - cx, z - cz) < cr) k = 0;
         return k;
       };
-      buildGrassField(group, terrain, grassOK, style, Z, animated, R, half);
+      tagMed(() => buildGrassField(group, terrain, grassOK, style, Z, animated, R, half));
     }
 
     // ---------------- ambient particles ----------------
-    if (!low) ambientParticles(Z, key, group, animated, R, heightAt, half);
-    if (!low) {
+    tagMed(() => ambientParticles(Z, key, group, animated, R, heightAt, half));
+    tagMed(() => {
       if (key === 'greenmoor' || key === 'town') { critters(group, animated, 'butterfly', 26, heightAt, R); critters(group, animated, 'bird', 9, heightAt, R); }
       if (key === 'duskwood') critters(group, animated, 'bat', 16, heightAt, R);
       if (key === 'frostveil') iceGlints(group, animated, heightAt, R);
-    }
-    if (smokes.length && !low) group.add(smokeSystem(smokes, animated, Z.lava ? 0xa89890 : 0xd8d4cc));
+    });
+    if (smokes.length) tagMed(() => group.add(smokeSystem(smokes, animated, Z.lava ? 0xa89890 : 0xd8d4cc)));
   }
 
   // flames (instanced, one draw) & glows (one Points draw)
@@ -1008,6 +1016,7 @@ export function buildZone(key, Z, scene, opts = {}) {
   });
 
   const env = isDungeon ? null : makeEnv(key, Z, style, scene, sky, group, animated, low);
+  applyWorldQuality(group, low ? 'low' : 'medium', qctl);
   return {
     group, heightAt, walkable, obstacles, portals, animated,
     // day/night: t01 0 = midnight, .25 sunrise, .5 noon, .75 sunset. Returns the lighting suggestion (null in dungeons).
@@ -1022,6 +1031,12 @@ export function buildZone(key, Z, scene, opts = {}) {
     // fade props between camera and hero; call once per frame. Returns the number of occluders currently faded.
     updateOccluders: (camPos, heroPos) => occUpdate(camPos, heroPos),
     get occluderCount() { return OCC.list.length; },
+    // live quality switch: 'low' hides grass/flowers/ferns/critters/particles/smoke/dungeon lights, turns off world
+    // shadow casting, shortens tree LOD and stops weather; 'medium'/'high' restore. No zone reload needed.
+    applyQuality: (q) => applyWorldQuality(group, q, qctl),
+    get quality() { return QUALITY.low ? 'low' : 'medium'; },
+    // suggested camera yaw on arrival at the zone's spawn (town: frames Elder Maren beside the fountain). null = keep default.
+    spawnView: key === 'town' ? { yaw: 0.22 } : null,
     fadedOccluders: () => OCC.list.filter((o) => OCC.alpha[o.id] < 0.99).map((o) => ({ x: +o.x.toFixed(2), y: +o.y.toFixed(2), z: +o.z.toFixed(2), r: +o.r.toFixed(2), alpha: +OCC.alpha[o.id].toFixed(2) })),
     dispose() { scene.remove(group); group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material?.map) o.material.map.dispose(); }); },
   };
@@ -1452,13 +1467,13 @@ function buildTown(group, heightAt, obstacles, animated, glows, flames, smokes, 
   const fb2 = new THREE.LatheGeometry([[0, 0], [1.6, 0], [1.7, 0.1], [1.6, 0.45], [1.45, 0.5], [1.4, 0.15], [0, 0.15]].map(([a, b]) => new THREE.Vector2(a, b)), 24);
   group.add(mk(fb2, texMat('stone', 0xc8c4cc), 0, 1.9, 0));
   const w2 = new THREE.CircleGeometry(1.42, 24); w2.rotateX(-Math.PI / 2); group.add(mk(w2, fwM, 0, 2.3, 0));
-  group.add(mk(new THREE.CylinderGeometry(0.25, 0.35, 1.2, 8), texMat('stone', 0xc8c4cc), 0, 2.8, 0));
+  group.add(mk(new THREE.CylinderGeometry(0.25, 0.35, 0.7, 8), texMat('stone', 0xc8c4cc), 0, 2.6, 0));
   // falling water sheet
   const fallM = new THREE.MeshBasicMaterial({ color: 0xc8eeff, map: waterT, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
   const fall = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.75, 1.45, 24, 1, true), fallM); fall.position.y = 1.55; fall.userData.dyn = true; group.add(fall);
-  const ember = new THREE.Mesh(new THREE.OctahedronGeometry(0.6, 0), mat(0xff7a2a, { emissive: 0xff5a00, ei: 1.4 })); ember.position.set(0, 3.9, 0); ember.userData.dyn = true; group.add(ember);
-  animated.push({ update: (t) => { ember.rotation.y = t; ember.position.y = 3.9 + Math.sin(t * 2) * 0.2; } });
-  glows.push([0, 3.9, 0, 0xff7a2a]);
+  const ember = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), mat(0xff7a2a, { emissive: 0xff5a00, ei: 1.4 })); ember.position.set(0, 3.35, 0); ember.userData.dyn = true; group.add(ember);
+  animated.push({ update: (t) => { ember.rotation.y = t; ember.position.y = 3.35 + Math.sin(t * 2) * 0.15; } });
+  glows.push([0, 3.35, 0, 0xff7a2a]);
   obstacles.push({ x: 0, z: 0, r: 3.8 });
   // houses ring (same footprint/obstacles as the original layout)
   const spots = [[-30, -24, 0.6], [-34, 8, 1.4], [-28, 30, 2.3], [30, -26, -0.6], [31, 27, -2.3], [12, -34, 0], [-12, 36, 3.14], [20, 36, -2.6], [-40, -6, 1.57], [40, -8, -1.57], [-14, -34, 0.2]];
@@ -1789,7 +1804,7 @@ function buildDungeon(key, Z, group, obstacles, animated, glows, flames, R, low)
       obstacles.push({ x: bx, z: bz, r: 0.8 });
     }
     // one light per room (cheaper than per torch)
-    if (!low) { const L = new THREE.PointLight(lightC, theme === 'barrow' ? 30 : theme === 'frost' ? 40 : 55, r.r * 3.2, 1.4); L.position.set(r.x, 5.5, r.z); group.add(L); }
+    { const L = new THREE.PointLight(lightC, theme === 'barrow' ? 30 : theme === 'frost' ? 40 : 55, r.r * 3.2, 1.4); L.position.set(r.x, 5.5, r.z); L.userData.q = 'med'; group.add(L); }
     // rubble, bones, crystals along walls
     for (let k = 0; k < 7; k++) { const a = R() * TAU, d = r.r - 0.8 - R() * 1.2, px = r.x + Math.cos(a) * d, pz = r.z + Math.sin(a) * d; if (nearCor(px, pz, 3) || Math.hypot(px - portalAt[0], pz - portalAt[1]) < 4.5) continue; const sc = 0.6 + R() * 0.8; rubble.push([px, pz, sc, R() * 6, 0]); obstacles.push({ x: px, z: pz, r: 0.75 * sc, kind: 'rubble' }); }
     for (let k = 0; k < 5; k++) { const a = R() * TAU, d = R() * (r.r - 2.5), px = r.x + Math.cos(a) * d, pz = r.z + Math.sin(a) * d; bones.push([px, pz, 0.8 + R() * 0.5, R() * 6, 0]); }
@@ -1854,18 +1869,18 @@ function buildDungeon(key, Z, group, obstacles, animated, glows, flames, R, low)
     group.add(im); };
   const rockC = theme === 'frost' ? [0x8aa0b4, 0xf0f8ff] : theme === 'forge' ? [0x3a2a24, null] : [0x4a5040, 0x3e7a2a];
   instD(SPECIES.rockCluster({ rock: rockC[0], cap: rockC[1], seed: 3 }), vcMat('dRubble' + theme), rubble, 0, { h: 0.5, r: 1.1 });
-  instD(boneGeo(), vcMat('bones'), bones);
+  instD(boneGeo(), vcMat('bones'), bones); group.children[group.children.length - 1].castShadow = false;
   const cc = theme === 'frost' ? [0x2a78c8, 0xc8f4ff, 0x2a7ad8] : theme === 'forge' ? [0xa82a08, 0xffb04a, 0xff4a00] : [0x2a8a3a, 0xc8ffb0, 0x3ad84a];
   instD(SPECIES.crystal({ lo: cc[0], hi: cc[1], seed: 2 }), vcMat('dCrystal' + theme, { emissive: cc[2], ei: 0.6 }), crystalsL, 0, { h: 1.1, r: 1.4 });
   crystalsL.forEach(([x, z, s]) => glows.push([x, 1.2 * s, z, cc[1]]));
-  // drifting dust / embers / snow motes inside the dungeon
-  if (!low) {
+  // drifting dust / embers / snow motes inside the dungeon (hidden on Low)
+  {
     const pc = 140, pg = new THREE.BufferGeometry(), arr = new Float32Array(pc * 3), base = [];
     for (let i = 0; i < pc; i++) { const r = rooms[i % rooms.length], a = R() * TAU, d = R() * r.r; base.push([r.x + Math.cos(a) * d, R() * 6, r.z + Math.sin(a) * d]); }
     pg.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     const pts = new THREE.Points(pg, new THREE.PointsMaterial({ color: lava ? 0xff8a3a : frost ? 0xe8f8ff : 0xb8ff9a, size: 0.22, map: glowSprite(), transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
-    pts.frustumCulled = false; pts.userData.dyn = true; group.add(pts);
-    animated.push({ update: (t) => { for (let i = 0; i < pc; i++) { const [x, y, z] = base[i]; arr[i * 3] = x + Math.sin(t * 0.3 + i) * 1.5; arr[i * 3 + 1] = lava ? (y + t * 0.8) % 6 : frost ? 6 - ((6 - y + t * 0.5) % 6) : y + Math.sin(t * 0.7 + i) * 0.5; arr[i * 3 + 2] = z + Math.cos(t * 0.25 + i) * 1.5; } pg.attributes.position.needsUpdate = true; } });
+    pts.frustumCulled = false; pts.userData.dyn = true; pts.userData.q = 'med'; group.add(pts);
+    animated.push({ update: (t) => { if (QUALITY.low) return; for (let i = 0; i < pc; i++) { const [x, y, z] = base[i]; arr[i * 3] = x + Math.sin(t * 0.3 + i) * 1.5; arr[i * 3 + 1] = lava ? (y + t * 0.8) % 6 : frost ? 6 - ((6 - y + t * 0.5) % 6) : y + Math.sin(t * 0.7 + i) * 0.5; arr[i * 3 + 2] = z + Math.cos(t * 0.25 + i) * 1.5; } pg.attributes.position.needsUpdate = true; } });
   }
   // ---- room identities: crypt candles & sarcophagus rows, forge pipes/gears/cranes, frozen icicles & statues ----
   const iciL = [], molten = new THREE.MeshBasicMaterial({ map: propTex('lavaflow') });
@@ -2069,7 +2084,7 @@ function makeEnv(key, Z, style, scene, sky, group, animated, low) {
   const L_NIGHT = { hemi: C(ash ? 0xb08a9a : 0x7a92d4), ground: C(ash ? 0x3a1810 : 0x1a2236), hi: dark ? 0.7 : 0.8, sun: C(0x8aa8ff), si: 0.7 };
   const light = { hemiColor: L_DAY.hemi.clone(), hemiGround: L_DAY.ground.clone(), hemiIntensity: L_DAY.hi, sunColor: L_DAY.sun.clone(), sunIntensity: L_DAY.si, sunDir: new THREE.Vector3(30, 40, 20).normalize(), fogColor: C(Z.fog), time: null, weather: null, wetness: 0 };
   const zoneKind = (key === 'greenmoor' || key === 'duskwood' || key === 'town') ? 'rain' : snow ? 'snow' : ash ? 'ash' : null;
-  let time = null, kind = null, target = 0, w = 0, auto = !low && !!zoneKind, autoT = 40 + Math.random() * 80;
+  let time = null, kind = null, target = 0, w = 0, auto = !!zoneKind, autoT = 40 + Math.random() * 80;
   const fogN = style.fog[0], fogF = style.fog[1];
   const tc = new THREE.Color();
   const mix3 = (k, night, set) => tc.copy(DAY[k]).lerp(NIGHT[k], night).lerp(SET[k], set);
@@ -2150,7 +2165,8 @@ function makeEnv(key, Z, style, scene, sky, group, animated, low) {
     const pw = w;
     w += Math.sign(target - w) * Math.min(Math.abs(target - w), dt / 5);
     if (w !== pw) apply();
-    if (kind && !low) {
+    if (QUALITY.low && target > 0) target = 0; // no weather on Low
+    if (kind) {
       const s = getSys(kind);
       s.obj.visible = w > 0.01;
       if (s.obj.visible) { s.obj.material.opacity = (kind === 'rain' ? 0.5 : 0.85) * w; s.update(t, f); }
@@ -2162,7 +2178,7 @@ function makeEnv(key, Z, style, scene, sky, group, animated, low) {
     setTime(t01) { time = ((Number(t01) % 1) + 1) % 1; apply(); return light; },
     setWeather(k, instant) {
       auto = false;
-      if (low) return null;
+      if (QUALITY.low) return null;
       if (!k) { target = 0; if (instant) { w = 0; apply(); } return null; }
       if (!['rain', 'snow', 'ash'].includes(k)) return kind;
       if (kind && kind !== k && sys[kind]) { sys[kind].obj.visible = false; w = 0; }
@@ -2469,7 +2485,7 @@ function buildPOIs(key, Z, pois, c) {
       const sp = new THREE.Group(); sp.add(mk(new THREE.CylinderGeometry(0.1, 0.12, 3.4, 6), wood, 0, 1.7, 0));
       Z.portals.forEach((p, i) => {
         const a = Math.atan2(p.z - best[1], p.x - best[0]), g = boxT(1.9, 0.36, 0.07, 1), uv = g.attributes.uv;
-        for (let f = 0; f < 6; f++) { const b = f * 4, v0 = 1 - (i + 1) / labels.length, v1 = 1 - i / labels.length, fl = f === 5; uv.setXY(b, fl ? 1 : 0, v1); uv.setXY(b + 1, fl ? 0 : 1, v1); uv.setXY(b + 2, fl ? 1 : 0, v0); uv.setXY(b + 3, fl ? 0 : 1, v0); }
+        for (let f = 0; f < 6; f++) { const b = f * 4, v0 = 1 - (i + 1) / labels.length, v1 = 1 - i / labels.length, fl = false; uv.setXY(b, fl ? 1 : 0, v1); uv.setXY(b + 1, fl ? 0 : 1, v1); uv.setXY(b + 2, fl ? 1 : 0, v0); uv.setXY(b + 3, fl ? 0 : 1, v0); }
         sp.add(mk(g, sm, Math.cos(a) * 0.95, 2.9 - i * 0.45, Math.sin(a) * 0.95, 0, -a, 0));
       });
       sp.position.set(best[0], heightAt(best[0], best[1]), best[1]); group.add(sp);
@@ -2563,6 +2579,17 @@ function navData(key, Z, isDungeon, half, obstacles) {
   }
   return out;
 }
+function applyWorldQuality(group, q, qctl) {
+  const low = q === 'low';
+  QUALITY.low = low;
+  group.traverse((o) => {
+    if (o.userData.q === 'med') o.visible = !low;
+    if (o.isMesh || o.isInstancedMesh) { if (o.userData.cs0 === undefined) o.userData.cs0 = o.castShadow; o.castShadow = low ? false : o.userData.cs0; }
+  });
+  for (const L of qctl.lods) L.r2 = (low ? L.baseR * 0.7 : L.baseR) ** 2;
+  qctl.refresh();
+  return true;
+}
 let _occLast = 0;
 function occUpdate(cam, hero) {
   const now = performance.now(), dt = Math.min(0.1, Math.max(0.001, (now - (_occLast || now - 16)) / 1000)); _occLast = now;
@@ -2593,6 +2620,15 @@ function occUpdate(cam, hero) {
 // =====================================================================
 // Bake every static plain mesh into one mesh per material (keeps draw calls low on phones).
 // =====================================================================
+const bakeMats = new Map();
+function bakeMat(m) {
+  if (m.transparent || m.userData.patched || m.alphaTest || m.normalMap || m.isShaderMaterial || m.isMeshBasicMaterial || m.isMeshPhongMaterial) return null;
+  if (!(m.isMeshToonMaterial || m.isMeshStandardMaterial || m.isMeshLambertMaterial)) return null;
+  if (m.emissive && m.emissiveIntensity > 0 && m.emissive.r + m.emissive.g + m.emissive.b > 0.001) return null; // lamps & glows keep their own (night-brightened) materials
+  const key = (m.map ? m.map.uuid : '-') + '|' + m.side;
+  if (!bakeMats.has(key)) bakeMats.set(key, finishMat(new THREE.MeshToonMaterial({ map: m.map || null, vertexColors: true, gradientMap: vegRamp, side: m.side }), 'bake'));
+  return bakeMats.get(key);
+}
 function mergeStatic(group) {
   group.updateMatrixWorld(true);
   // register camera occluders tagged with userData.occR (+ optional occH = centre height above the object origin)
@@ -2613,7 +2649,13 @@ function mergeStatic(group) {
     const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone());
     g.applyMatrix4(o.matrixWorld);
     g.userData.occ = occOf(o);
-    const k = o.material;
+    let k = o.material;
+    const bm = bakeMat(o.material);
+    if (bm) { // bake the material colour into vertex colours so every prop sharing a texture (or none) is one draw call
+      const n = g.attributes.position.count, src = g.attributes.color, col = new Float32Array(n * 3), mc = o.material.color;
+      for (let i = 0; i < n; i++) { col[i * 3] = (src ? src.getX(i) : 1) * mc.r; col[i * 3 + 1] = (src ? src.getY(i) : 1) * mc.g; col[i * 3 + 2] = (src ? src.getZ(i) : 1) * mc.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3)); k = bm;
+    }
     if (!buckets.has(k)) buckets.set(k, []);
     buckets.get(k).push(g); kill.push(o);
   });
