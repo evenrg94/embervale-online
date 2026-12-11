@@ -11,6 +11,15 @@ Do these steps once, in this order, in the Supabase dashboard.
    - It adds: `profiles` (roles), `character_history` (the last 20 copies of each hero, kept by a trigger), `events` (telemetry), `bug_reports`, `game_knobs` (live tuning), `admin_actions` (a log of what staff did), and the admin functions.
 3. Check: **Table Editor** shows the new tables, and `profiles` has a row for every existing user.
 
+## 1b. Run schema_v3.sql (one device at a time + safe saves)
+1. In the SQL Editor, run all of `supabase/schema_v3.sql`, after v2. It is safe to run again.
+2. **Database → Publications → supabase_realtime**: check that `account_sessions` is on. The SQL adds it; this is only a check.
+3. What changes:
+   - Each account (guests included) can save from only one tab at a time. Opening the game on another device takes over, and the first device shows "You signed in on another device".
+   - Saves go through `save_character`, which refuses older or diverged copies.
+   - Old cached game builds can't overwrite saves for accounts that have used the new build.
+   - The JS works before the SQL is run (it falls back to the old saves), so the order of deploy and SQL doesn't matter.
+
 ## 2. Authentication → URL Configuration
 - **Site URL**: `https://evenrg94.github.io/embervale-online/`
 - **Redirect URLs**: add all of these:

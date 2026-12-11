@@ -97,6 +97,7 @@ function hashParams() {
 // Resolves with {mode:'user', user} or {mode:'offline'} once the player is in.
 export function gate() {
   injectCss();
+  installHooks();
   if (!Net.client) { mode = 'offline'; return Promise.resolve({ mode: 'offline', reason: 'unreachable' }); }
   return new Promise((resolve) => {
     const ov = overlay();
@@ -372,5 +373,51 @@ export function openAccountPanel(focus) {
   render();
   if (focus === 'bug') { const h = ov.querySelector('#auBugH'); h?.scrollIntoView({ block: 'start' }); ov.querySelector('#auBug')?.focus(); }
 }
+
+// ---------------------------------------------------------------- single active session
+// Entering the world claims the account and loads the newest cloud copy of the hero first.
+// (Wraps G.startGame once; game.js may instead call `s = await Net.beforePlay(s)` itself.)
+export function installHooks() {
+  const orig = G.startGame;
+  if (typeof orig !== 'function' || orig.__net) return;
+  const w = async (s) => {
+    let h = s;
+    try { h = (await Net.beforePlay(s)) || s; } catch (e) { console.warn(e); }
+    if (Net.kicked) return;
+    return orig(h);
+  };
+  w.__net = true; w.orig = orig;
+  G.startGame = w;
+}
+
+let kickOv = null;
+function showKicked(k) {
+  if (kickOv || typeof document === 'undefined') return;
+  injectCss();
+  const ov = kickOv = overlay('au-modal au-kick');
+  ov.style.zIndex = 95;
+  const when = k.at ? new Date(k.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  const where = k.device ? `<b style="color:#f3e9d8">${esc(k.device)}</b>${when ? ` at ${esc(when)}` : ''}` : 'another device';
+  const render = (msg) => {
+    ov.innerHTML = `<div class="au-wrap"><div class="au-card" role="alertdialog" aria-modal="true" aria-labelledby="auKT">
+      <h2 id="auKT">${k.reason === 'stale' ? 'Your hero was saved elsewhere' : 'You signed in on another device'}</h2>
+      <p class="au-sub">${k.reason === 'stale' ? `A newer save of this hero exists (from ${where}, or restored by support). This device stopped saving so it can't overwrite it.` : `Embervale was opened on ${where}. Only one device can play an account at a time, so this one stopped saving to keep your progress safe.`}</p>
+      ${msg ? `<p class="au-msg err">${esc(msg)}</p>` : ''}
+      <button class="au-btn pri" id="auHere" type="button">Play here instead</button>
+      <div class="au-row" style="margin-top:10px;justify-content:center"><button class="au-link" id="auKOut" type="button">Sign out</button></div>
+      <p class="au-small" style="margin:10px 0 0;text-align:center">"Play here instead" loads the latest cloud save on this device and stops the other one.</p>
+    </div></div>`;
+    ov.querySelector('#auHere').onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Loading your latest save…';
+      const ok = await Net.claim();
+      if (!ok && Net.kicked) return render('Could not reach the server. Check your connection and try again.');
+      location.reload(); // fresh start: reads the cloud save first
+    };
+    ov.querySelector('#auKOut').onclick = async (e) => { e.target.disabled = true; await Net.signOut(); location.reload(); };
+  };
+  ov.addEventListener('pointerdown', (e) => e.stopPropagation());
+  render();
+}
+Net.onKick(showKicked);
 
 if (typeof window !== 'undefined') window.EmbervaleAuth = { gate, openAccountPanel, closeAccountPanel, accountMenuHtml, currentUser };

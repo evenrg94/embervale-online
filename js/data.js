@@ -198,6 +198,7 @@ export const SET_SKILLS = {
 };
 
 // ---------- GEAR ----------
+export const BAG_SIZE = 64; // two pages of 32
 export const SLOTS = ['weapon', 'helmet', 'top', 'pants', 'boots', 'necklace', 'earring', 'ring1', 'ring2'];
 export const SLOT_NAMES = { weapon: 'Weapon', helmet: 'Head', top: 'Top', pants: 'Pants', boots: 'Boots', necklace: 'Necklace', earring: 'Earring', ring1: 'Ring', ring2: 'Ring' };
 export const SLOT_ICONS = { weapon: '🗡️', helmet: '⛑️', top: '🥋', pants: '👖', boots: '🥾', necklace: '📿', earring: '💎', ring1: '💍', ring2: '💍', ring: '💍' };
@@ -329,6 +330,10 @@ export const QUEST_ITEMS = {
   shadeash: { name: 'Shadow Ash', icon: '🌫️' },
   sigil: { name: 'Ashfang War-Sigil', icon: '🔰' },
   fember: { name: "Forgemother's Ember", icon: '🔥' },
+  pixiedust: { name: 'Pixie Dust', icon: '✨' },
+  ledger: { name: "Rask's Ledger", icon: '📒' },
+  warbanner: { name: 'Orc War-Banner', icon: '🚩' },
+  vexmap: { name: "Vex's Map", icon: '🗺️' },
 };
 
 // ---------- MONSTERS ----------
@@ -349,6 +354,24 @@ export const MONSTERS = {
   grimmoss: { name: 'Grimmoss the Barrowlord', model: 'treant', color: 0x33402a, accent: 0x76ff03, scale: 1.8, boss: true, glow: 0x76ff03 },
   cgolem: { name: 'Cinder Golem', model: 'golem', color: 0x4e342e, accent: 0xff6d00, scale: 1.2, glow: 0xff6d00 },
   harpy: { name: 'Crag Harpy', model: 'flyer', color: 0x8d6e63, accent: 0xffcc80, scale: 1.0, wings: true },
+  // --- new families (kind = monsters.js builder id; see tools/CONTRACT-monsters.md). model/flags give a fallback look until the kind ships.
+  orc_grunt: { name: 'Orc Grunt', kind: 'orc_grunt', model: 'biped', color: 0x5a7a3a, accent: 0x8a5a2a, scale: 1.15, blade: true },
+  orc_shaman: { name: 'Orc Shaman', kind: 'orc_shaman', model: 'biped', color: 0x4a6a3a, accent: 0xb04aff, scale: 1.05, ranged: true, glow: 0xb04aff },
+  orc_brute: { name: 'Orc Brute', kind: 'orc_brute', model: 'biped', color: 0x4e6a30, accent: 0x6a3a1a, scale: 1.45 },
+  pixie_sprite: { name: 'Glade Sprite', kind: 'pixie_sprite', model: 'flyer', color: 0x9affc8, accent: 0xffffff, scale: 0.6, ranged: true, glow: 0x9affc8 },
+  pixie_thorn: { name: 'Thornpixie', kind: 'pixie_thorn', model: 'flyer', color: 0x7ab84a, accent: 0xff6aa8, scale: 0.65, glow: 0xff6aa8 },
+  bandit_cutthroat: { name: 'Roadside Cutthroat', kind: 'bandit_cutthroat', model: 'biped', color: 0x5a4a3a, accent: 0xb03a2a, scale: 0.95, hood: true, blade: true },
+  bandit_archer: { name: 'Bandit Archer', kind: 'bandit_archer', model: 'biped', color: 0x4a5a3a, accent: 0xc0a060, scale: 0.95, hood: true, ranged: true },
+  // --- field elites (2-4 per field zone; 8x HP, 2x damage, enrage at 40% HP, special slam) ---
+  rask: { name: 'Bandit Chief Rask', kind: 'bandit_captain', model: 'biped', color: 0x3a2a2a, accent: 0xffc040, scale: 1.3, hood: true, blade: true, elite: true },
+  bramblewing: { name: 'Queen Bramblewing', kind: 'pixie_thorn', model: 'flyer', color: 0x5a9a3a, accent: 0xff4a9a, scale: 1.0, elite: true, glow: 0xff4a9a },
+  vex: { name: 'Captain Vex', kind: 'bandit_captain', model: 'biped', color: 0x2a2a3a, accent: 0xb03aff, scale: 1.35, hood: true, blade: true, elite: true },
+  alphawolf: { name: 'Gloamfang the Alpha', model: 'quad', color: 0x2a2c48, accent: 0xc0c8ff, scale: 1.6, ears: true, glow: 0x80d8ff, elite: true },
+  grukk: { name: 'Warchief Grukk', kind: 'orc_brute', model: 'biped', color: 0x3e5a28, accent: 0xff4a2a, scale: 1.75, elite: true, glow: 0xff4a2a },
+  harpyqueen: { name: 'Skyrender Matriarch', model: 'flyer', color: 0x6d4e43, accent: 0xffb060, scale: 1.5, wings: true, elite: true },
+  throk: { name: 'Throk the Frostbreaker', kind: 'orc_brute', model: 'biped', color: 0x4a6a7a, accent: 0x9fe0ff, scale: 1.8, elite: true, glow: 0x9fe0ff },
+  ancientmaul: { name: 'Ancient Snowmaul', model: 'yeti', color: 0xf4f8fa, accent: 0x4a5e6e, scale: 2.1, elite: true },
+  rimewidow: { name: 'Rime Widow', model: 'spider', color: 0xd8f0ff, accent: 0x2a6ab0, scale: 1.7, elite: true },
   champion: { name: 'Kragg the Ashen Champion', model: 'biped', color: 0x5d3a24, accent: 0xff5722, scale: 1.6, ears: true, blade: true, elite: true, glow: 0xff5722 },
   gnoll: { name: 'Ashfang Gnoll', model: 'biped', color: 0x795548, accent: 0xff7043, scale: 1.15, ears: true, blade: true },
   whelp: { name: 'Ember Whelp', model: 'drake', color: 0xbf360c, accent: 0xffab40, scale: 0.9, ranged: true },
@@ -388,8 +411,10 @@ export const ZONES = {
     spawns: [
       ['mossback', 1, 3, 9, -60, -20, 26], ['puffcap', 2, 4, 9, -55, 45, 24], ['imp', 4, 7, 10, 10, -50, 30],
       ['boar', 5, 8, 10, 40, 40, 32], ['puffcap', 3, 5, 5, 5, 20, 18], ['imp', 6, 8, 7, 70, -40, 22],
+      ['pixie_sprite', 3, 5, 7, -80, 75, 16], ['pixie_thorn', 4, 6, 6, -65, 88, 14], // pixie grove
+      ['bandit_cutthroat', 5, 7, 7, -60, -78, 15], ['bandit_archer', 6, 8, 5, -48, -88, 12], // bandit camp
     ],
-    elites: [['oldtusk', 10, 85, 70, 300]], // key, lvl, x, z, respawn s
+    elites: [['oldtusk', 10, 85, 70, 300, 480], ['rask', 9, -55, -85, 300, 480], ['bramblewing', 8, -75, 85, 300, 480]], // key, lvl, x, z, respawn s (min[, max])
   },
   duskwood: {
     name: 'Duskwood Hollow', kind: 'field', size: 240, lvl: '8–17',
@@ -400,7 +425,9 @@ export const ZONES = {
     spawns: [
       ['wolf', 8, 11, 10, -50, 30, 28], ['grub', 9, 12, 10, -30, -60, 26], ['sapling', 11, 14, 10, 30, 10, 30],
       ['bandit', 13, 16, 12, 60, 60, 30], ['wolf', 12, 15, 6, 80, -20, 20],
+      ['bandit_cutthroat', 12, 14, 8, -70, 80, 16], ['bandit_archer', 13, 15, 6, -55, 90, 12], // bandit hideout
     ],
+    elites: [['vex', 16, -62, 88, 300, 480], ['alphawolf', 15, 85, -25, 300, 480]],
   },
   barrow: {
     name: 'Mossgrave Barrow', kind: 'dungeon', lvl: '11–15', sky: 0x0d1410, fog: 0x13201a, ground: [0x2a3326, 0x39412f, 0x232a1f], seed: 5,
@@ -418,8 +445,9 @@ export const ZONES = {
     spawns: [
       ['cgolem', 17, 20, 10, -50, -10, 28], ['harpy', 18, 22, 10, -20, -70, 28], ['gnoll', 20, 24, 12, 40, -10, 30],
       ['whelp', 22, 26, 10, 60, 60, 26], ['gnoll', 23, 26, 6, 90, -60, 18],
+      ['orc_grunt', 21, 23, 8, -60, 75, 18], ['orc_shaman', 22, 24, 5, -72, 85, 12], ['orc_brute', 23, 25, 4, -50, 88, 12], // orc warband
     ],
-    elites: [['champion', 25, -10, 50, 180]],
+    elites: [['champion', 25, -10, 50, 300, 480], ['grukk', 25, -62, 90, 300, 480], ['harpyqueen', 21, -25, -78, 300, 480]],
   },
   forge: {
     name: 'Cinderdeep Forge', kind: 'dungeon', lvl: '21–25', sky: 0x1a0a06, fog: 0x2a120a, ground: [0x3a2620, 0x4a2e22, 0x2a1a14], seed: 9, lava: true,
@@ -437,7 +465,9 @@ export const ZONES = {
     spawns: [
       ['gspider', 26, 29, 10, -50, 20, 28], ['wraith', 27, 31, 10, -10, -60, 28], ['troll', 29, 33, 10, 40, 0, 30],
       ['yeti', 31, 35, 10, 60, 60, 26], ['wraith', 32, 35, 6, 90, -50, 20],
+      ['orc_brute', 30, 33, 6, -60, 80, 16], ['orc_shaman', 30, 32, 5, -45, 90, 12], // frost orc camp
     ],
+    elites: [['throk', 34, -55, 88, 300, 480], ['ancientmaul', 35, 70, 75, 300, 480], ['rimewidow', 29, -55, 25, 300, 480]],
   },
   sepulcher: {
     name: 'The Frozen Sepulcher', kind: 'dungeon', lvl: '31–35', sky: 0x0a1420, fog: 0x10223a, ground: [0x6a8aa0, 0x8aa8bc, 0x4a6a80], seed: 13,
@@ -455,6 +485,8 @@ export const ZONES = {
     rivals: 8,
   },
 };
+// world-map layout (0..1 normalized) for the tap-to-travel map
+export const ZONE_MAP_POS = { warfront: [0.14, 0.22], town: [0.14, 0.52], greenmoor: [0.32, 0.52], duskwood: [0.5, 0.58], barrow: [0.56, 0.82], ashen: [0.68, 0.46], forge: [0.74, 0.72], frostveil: [0.86, 0.3], sepulcher: [0.93, 0.1] };
 export const BOSS_RESPAWN = [15 * 60, 20 * 60]; // seconds (random in range)
 
 // ---------- NPCs ----------
@@ -513,7 +545,7 @@ export const WEAPON_TYPES = {
   greataxe: { name: 'Greataxe', dmg: 1.18, spd: 1.12, desc: 'Highest damage, 12% slower swings.' },
 };
 // QUEST_XP_SCALE tunes the quest share of total XP to ~33% (see tools/pacing.md)
-export const QUEST_XP_SCALE = 0.5;
+export const QUEST_XP_SCALE = 0.46;
 const qx = (lv, w) => questXp(lv, w * QUEST_XP_SCALE);
 function promoQuests() {
   const out = {};
@@ -566,6 +598,10 @@ export const QUESTS = {
   g3: { name: 'Bristle Trouble', giver: 'hale', lvl: 5, obj: [{ t: 'kill', m: 'boar', n: 12 }], text: 'Boars trampled the east field. Twelve should do.', done: 'Bacon for a month! You\'ve earned this.', reward: { xp: qx(5, 0.35), gold: 70, item: { slot: 'top', rarity: 'green' } } },
   g5: { name: 'Imp Mischief', giver: 'hale', lvl: 6, obj: [{ t: 'kill', m: 'imp', n: 14 }], text: 'The imps keep stealing my tools. Fourteen fewer imps, fourteen fewer thieves.', done: 'My hoe! My other hoe! You\'re a wonder.', reward: { xp: qx(7, 0.3), gold: 80 } },
   g4: { name: 'The Old Tusk', giver: 'hale', lvl: 8, obj: [{ t: 'collect', i: 'tusk', n: 1, from: ['oldtusk'], chance: 1 }], text: 'There\'s a monster boar in the far east. Old Tusk. Bring me his tusk.', done: 'By the soil... that\'s HIM. Take my old ring. It\'s lucky. Mostly.', reward: { xp: qx(9, 0.4), gold: 150, item: { slot: 'ring', rarity: 'green' } } },
+  g10: { name: 'Mischief in the Grove', giver: 'hale', lvl: 4, obj: [{ t: 'collect', i: 'pixiedust', n: 6, from: ['pixie_sprite'], chance: 0.5 }], text: 'The sprites in the north-west grove keep souring my milk. Bring me their dust, I\'ll sour theirs.', done: 'Sparkly. Itchy. Thank you.', reward: { xp: qx(4, 0.3), gold: 45 } },
+  g11: { name: 'Thorny Problem', giver: 'hale', lvl: 5, obj: [{ t: 'kill', m: 'pixie_thorn', n: 8 }], text: 'Thornpixies stab the sheep. The sheep are upset. I am upset.', done: 'The sheep send their regards.', reward: { xp: qx(5, 0.3), gold: 55, pots: { hp1: 5 } } },
+  g8: { name: 'Bandits on the Road', giver: 'hale', lvl: 6, obj: [{ t: 'kill', m: 'bandit_cutthroat', n: 8 }, { t: 'kill', m: 'bandit_archer', n: 4 }], text: 'Cutthroats camp in the south-west and rob every cart. Teach them a lesson.', done: 'The road\'s safe again. Safer. Mostly.', reward: { xp: qx(7, 0.35), gold: 90, item: { slot: 'boots', rarity: 'green' } } },
+  g9: { name: "Rask's Ledger", giver: 'hale', lvl: 8, pre: 'g8', obj: [{ t: 'collect', i: 'ledger', n: 1, from: ['rask'], chance: 1 }], text: 'Their chief, Rask, keeps a ledger of every farm he robs. Take it from him.', done: 'My name\'s in here six times! Six!', reward: { xp: qx(9, 0.35), gold: 160, item: { slot: 'earring', rarity: 'green' } } },
   gb: { name: 'Greenmoor Bounty', giver: 'hale', lvl: 4, repeat: true, obj: [{ t: 'kill', m: '*', n: 25 }], text: 'Thin out anything in Greenmoor. Twenty-five, any kind. I\'ll pay every time.', done: 'Same time tomorrow? Or now. Now\'s fine.', reward: { xp: qx(6, 0.12), gold: 60 } },
   // ===== Duskwood =====
   d1: { name: 'Eyes in the Dark', giver: 'sylwen', lvl: 8, obj: [{ t: 'kill', m: 'wolf', n: 12 }], text: 'Gloamwolves hunt in packs here. Thin them out.', done: 'The howling has softened. Thank you.', reward: { xp: qx(9, 0.3), gold: 120, item: { slot: 'boots', rarity: 'green' } } },
@@ -576,6 +612,8 @@ export const QUESTS = {
   d4: { name: 'Highway Robbery', giver: 'sylwen', lvl: 13, obj: [{ t: 'kill', m: 'bandit', n: 12 }, { t: 'collect', i: 'crate', n: 5, from: ['bandit'], chance: 0.4 }], text: 'Duskblade bandits raid our supply carts. Take back the crates.', done: 'Supplies! You\'re a better ranger than half my rangers.', reward: { xp: qx(14, 0.35), gold: 260, item: { slot: 'top', rarity: 'green' } } },
   d7: { name: 'Will-o\'-the-Barrow', giver: 'sylwen', lvl: 14, obj: [{ t: 'collect', i: 'wispglow', n: 6, from: ['wisp'], chance: 0.45 }], text: 'Barrow Wisps carry grave-light. Bring me six motes and I will make lanterns that keep the dead away.', done: 'Cold light. It will do.', reward: { xp: qx(14, 0.3), gold: 240 } },
   d8: { name: 'The Pack Leaders', giver: 'sylwen', lvl: 15, obj: [{ t: 'kill', m: 'wolf', n: 15 }, { t: 'kill', m: 'bandit', n: 8 }], text: 'The eastern pack has grown bold and the bandits feed them. Deal with both.', done: 'The wood is quieter. Go on, you are ready for the Crags.', reward: { xp: qx(16, 0.35), gold: 320, item: { slot: 'helmet', rarity: 'green' } } },
+  d9: { name: 'The Hideout', giver: 'sylwen', lvl: 13, obj: [{ t: 'kill', m: 'bandit_cutthroat', n: 10 }, { t: 'kill', m: 'bandit_archer', n: 6 }], text: 'The road gangs have a hideout in the north-west of the wood. Break it.', done: 'They will scatter now. For a while.', reward: { xp: qx(14, 0.35), gold: 260 } },
+  d10: { name: 'Captain Vex', giver: 'sylwen', lvl: 15, pre: 'd9', obj: [{ t: 'collect', i: 'vexmap', n: 1, from: ['vex'], chance: 1 }], text: 'Their leader, Captain Vex, carries a map of our patrol routes. I want it back. I do not want him back.', done: 'Good. Now I need new patrol routes.', reward: { xp: qx(16, 0.35), gold: 340, item: { slot: 'ring', rarity: 'green' } } },
   db: { name: 'Duskwood Bounty', giver: 'sylwen', lvl: 10, repeat: true, obj: [{ t: 'kill', m: '*', n: 30 }], text: 'Keep the wood safe. Thirty kills, any creature.', done: 'The wood thanks you, in its quiet way.', reward: { xp: qx(12, 0.12), gold: 160 } },
   // ===== Ashen Crags =====
   a1: { name: 'Cooling Off', giver: 'brann', lvl: 17, obj: [{ t: 'kill', m: 'cgolem', n: 12 }], text: 'Cinder Golems keep rolling into camp. Break twelve.', done: 'Good. My tent was on fire. It is less on fire now.', reward: { xp: qx(17, 0.3), gold: 400, item: { slot: 'helmet', rarity: 'green' } } },
@@ -586,6 +624,8 @@ export const QUESTS = {
   a4: { name: 'Scales of Flame', giver: 'brann', lvl: 22, obj: [{ t: 'collect', i: 'scale', n: 8, from: ['whelp'], chance: 0.4 }], text: 'Ember Whelp scales stay hot for years. The smiths want them.', done: 'Careful, they\'re... yes, they\'re hot. Told you.', reward: { xp: qx(23, 0.3), gold: 620, item: { slot: 'earring', rarity: 'green' } } },
   a7: { name: 'Molten Hearts', giver: 'brann', lvl: 24, obj: [{ t: 'collect', i: 'magma', n: 6, from: ['hound'], chance: 0.4 }], text: 'Magma Hounds have molten hearts. The forge-priests want six. Don\'t ask me why.', done: 'Still beating. Disgusting. Thank you.', reward: { xp: qx(25, 0.3), gold: 700 } },
   a8: { name: 'Whelp Season', giver: 'brann', lvl: 25, obj: [{ t: 'kill', m: 'whelp', n: 15 }], text: 'If the whelps grow up we are all dead. Make sure they don\'t.', done: 'Dragons, gone before they hatch properly. Good work, grim as it is.', reward: { xp: qx(25, 0.3), gold: 760, item: { slot: 'boots', rarity: 'green' } } },
+  a9: { name: 'The Orc Warband', giver: 'brann', lvl: 21, obj: [{ t: 'kill', m: 'orc_grunt', n: 12 }, { t: 'kill', m: 'orc_shaman', n: 6 }], text: 'An orc warband has made camp in the south-west. Thin their ranks before they march.', done: 'Orcs AND gnolls. This place.', reward: { xp: qx(22, 0.35), gold: 600 } },
+  a10: { name: 'Warchief Grukk', giver: 'brann', lvl: 23, pre: 'a9', obj: [{ t: 'kill', m: 'grukk', n: 1 }, { t: 'collect', i: 'warbanner', n: 3, from: ['orc_brute'], chance: 0.4 }], text: 'Kill their warchief and bring me their banners. No banners, no warband.', done: 'Burn them? No... I\'ll hang them in the mess tent.', reward: { xp: qx(24, 0.4), gold: 720, item: { slot: 'necklace', rarity: 'green' } } },
   ab: { name: 'Crags Bounty', giver: 'brann', lvl: 18, repeat: true, obj: [{ t: 'kill', m: '*', n: 30 }], text: 'Thirty kills in the Crags. Standing order.', done: 'Paid in full. Go again.', reward: { xp: qx(21, 0.12), gold: 400 } },
   // ===== Frostveil =====
   f1: { name: 'Webs of Ice', giver: 'ylva', lvl: 26, obj: [{ t: 'kill', m: 'gspider', n: 14 }], text: 'The glacier spiders spin traps across the pass. Clear them.', done: 'The pass is open. I saw that it would be.', reward: { xp: qx(26, 0.3), gold: 1100, item: { slot: 'boots', rarity: 'green' } } },
@@ -596,6 +636,7 @@ export const QUESTS = {
   f5: { name: 'Knights of Rime', giver: 'ylva', lvl: 32, obj: [{ t: 'kill', m: 'fknight', n: 12 }], text: 'Hollowfrost\'s knights guard the Sepulcher halls. Break their oath.', done: 'Their armor is still cold. It always will be.', reward: { xp: qx(32, 0.3), gold: 1700 } },
   f6: { name: 'Shadow Ash', giver: 'ylva', lvl: 33, obj: [{ t: 'collect', i: 'shadeash', n: 6, from: ['shade'], chance: 0.4 }], text: 'Sepulcher Shades leave ash that shows me the future. Six handfuls, please.', done: 'Hm. The future is... later. Thank you.', reward: { xp: qx(33, 0.3), gold: 1800 } },
   f7: { name: 'King of the Snowmauls', giver: 'ylva', lvl: 34, obj: [{ t: 'kill', m: 'yeti', n: 15 }], text: 'The Snowmauls grow bolder each winter. Show them who rules the Reach.', done: 'You, apparently. Long live the Snow Queen. King. Hero.', reward: { xp: qx(34, 0.3), gold: 2000, item: { slot: 'necklace', rarity: 'green' } } },
+  f9: { name: 'Orcs in the Snow', giver: 'ylva', lvl: 30, obj: [{ t: 'kill', m: 'orc_brute', n: 10 }, { t: 'kill', m: 'orc_shaman', n: 8 }], text: 'Frost orcs camp in the south-west. Their shamans call the blizzards. Stop them.', done: 'The wind is softer already.', reward: { xp: qx(31, 0.35), gold: 1500 } },
   fb: { name: 'Frostveil Bounty', giver: 'ylva', lvl: 27, repeat: true, obj: [{ t: 'kill', m: '*', n: 30 }], text: 'Thirty kills in Frostveil. The cold never ends, neither does this job.', done: 'Again tomorrow. And the day after.', reward: { xp: qx(30, 0.12), gold: 900 } },
   // ===== Warfront =====
   w1: { name: 'Honor Bound', giver: 'kade', lvl: 10, repeat: true, obj: [{ t: 'rival', n: 3 }], text: 'Defeat three rivals on the Warfront.', done: 'Not bad. Here\'s your Honor.', reward: { xp: qx(12, 0.08), gold: 120, honor: 25 } },

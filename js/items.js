@@ -257,10 +257,10 @@ export function skillsFor(s, stats) {
 // Monster combat stats from level
 export function mobStats(def, lv, zoneKind) {
   const dung = zoneKind === 'dungeon';
-  const k = def.boss ? 28 : def.elite ? 5 : 1;
+  const k = def.boss ? 28 : def.elite ? 8 : 1; // field elites: 8x HP (was 5x)
   return {
     maxHp: Math.round((40 + lv * 30) * k * (dung ? 1.6 : 1)),
-    dmg: Math.round((6 + lv * 4.4) * (def.boss ? 2.1 : def.elite ? 1.6 : 1) * (dung ? 1.25 : 1)),
+    dmg: Math.round((6 + lv * 4.4) * (def.boss ? 2.1 : def.elite ? 2.0 : 1) * (dung ? 1.25 : 1)),
     def: Math.round(lv * 2.5 * (dung ? 1.3 : 1)),
     speed: def.passive ? 3.2 : def.boss ? 4.2 : 4.8,
     atkCd: def.boss ? 2.0 : 1.8,
@@ -269,4 +269,27 @@ export function mobStats(def, lv, zoneKind) {
     aim: Math.round(mobAim(lv) * (def.boss ? 1.15 : def.elite ? 1.08 : 1)),
     eva: Math.round(mobEva(lv) * (def.boss ? 1.1 : 1)),
   };
+}
+
+// ---------- class-weighted item score (upgrade checks, bulk sell, auto-play selling) ----------
+export const CLASS_STAT_WEIGHTS = {
+  fighter: { str: 2, end: 1.6, dex: 0.7, spr: 0.3, int: 0 },
+  cleric: { str: 1.6, spr: 1.5, end: 1.3, dex: 0.4, int: 0.1 },
+  archer: { dex: 1.7, str: 1.8, end: 0.7, spr: 0.4, int: 0 },
+  mage: { int: 2.1, spr: 1.5, end: 0.7, dex: 0.4, str: 0 },
+};
+const BUFF_W = { crit: 6, critDmg: 1.2, hpPct: 4, mpPct: 2, atkSpd: 5, move: 2, dmgPct: 7, dr: 6, hpRegen: 3, mpRegen: 4, xpPct: 1.5, goldPct: 0.5 };
+export function classItemScore(it, cls) {
+  if (!it || it.type !== 'gear') return 0;
+  const W = CLASS_STAT_WEIGHTS[cls] || {}, m = enhMul(it);
+  let sc = (it.dmg || 0) * 3 * m + (it.armor || 0) * 1.2 * m;
+  for (const [k, v] of Object.entries(it.stats || {})) sc += v * m * (W[k] ?? 0.5);
+  for (const [k, v] of Object.entries(it.buffs || {})) sc += v * (BUFF_W[k] ?? 2);
+  return Math.round(sc * 10) / 10;
+}
+// how well an accessory's stats suit a class (0..1): share of its stat value in the class's useful stats
+export function statFit(it, cls) {
+  const W = CLASS_STAT_WEIGHTS[cls] || {}; let good = 0, all = 0;
+  for (const [k, v] of Object.entries(it.stats || {})) { all += v; if ((W[k] || 0) >= 1) good += v; }
+  return all ? good / all : 1;
 }

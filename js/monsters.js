@@ -1236,6 +1236,323 @@ BUILD.drake = (ctx) => {
   return 2.0;
 };
 
+// ---------- NEW KINDS: orcs, pixies, bandit crew ----------
+// Spawnable kinds (model id = key). Any def may set elite:true for the elite look (gold trim, golden aura, +15% size).
+export const MONSTER_KINDS = {
+  orc_grunt: { name: 'Orc Grunt', model: 'orc_grunt', color: 0x6f9a3c, accent: 0x8a3a2a, scale: 1.1, attack: 'melee' },
+  orc_shaman: { name: 'Orc Shaman', model: 'orc_shaman', color: 0x7aa04a, accent: 0x5a3a7a, glow: 0xa070ff, scale: 1.0, attack: 'caster', ranged: true },
+  orc_brute: { name: 'Orc Brute', model: 'orc_brute', color: 0x5e8a34, accent: 0x4a3a2a, scale: 1.45, attack: 'melee' },
+  pixie_sprite: { name: 'Pixie Sprite', model: 'pixie_sprite', color: 0xffb8dc, accent: 0x7ad8ff, glow: 0xa8f0ff, scale: 0.8, attack: 'caster', ranged: true },
+  thornpixie: { name: 'Thornpixie', model: 'thornpixie', color: 0x3e6a2a, accent: 0x5a2a4a, glow: 0xc8ff50, scale: 0.85, attack: 'melee' },
+  pixie_queen: { name: 'Pixie Queen', model: 'pixie_queen', color: 0xffd0ec, accent: 0xa070ff, glow: 0xffa8ff, scale: 1.35, elite: true, attack: 'caster', ranged: true },
+  bandit_cutthroat: { name: 'Bandit Cutthroat', model: 'bandit_cutthroat', color: 0x4a3a30, accent: 0xa82a2a, scale: 1.0, attack: 'melee' },
+  bandit_archer: { name: 'Bandit Archer', model: 'bandit_archer', color: 0x4a5a36, accent: 0x8a5a2a, scale: 1.0, attack: 'ranged', ranged: true },
+  bandit_captain: { name: 'Bandit Captain', model: 'bandit_captain', color: 0x6a1e24, accent: 0xd4a440, scale: 1.12, elite: true, attack: 'melee' },
+};
+export const KIND_ALIAS = { pixie_thorn: 'thornpixie', thorn_pixie: 'thornpixie', pixie: 'pixie_sprite', cutthroat: 'bandit_cutthroat', captain: 'bandit_captain' };
+const KIND_STYLE = { orc_grunt: 'orc', orc_shaman: 'orc_shaman', orc_brute: 'orc_brute', pixie_sprite: 'pixie', thornpixie: 'thornpixie', pixie_queen: 'pixie_queen', bandit_cutthroat: 'bandit', bandit_archer: 'bandit_archer', bandit_captain: 'captain' };
+const GOLD = () => tm(0xe8b84a), GOLDGLOW = () => tm(0x6a4a10, { emissive: 0xffc84a, ei: 0.5 });
+
+// ---- orcs ----
+const orcSkinTex = (c) => rep(paint(`morcskin${c}`, 128, 128, (x, w, h) => { // smooth skin: soft gradient, faint muscle shading, few freckles
+  const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(lighten(c, 0.12))); g.addColorStop(1, css(c, 0.88)); x.fillStyle = g; x.fillRect(0, 0, w, h);
+  const r = R(61);
+  for (let i = 0; i < 10; i++) { const px = r() * w, py = r() * h, rr = 18 + r() * 22, gg = x.createRadialGradient(px, py, 0, px, py, rr); const lt = i % 2; gg.addColorStop(0, lt ? 'rgba(255,255,230,0.10)' : 'rgba(0,20,0,0.10)'); gg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gg; x.fillRect(0, 0, w, h); }
+  x.fillStyle = css(c, 0.75); x.globalAlpha = 0.35; for (let i = 0; i < 14; i++) { x.beginPath(); x.arc(r() * w, r() * h, 0.8 + r() * 1.2, 0, 7); x.fill(); } x.globalAlpha = 1;
+}));
+function orcBase(ctx, o) {
+  const { body, parts, def } = ctx, b = o.bulk, c = new THREE.Color(def.color).lerp(new THREE.Color(0x7c8270), 0.35).getHex();
+  const skin = tm(0xffffff, { map: orcSkinTex(c) }), skinD = tm(darken(c, 0.68)), hair = tm(0x1a1410), leather = tm(0xffffff, { map: leatherTexM(0x5a3a22) }), lD = tm(0x2a1a10);
+  const tusk = tm(0xf4ecd8), eye = gl(o.eye ?? 0xff4a2a, 1.2), cloth = tm(def.accent, { side: DS }), trim = ctx.elite ? GOLD() : tm(0x6a6c72);
+  for (const [l] of legsRig(ctx, 0.22 * b, 0.9)) {
+    P(l, Q.cap(0.15 * b, 0.24, 10), leather, 0, -0.2, 0);
+    seg(l, [0, -0.42, 0.02], [0, -0.78, 0], 0.12 * b, 0.11 * b, skin, 9);
+    P(l, Q.rbox(0.24 * b, 0.13, 0.34 * b, 0.05), lD, 0, -0.84, 0.06);
+    P(l, Q.tor(0.12 * b, 0.025, 4, 10), lD, 0, -0.62, 0, PI / 2, 0, 0);
+  }
+  const T = grp(body, 0, 0.9, 0, o.hunch);
+  P(T, Q.sph(0.38 * b, 16, 12), skin, 0, 0.22, 0.02, 0, 0, 0, 1.05, 1, 0.92);
+  P(T, Q.sph(0.46 * b, 16, 12), skin, 0, 0.66, 0, 0, 0, 0, 1.18, 0.95, 0.85);
+  for (const s of [-1, 1]) P(T, Q.sph(0.17 * b, 10, 8), skin, s * 0.16 * b, 0.68, 0.3 * b, 0, 0, 0, 1.1, 0.8, 0.5); // pecs
+  P(T, Q.sph(0.24 * b, 12, 8), skin, 0, 0.9 + 0.12 * b, -0.12, 0, 0, 0, 1.6, 0.6, 1); // traps
+  P(body, Q.cyl(0.36 * b, 0.36 * b, 0.1, 16), lD, 0, 0.96, 0.02);
+  P(body, Q.sph(0.08, 10, 8), tm(0xe8dcc0), 0, 0.96, 0.36 * b); for (const s of [-1, 1]) N(P(body, Q.sph(0.022, 6, 4), lD, s * 0.03, 0.98, 0.36 * b + 0.07));
+  N(P(body, clothGeo(0.36 * b, 0.55, 0.25, 0.06, 21), cloth, 0, 0.94, 0.3 * b, -0.1, 0, 0));
+  N(P(body, clothGeo(0.44 * b, 0.6, 0.25, 0.08, 22), cloth, 0, 0.94, -0.3 * b, 0.1, PI, 0));
+  const H = parts.head = pv(body, 0, 1.64 + 0.44 * b, 0.2 + o.hunch * 0.55);
+  P(H, Q.sph(0.25, 16, 12), skin, 0, 0.04, 0, 0, 0, 0, 1.05, 0.95, 1);
+  P(H, Q.rbox(0.36, 0.17, 0.27, 0.07), skin, 0, -0.12, 0.08);
+  P(H, Q.rbox(0.34, 0.07, 0.1, 0.03), skinD, 0, 0.1, 0.2, 0.2, 0, 0);
+  P(H, Q.sph(0.07, 8, 6), skinD, 0, 0.0, 0.25, 0, 0, 0, 1.3, 0.8, 1);
+  N(P(H, Q.rbox(0.22, 0.025, 0.03, 0.01), tm(0x2a0a0a), 0, -0.1, 0.22));
+  for (const s of [-1, 1]) {
+    P(H, hornGeo(0.048, 0.24, -0.45), tusk, s * 0.12, -0.15, 0.2, -0.1, 0, -s * 0.18);
+    P(H, Q.cone(0.07, 0.36, 6), skin, s * 0.27, 0.06, -0.04, -0.5, 0, -s * 1.25, 1, 1, 0.4);
+    N(P(H, Q.sph(0.032, 8, 6), eye, s * 0.09, 0.04, 0.22, 0, s * 0.3, -s * 0.35, 1.3, 0.6, 0.5));
+  }
+  const arms = armsRig(ctx, 0.5 * b + 0.04, 1.5 + 0.3 * b, 0.1 + o.hunch * 0.25);
+  for (const [arm, s] of arms) {
+    P(arm, Q.sph(0.17 * b, 12, 8), skin, 0, 0, 0);
+    P(arm, Q.cap(0.12 * b, 0.26, 10), skin, 0, -0.24, 0);
+    P(arm, Q.cap(0.11 * b, 0.22, 10), skin, 0, -0.52, 0.02);
+    P(arm, L([[0.12 * b, -0.68], [0.125 * b, -0.52], [0.115 * b, -0.44]], 10), leather);
+    P(arm, Q.sph(0.12 * b, 10, 8), skinD, 0, -0.74, 0.03);
+  }
+  return { skin, skinD, hair, leather, lD, tusk, cloth, trim, H, T, b, handY: -0.74 };
+}
+function axeHead(w, iron, y0, size = 1, key = 'axe') {
+  const pts = [[0, 0.62], [0.1, 0.6], [0.3, 0.5], [0.36, 0.7], [0.33, 0.9], [0.26, 1.0], [0.1, 0.86], [0, 0.86]].map(([x, y]) => [x * size, y0 + (y - 0.62) * size]);
+  const g = shapeGeo(key + size + y0, pts, false);
+  P(w, g, iron, 0.03, 0, 0.025); P(w, g, iron, 0.03, 0, -0.025, 0, PI, 0, -1, 1, 1);
+}
+BUILD.orc_grunt = (ctx) => {
+  const { body, parts } = ctx, o = orcBase(ctx, { bulk: 1.0, hunch: 0.22 });
+  const iron = tm(0xffffff, { map: plateTexM(0x5a5c62, 0x3a3b40, 'og') }), ironD = tm(0x2e2f33), wood = tm(0xffffff, { map: barkTex(0x6a4a30) });
+  P(o.T, Q.box(0.07, 0.9, 0.03), o.lD, 0, 0.62, 0.36, 0, 0, 0.62); P(o.T, Q.box(0.07, 0.9, 0.03), o.lD, 0, 0.62, 0.36, 0, 0, -0.62);
+  P(o.T, Q.rbox(0.42, 0.34, 0.08, 0.03), iron, 0, 0.3, 0.36, -0.1, 0, 0);
+  for (const [x, y] of [[-0.16, 0.42], [0.16, 0.42], [-0.16, 0.18], [0.16, 0.18]]) N(P(o.T, Q.sph(0.025, 6, 4), o.trim, x, y, 0.41));
+  const A = parts.armL; // spiked iron pauldron
+  P(A, Q.sph(0.24, 14, 8, 0, PI * 2, 0, PI / 2), iron, -0.02, 0.04, 0, 0, 0, 0.4, 1.1, 0.8, 1);
+  P(A, Q.tor(0.2, 0.025, 4, 14), o.trim, -0.03, 0.02, 0, PI / 2, 0, 0.4);
+  for (let i = 0; i < 3; i++) P(A, Q.cone(0.04, 0.2, 5), ironD, -0.1 - i * 0.04, 0.16 - i * 0.04, -0.08 + i * 0.08, 0, 0, 0.7);
+  P(o.H, Q.sph(0.27, 14, 8, 0, PI * 2, 0, PI * 0.36), iron, 0, 0.07, -0.02); // iron skullcap
+  P(o.H, Q.tor(0.24, 0.02, 4, 14), o.trim, 0, 0.12, -0.02, PI / 2, 0, 0);
+  for (let i = 0; i < 4; i++) P(o.H, Q.cone(0.035, 0.2, 5), o.hair, 0, 0.3 - i * 0.02, -0.04 - i * 0.07, -0.5 - i * 0.25, 0, 0); // mohawk
+  const w = weaponMount(parts.armR, o.handY);
+  seg(w, [0, -0.3, 0], [0, 1.05, 0], 0.035, 0.03, wood, 6);
+  for (const y of [0.0, 0.9]) P(w, Q.cyl(0.042, 0.042, 0.06, 6), o.lD, 0, y, 0);
+  axeHead(w, iron, 0.78, 1.15);
+  N(P(w, Q.box(0.03, 0.32, 0.06), ctx.elite ? GOLD() : tm(0xc8ccd0), 0.4, 0.82, 0));
+  const sh = grp(parts.armL, -0.16, -0.48, 0, 0, 0, PI / 2); // round wooden shield
+  P(sh, Q.cyl(0.32, 0.32, 0.06, 16), wood); P(sh, Q.tor(0.32, 0.03, 4, 18), o.trim, 0, 0, 0, PI / 2, 0, 0); P(sh, Q.sph(0.08, 10, 8), o.trim, 0, -0.04, 0);
+  for (let i = 0; i < 3; i++) N(P(sh, Q.box(0.6, 0.015, 0.03), o.lD, 0, -0.035, -0.18 + i * 0.18));
+  return 2.4;
+};
+BUILD.orc_shaman = (ctx) => {
+  const { body, parts, def } = ctx, o = orcBase(ctx, { bulk: 0.88, hunch: 0.42, eye: def.glow ?? 0xa070ff });
+  const g = def.glow ?? def.accent, bone = tm(0xe8dcc0), boneD = tm(0xb0a48a), glowM = gl(g, 1.3), core = tm(0x111111, { emissive: g, ei: 1.2, pulse: [0.35, 3] }), hide = tm(0xffffff, { map: leatherTexM(0x6a4a2e), side: DS }), fur = tm(0xffffff, { map: furTex(0x5a4636) }), wood = tm(0xffffff, { map: barkTex(0x5a3e28) }), feather = tm(def.accent), white = tm(0xf0f0e8);
+  N(P(body, gk('shamanrobe', () => { const gg = new THREE.LatheGeometry([[0.36, 1.0], [0.42, 0.7], [0.5, 0.3], [0.56, 0.12]].map(([r, y]) => new THREE.Vector2(r, y)).reverse(), 16); const p = gg.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.15) { const a = Math.atan2(p.getZ(i), p.getX(i)); p.setY(i, 0.12 + Math.abs(Math.sin(a * 6)) * 0.12); } gg.computeVertexNormals(); return gg; }), hide));
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * PI * 2; P(o.T, Q.cone(0.1, 0.32, 5), fur, Math.sin(a) * 0.38, 0.95, Math.cos(a) * 0.32, PI + Math.cos(a) * 0.6, 0, -Math.sin(a) * 0.6); }
+  P(o.T, Q.tor(0.3, 0.015, 4, 16, PI), boneD, 0, 0.85, 0.16, 0.35, 0, PI);
+  for (let i = 0; i < 5; i++) { const a = PI * (0.25 + i * 0.125); P(o.T, Q.cone(0.022, 0.09, 5), bone, Math.cos(a) * 0.3, 0.85 - Math.sin(a) * 0.28, 0.24, PI, 0, 0); }
+  for (const s of [-1, 1]) for (let i = 0; i < 2; i++) N(P(o.H, Q.box(0.11, 0.018, 0.02), white, s * 0.15, -0.02 - i * 0.05, 0.21, 0, s * 0.5, 0)); // war paint
+  // horned beast-skull headdress with feathers
+  { const sk = tm(0xa89c86), skD = tm(0x6a5e4c), hole = tm(0x0c0806); // weathered horned beast skull worn over the brow
+    P(o.H, Q.sph(0.19, 14, 10), sk, 0, 0.3, 0.02, 0, 0, 0, 1.05, 0.72, 1.1);
+    P(o.H, Q.rbox(0.15, 0.1, 0.24, 0.05), sk, 0, 0.27, 0.22, 0.25, 0, 0); // long snout
+    P(o.H, Q.rbox(0.12, 0.05, 0.08, 0.02), skD, 0, 0.23, 0.34, 0.25, 0, 0);
+    for (const s of [-1, 1]) {
+      N(P(o.H, Q.sph(0.055, 8, 6), hole, s * 0.075, 0.34, 0.19, 0, 0, 0, 1, 0.85, 0.6)); // empty sockets
+      N(P(o.H, Q.sph(0.016, 6, 4), hole, s * 0.025, 0.27, 0.35)); // nostrils
+      P(o.H, tubeGeo('skhorn' + s, [[s * 0.12, 0.36, 0.02], [s * 0.32, 0.42, -0.06], [s * 0.46, 0.34, -0.22], [s * 0.44, 0.48, -0.38], [s * 0.36, 0.62, -0.4]], 0.05, 16, 6, 0.85), skD);
+    }
+    for (let i = 0; i < 4; i++) N(P(o.H, Q.cone(0.012, 0.04, 4), sk, -0.045 + i * 0.03, 0.2, 0.33, PI, 0, 0)); }
+  for (let i = 0; i < 5; i++) P(o.H, Q.cap(0.03, 0.26, 5), i % 2 ? feather : white, (i - 2) * 0.06, 0.42, -0.18, -0.7, 0, (i - 2) * 0.3, 1, 1, 0.35);
+  // bone staff with glowing skull gem
+  const w = weaponMount(parts.armR, o.handY, 0.2);
+  seg(w, [0, -0.6, 0], [0, 1.2, 0], 0.035, 0.03, wood, 6);
+  for (const y of [0.2, 0.5, 0.8]) P(w, Q.tor(0.04, 0.014, 4, 8), boneD, 0, y, 0, PI / 2, 0, 0);
+  P(w, Q.sph(0.11, 10, 8), bone, 0, 1.28, 0); for (const s of [-1, 1]) N(P(w, Q.sph(0.03, 6, 4), glowM, s * 0.04, 1.3, 0.09));
+  P(w, Q.ico(0.09, 1), core, 0, 1.46, 0); for (let i = 0; i < 3; i++) P(w, hornGeo(0.02, 0.22, 0.5), boneD, Math.cos(i * 2.1) * 0.07, 1.36, Math.sin(i * 2.1) * 0.07, 0.3 * Math.sin(i * 2.1), 0, -0.3 * Math.cos(i * 2.1));
+  for (let i = 0; i < 2; i++) P(w, Q.cap(0.025, 0.2, 5), feather, 0.05 - i * 0.1, 1.05, 0.04, 0, 0, 0.2 - i * 0.4, 1, 1, 0.4);
+  sparks(w, 8, [0.3, 0.4, 0.3, 0, 1.3, 0], g, 0.14 * ctx.S, 71, 1.2);
+  // carved totem on the back + orbiting rune stones
+  for (let i = 0; i < 3; i++) { P(body, Q.cyl(0.1, 0.11, 0.2, 8), wood, 0, 1.55 + i * 0.2, -0.42); N(P(body, Q.box(0.1, 0.03, 0.03), i === 2 ? glowM : tm(0xb03a2a), 0, 1.58 + i * 0.2, -0.32)); }
+  P(body, Q.box(0.5, 0.06, 0.08), wood, 0, 2.1, -0.42);
+  const ring = pv(body, 0, 1.1, 0); ring.userData.spin = 0.9;
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * PI * 2; P(ring, rockGeo(0.07, 72 + i, 0, 1, 1.4, 0.6), tm(0x6a6a70, { flat: true }), Math.cos(a) * 0.75, sin(i * 2) * 0.1, Math.sin(a) * 0.75); N(P(ring, Q.box(0.03, 0.08, 0.03), glowM, Math.cos(a) * 0.81, sin(i * 2) * 0.1, Math.sin(a) * 0.81)); }
+  return 2.45;
+};
+BUILD.orc_brute = (ctx) => {
+  const { body, parts } = ctx, o = orcBase(ctx, { bulk: 1.38, hunch: 0.32 });
+  const iron = tm(0xffffff, { map: plateTexM(0x55575d, 0x34353a, 'ob') }), ironD = tm(0x2a2b30), wood = tm(0xffffff, { map: barkTex(0x5a3e28) });
+  o.H.scale.setScalar(0.85);
+  P(o.H, Q.rbox(0.4, 0.14, 0.3, 0.05), iron, 0, -0.14, 0.1); for (const s of [-1, 1]) N(P(o.H, Q.sph(0.022, 6, 4), o.trim, s * 0.15, -0.14, 0.25));
+  for (const [A, s] of [[parts.armL, -1], [parts.armR, 1]]) {
+    P(A, Q.sph(0.3, 14, 8, 0, PI * 2, 0, PI / 2), iron, s * 0.03, 0.06, 0, 0, 0, -s * 0.4, 1.1, 0.8, 1);
+    for (let i = 0; i < 3; i++) P(A, Q.cone(0.05, 0.26, 5), ironD, s * (0.12 + i * 0.05), 0.22 - i * 0.05, -0.1 + i * 0.1, 0, 0, -s * 0.7);
+    P(A, Q.tor(0.15, 0.04, 5, 12), o.trim, 0, -0.38, 0, PI / 2, 0, 0);
+  }
+  for (let i = 0; i < 7; i++) P(o.T, Q.tor(0.06, 0.02, 4, 8), ironD, -0.35 + i * 0.11, 0.92 - i * 0.08, 0.36 - Math.abs(i - 3) * 0.02, 0, i % 2 ? PI / 2 : 0, 0.75); // chain
+  const w = weaponMount(parts.armR, o.handY); // two-handed spiked club
+  seg(w, [0, -0.35, 0], [0, 1.45, 0], 0.06, 0.17, wood, 8);
+  for (const y of [0.75, 1.2]) P(w, Q.cyl(0.16, 0.16, 0.08, 10), o.trim, 0, y, 0);
+  for (let i = 0; i < 9; i++) { const a = i * 2.2, y = 0.85 + (i % 4) * 0.15; P(w, Q.cone(0.035, 0.18, 4), ironD, Math.cos(a) * 0.15, y, Math.sin(a) * 0.15, Math.sin(a) * PI / 2, 0, -Math.cos(a) * PI / 2); }
+  return 2.75;
+};
+
+// ---- pixies ----
+function wingGeo(key, pts) { return shapeGeo('pxw' + key, pts); }
+const DRAGON_W = [[0, 0], [0.25, -0.1, 0.6, -0.06], [0.76, 0.06, 0.62, 0.2], [0.3, 0.26, 0, 0.06]];
+const BRAMBLE_W = [[0, 0], [0.2, -0.06], [0.38, -0.02], [0.5, -0.1], [0.62, 0.0], [0.7, 0.06], [0.55, 0.1], [0.5, 0.18], [0.36, 0.12], [0.22, 0.2], [0.1, 0.1]];
+const butterflyTex = (a, b, g) => paint(`mbfly${a}${b}${g}`, 128, 128, (x, w, h) => {
+  const gr = x.createRadialGradient(10, 64, 4, 10, 64, 130); gr.addColorStop(0, css(lighten(a, 0.5))); gr.addColorStop(0.6, css(a)); gr.addColorStop(1, css(b)); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+  x.strokeStyle = css(darken(b, 0.6)); x.lineWidth = 2; for (let i = 0; i < 6; i++) { x.beginPath(); x.moveTo(0, 64); x.quadraticCurveTo(60, 64 + (i - 2.5) * 20, 128, 64 + (i - 2.5) * 40); x.stroke(); }
+  for (const [cx, cy, r] of [[85, 40, 14], [95, 92, 10]]) { x.fillStyle = css(darken(b, 0.5)); x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); x.fillStyle = css(g); x.beginPath(); x.arc(cx, cy, r * 0.55, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(cx - 2, cy - 2, r * 0.2, 0, 7); x.fill(); }
+  x.fillStyle = css(darken(b, 0.5)); x.fillRect(0, 0, w, 3); x.fillRect(0, h - 3, w, 3);
+});
+function pixieBase(ctx, o) {
+  const { body, parts, def } = ctx, g = def.glow ?? def.accent;
+  parts.float = true;
+  const skin = tm(o.skin ?? 0xffe6da), dress = tm(def.color, o.dressFlat ? { flat: true } : {}), dressD = tm(darken(def.color, 0.75), o.dressFlat ? { flat: true } : {}), hair = tm(def.accent), glowM = gl(g, 1.2);
+  const q = o.queen ? 1.35 : 1;
+  for (const [l, s] of legsRig(ctx, 0.07, 0.55 * q)) { P(l, Q.cap(0.04 * q, 0.22 * q, 6), skin, 0, -0.16 * q, 0); P(l, hornGeo(0.05 * q, 0.16 * q, -0.6), dressD, 0, -0.32 * q, 0.02, PI / 2 - 0.4, 0, 0); }
+  P(body, Q.sph(0.14 * q, 12, 10), dress, 0, 0.72 * q, 0, 0, 0, 0, 1, 1.25, 0.9);
+  if (o.queen) P(body, L([[0.12, 1.02], [0.18, 0.9], [0.36, 0.5], [0.5, 0.2], [0.52, 0.16]], 20), tm(def.color, { side: DS }));
+  else for (let i = 0; i < 7; i++) { const a = (i / 7) * PI * 2; const pt = grp(body, Math.sin(a) * 0.1, 0.62, Math.cos(a) * 0.09, 0, a, 0); P(pt, Q.sph(0.1, 8, 6), i % 2 ? dress : dressD, 0, -0.06, 0.05, 0.6, 0, 0, 0.7, 1.4, 0.3); }
+  const H = parts.head = pv(body, 0, 0.92 * q, 0);
+  P(H, Q.sph(0.27, 18, 14), skin, 0, 0.16, 0);
+  P(H, Q.sph(0.29, 16, 12, 0, PI * 2, 0, PI * 0.55), hair, 0, 0.18, -0.02);
+  for (let i = -2; i <= 2; i++) P(H, hornGeo(0.06, 0.16, -0.4), hair, i * 0.07, 0.32, 0.18, 2.4, 0, i * 0.15);
+  cuteEyes(H, 0.1, 0.13, 0.22, 1.25, o.iris ?? 0x2a6ad8);
+  if (o.angry) for (const s of [-1, 1]) N(P(H, Q.rbox(0.1, 0.022, 0.02, 0.008), tm(0x1a0a10), s * 0.1, 0.26, 0.255, 0, 0, s * 0.45));
+  N(P(H, Q.tor(0.035, 0.01, 4, 8, PI), tm(0x8a2a3a), 0, 0.03, 0.26, 0, 0, o.angry ? 0 : PI));
+  for (const s of [-1, 1]) { N(P(H, Q.sph(0.035, 8, 6), tm(0xff8aa8, { opacity: 0.6 }), s * 0.16, 0.06, 0.21, 0, 0, 0, 1, 0.5, 0.3)); P(H, Q.cone(0.05, 0.16, 5), skin, s * 0.26, 0.2, -0.02, 0, 0, -s * 1.2, 1, 1, 0.4); }
+  for (const [arm, s] of armsRig(ctx, 0.15 * q, 0.84 * q)) { P(arm, Q.cap(0.035 * q, 0.2 * q, 6), skin, 0, -0.13 * q, 0); N(P(arm, Q.sph(0.045, 8, 6), o.handGlow ? glowM : skin, 0, -0.27 * q, 0)); }
+  parts.wingL = pv(body, -0.05, 0.8 * q, -0.1); parts.wingR = pv(body, 0.05, 0.8 * q, -0.1);
+  return { H, glowM, g, hair, dress, skin, q };
+}
+// wing plane stood upright behind the back, swept back and raised by rz; pixies flap it about Y
+function wingMount(w, s, rz, size, dy, geo, m) { const a = grp(grp(grp(w, 0, dy, 0, 0, s * 0.35, 0), 0, 0, 0, 0, 0, s * rz), 0, 0, 0, -PI / 2, 0, 0); a.scale.set(s * size, size, size); return P(a, geo, m); }
+function dragonflyWings(parts, m, size) {
+  for (const [w, s] of [[parts.wingL, -1], [parts.wingR, 1]]) for (const [rz, sz, dy] of [[0.9, 1, 0.02], [0.15, 0.85, -0.04]]) wingMount(w, s, rz, size * sz, dy, wingGeo('df', DRAGON_W), m);
+}
+BUILD.pixie_sprite = (ctx) => {
+  const o = pixieBase(ctx, { handGlow: true, iris: 0x2aa8c8 });
+  const wingM = tm(0xe0faff, { emissive: o.g, ei: 0.35, side: DS });
+  dragonflyWings(ctx.parts, wingM, 1.0);
+  for (const s of [-1, 1]) { P(o.H, tubeGeo('pxant' + s, [[s * 0.06, 0.4, 0.05], [s * 0.12, 0.55, 0.08], [s * 0.2, 0.6, 0.02]], 0.012, 6, 4), o.hair); N(P(o.H, Q.sph(0.04, 8, 6), o.glowM, s * 0.2, 0.6, 0.02)); }
+  P(o.H, Q.sph(0.07, 8, 6), tm(0xfff27a), 0.18, 0.36, 0.1, 0, 0, 0, 1, 0.5, 1); for (let i = 0; i < 5; i++) { const a = (i / 5) * PI * 2; P(o.H, Q.sph(0.05, 6, 4), tm(0xffffff), 0.18 + Math.cos(a) * 0.06, 0.37, 0.1 + Math.sin(a) * 0.06, 0, 0, 0, 1, 0.35, 1); }
+  sparks(ctx.body, 12, [0.9, 1.0, 0.9, 0, 0.4, 0], o.g, 0.12 * ctx.S, 81, 0.9);
+  return 1.45;
+};
+BUILD.thornpixie = (ctx) => {
+  const { parts, def } = ctx;
+  const o = pixieBase(ctx, { angry: true, iris: 0x8a1a2a, skin: 0xc8dca8, dressFlat: true });
+  const wingM = tm(darken(def.accent, 0.9), { emissive: def.accent, ei: 0.15, side: DS }), thorn = tm(0x2a1a10), vine = tm(0x2e4a1e);
+  for (const [w, s] of [[parts.wingL, -1], [parts.wingR, 1]]) for (const [rz, sz, dy] of [[0.85, 1.0, 0.02], [0.1, 0.8, -0.04]]) { const m0 = wingMount(w, s, rz, sz, dy, wingGeo('br', BRAMBLE_W), wingM); seg(m0.parent, [0, 0, 0], [0.65, 0, 0.02], 0.015, 0.006, thorn, 4); }
+  for (let i = 0; i < 7; i++) { const a = ((i - 3) / 3) * 1.2; P(o.H, Q.cone(0.025, 0.16, 4), thorn, Math.sin(a) * 0.24, 0.4 - Math.abs(i - 3) * 0.03, Math.cos(a) * 0.1 - 0.02, -0.2, 0, -a * 0.6); }
+  P(o.H, Q.tor(0.24, 0.02, 4, 14), vine, 0, 0.33, -0.02, PI / 2, 0, 0);
+  for (let i = 0; i < 4; i++) P(ctx.body, Q.cone(0.018, 0.09, 4), thorn, Math.cos(i * 1.6) * 0.13, 0.75 + (i % 2) * 0.08, Math.sin(i * 1.6) * 0.12, Math.sin(i * 1.6) * 1.2, 0, -Math.cos(i * 1.6) * 1.2);
+  const w = weaponMount(parts.armR, -0.27); // thorn spear
+  seg(w, [0, -0.3, 0], [0, 0.65, 0], 0.016, 0.014, vine, 5); P(w, hornGeo(0.04, 0.22, 0.1), thorn, 0, 0.64, 0);
+  for (let i = 0; i < 3; i++) P(w, Q.cone(0.012, 0.06, 4), thorn, 0.02, 0.1 + i * 0.18, 0, 0, 0, -1.2);
+  sparks(ctx.body, 8, [0.8, 0.9, 0.8, 0, 0.4, 0], def.glow ?? 0xc8ff50, 0.1 * ctx.S, 82, -0.7);
+  return 1.45;
+};
+BUILD.pixie_queen = (ctx) => {
+  const { parts, def, body } = ctx, gold = GOLD();
+  const o = pixieBase(ctx, { queen: true, iris: 0x8a3ad8 });
+  const wtex = tm(0xffffff, { map: butterflyTex(def.color, def.accent, def.glow ?? 0xffa8ff), side: DS });
+  const UP = [[0, 0], [0.2, 0.25, 0.55, 0.42], [0.95, 0.5, 1.0, 0.25], [1.0, 0.05, 0.6, 0.02], [0.3, 0.0, 0, 0]], LO = [[0, 0], [0.3, -0.05, 0.55, -0.15], [0.75, -0.3, 0.6, -0.48], [0.35, -0.5, 0.18, -0.3], [0.05, -0.1, 0, 0]];
+  for (const [w, s] of [[parts.wingL, -1], [parts.wingR, 1]]) { const a = grp(grp(w, 0, 0, 0, 0, s * 0.45, 0), 0, 0, 0, -PI / 2 + 0.25 + PI / 2, 0, 0); a.scale.set(s * 1.45, 1.45, 1.45); P(a, shapeGeo('qwu', UP, false), wtex); P(a, shapeGeo('qwl', LO, false), wtex); }
+  P(o.H, tubeGeo('qhair', [[0, 0.3, -0.15], [0, 0.05, -0.3], [0, -0.35, -0.3], [0, -0.6, -0.22]], 0.16, 12, 8, 0.5), o.hair);
+  P(o.H, Q.cyl(0.17, 0.15, 0.1, 10), gold, 0, 0.44, 0); for (let i = 0; i < 5; i++) { const a = (i / 5) * PI * 2; P(o.H, Q.cone(0.035, 0.16, 4), gold, Math.sin(a) * 0.15, 0.56, Math.cos(a) * 0.15); }
+  N(P(o.H, Q.ico(0.045, 0), gl(def.glow ?? 0xffa8ff, 1.3), 0, 0.46, 0.16));
+  P(body, Q.tor(0.2, 0.02, 4, 14), gold, 0, 1.0 * o.q, 0, PI / 2, 0, 0);
+  const w = weaponMount(parts.armR, -0.36, 0.6); // scepter
+  seg(w, [0, -0.15, 0], [0, 0.55, 0], 0.018, 0.018, gold, 6); P(w, Q.tor(0.07, 0.015, 4, 12), gold, 0, 0.62, 0); P(w, Q.ico(0.07, 1), tm(0x221133, { emissive: def.glow ?? 0xffa8ff, ei: 1.2, pulse: [0.4, 3] }), 0, 0.62, 0);
+  sparks(w, 6, [0.25, 0.3, 0.25, 0, 0.5, 0], def.glow ?? 0xffa8ff, 0.12 * ctx.S, 83, 1.5);
+  sparks(body, 22, [2.0, 1.8, 1.6, 0, 0.1, 0], def.glow ?? 0xffa8ff, 0.11 * ctx.S, 84, 0.4);
+  return 2.0;
+};
+
+// ---- bandit crew ----
+function humanBase(ctx, o) {
+  const { body, parts, def } = ctx;
+  const skin = tm(o.skin ?? 0xe0b08e), cloth = tm(darken(def.color, 0.9)), pants = tm(o.pants ?? 0x3a3028), leather = tm(0xffffff, { map: leatherTexM(o.leather ?? 0x5a3a26) }), lD = tm(0x2a1a12), hair = tm(o.hair ?? 0x3a2418);
+  for (const [l] of legsRig(ctx, 0.16, 0.95)) {
+    P(l, Q.cap(0.12, 0.3, 10), pants, 0, -0.22, 0);
+    P(l, L([[0.105, -0.9], [0.125, -0.66], [0.13, -0.5], [o.cuff ? 0.17 : 0.145, -0.38], [0.14, -0.36]], 12), o.bootM ?? leather);
+    P(l, Q.rbox(0.19, 0.11, 0.3, 0.05), lD, 0, -0.88, 0.05);
+  }
+  P(body, L([[0.27, 0.9], [0.28, 1.0], [0.25, 1.08], [0.3, 1.25], [0.35, 1.42], [0.34, 1.52], [0.26, 1.64], [0.1, 1.72]], 16), o.torso ?? cloth);
+  P(body, Q.cyl(0.3, 0.3, 0.08, 16), lD, 0, 1.02, 0);
+  P(body, Q.cyl(0.1, 0.12, 0.16, 10), skin, 0, 1.74, 0);
+  const H = parts.head = pv(body, 0, 1.97, 0);
+  P(H, Q.sph(0.24, 18, 14), skin); P(H, Q.sph(0.21, 14, 10), skin, 0, -0.08, 0.04, 0, 0, 0, 0.9, 0.8, 0.9);
+  cuteEyes(H, 0.09, 0.0, 0.2, 0.8, o.iris ?? 0x5a3a1a, 0.28);
+  for (const s of [-1, 1]) N(P(H, Q.rbox(0.09, 0.022, 0.02, 0.008), hair, s * 0.09, 0.09, 0.22, 0, 0, s * 0.22));
+  N(P(H, Q.rbox(0.07, 0.014, 0.02, 0.006), tm(0x8a3a2a), 0, -0.13, 0.21));
+  P(H, Q.cone(0.02, 0.05, 6), skin, 0, -0.04, 0.24, PI / 2, 0, 0);
+  for (const s of [-1, 1]) P(H, Q.sph(0.05, 8, 6), skin, s * 0.23, 0.0, 0, 0, 0, 0, 0.45, 1, 0.75);
+  if (!o.noHair) { P(H, Q.sph(0.255, 18, 12, 0, PI * 2, 0, PI * 0.5), hair, 0, 0.03, -0.02); for (let i = -2; i <= 2; i++) P(H, hornGeo(0.05, 0.16, -0.4), hair, i * 0.06, 0.18, 0.17, 2.3, 0, i * 0.15); }
+  for (const [arm, s] of armsRig(ctx, 0.42, 1.56)) {
+    P(arm, Q.cap(0.085, 0.22, 10), o.sleeve ?? cloth, 0, -0.17, 0);
+    P(arm, L([[0.075, -0.62], [0.095, -0.5], [0.09, -0.36], [0.08, -0.32]], 10), leather);
+    P(arm, Q.sph(0.075, 10, 8), o.glove ?? lD, 0, -0.66, 0);
+  }
+  return { skin, cloth, leather, lD, hair, H };
+}
+BUILD.bandit_cutthroat = (ctx) => {
+  const h = bandit(ctx), { body, parts, def } = ctx, red = tm(def.accent, { side: DS });
+  N(P(body, clothGeo(0.12, 0.5, 0.25, 0.02, 31), red, 0.26, 1.0, 0.12, 0.1, 0.4, 0.15)); // sash tail
+  P(body, Q.tor(0.305, 0.03, 4, 16), tm(def.accent), 0, 1.07, 0, PI / 2, 0, 0);
+  N(P(parts.head, Q.box(0.012, 0.12, 0.02), tm(0xb06a5a), -0.13, 0.05, 0.2, 0, 0, 0.3)); // scar
+  if (ctx.elite) P(body, Q.rbox(0.1, 0.09, 0.04, 0.02), GOLD(), 0, 1.02, 0.31);
+  return h;
+};
+BUILD.bandit_archer = (ctx) => {
+  const { body, parts, def } = ctx, o = humanBase(ctx, { hair: 0x5a3a20, iris: 0x2a6a3a });
+  const green = tm(def.color, { side: DS }), feather = tm(0xd84a2a), wood = tm(0xffffff, { map: barkTex(0x7a5232) }), string = tm(0xe8e0cc), trim = ctx.elite ? GOLD() : tm(def.accent);
+  P(body, gk('archvest', () => new THREE.LatheGeometry([[0.3, 1.04], [0.33, 1.25], [0.37, 1.42], [0.36, 1.53], [0.28, 1.62]].map(([r, y]) => new THREE.Vector2(r, y)), 14, 0.45, PI * 2 - 0.9)), tm(0xffffff, { map: leatherTexM(0x6a4a2a), side: DS }));
+  N(P(body, clothGeo(0.6, 0.75, 0.2, 0.1, 33), green, 0, 1.62, -0.27, 0.1, 0, 0)); // short hooded cape
+  P(body, L([[0.16, 1.78], [0.3, 1.68], [0.42, 1.5], [0.44, 1.45]], 16), green);
+  P(o.H, Q.sph(0.262, 16, 10, 0, PI * 2, PI * 0.52, PI * 0.33), tm(darken(def.color, 0.8))); // face scarf
+  // feathered cap
+  P(o.H, Q.sph(0.27, 14, 8, 0, PI * 2, 0, PI * 0.4), green, 0, 0.05, -0.02, -0.15, 0, 0, 1, 1.1, 1.15);
+  P(o.H, Q.cone(0.12, 0.3, 8), green, 0, 0.26, -0.18, -1.1, 0, 0);
+  P(o.H, Q.cap(0.025, 0.4, 5), feather, 0.14, 0.32, -0.12, -0.9, 0, -0.35, 1, 1, 0.3);
+  P(body, Q.box(0.06, 0.8, 0.03), o.lD, 0, 1.3, 0.31, 0, 0, -0.62);
+  // quiver with arrows
+  const qv = grp(body, -0.14, 1.32, -0.3, 0, 0, 0.4);
+  P(qv, L([[0.09, -0.3], [0.11, 0], [0.11, 0.24], [0.12, 0.26]], 12), o.leather); P(qv, Q.tor(0.115, 0.018, 4, 10), trim, 0, 0.24, 0, PI / 2, 0, 0);
+  for (let i = 0; i < 5; i++) { seg(qv, [(i - 2) * 0.03, 0.1, (i % 2) * 0.03], [(i - 2) * 0.035, 0.45, (i % 2) * 0.03], 0.008, 0.008, wood, 4); N(P(qv, Q.box(0.05, 0.09, 0.005), feather, (i - 2) * 0.035, 0.42, (i % 2) * 0.03)); }
+  // longbow in the left hand (long axis along local Z so it stands up when the arm is raised)
+  const bw = grp(parts.armL, 0, -0.66, 0.02);
+  const arc = []; for (let i = 0; i <= 8; i++) { const z = -0.62 + i * 0.155, k = z / 0.62; arc.push([0, 0.2 * k * k, z]); }
+  P(bw, tubeGeo('longbow', arc, 0.022, 16, 5, 0), wood);
+  for (const z of [-0.62, 0.62]) P(bw, Q.sph(0.028, 6, 4), trim, 0, 0.2, z);
+  seg(bw, [0, 0.2, -0.62], [0, 0.2, 0.62], 0.006, 0.006, string, 3);
+  P(bw, Q.cyl(0.03, 0.03, 0.14, 6), o.lD, 0, 0, 0, PI / 2, 0, 0);
+  return 2.45;
+};
+BUILD.bandit_captain = (ctx) => {
+  const { body, parts, def } = ctx, gold = GOLD();
+  const coatM = tm(def.color, { side: DS }), coat = tm(def.color), dark = tm(0x1a1214), sash = tm(0x2a3a7a, { side: DS }), white = tm(0xf4efe6), steel = tm(0xd8dee4);
+  const o = humanBase(ctx, { hair: 0x1e1410, iris: 0x3a2a1a, torso: tm(0xf0e8dc), sleeve: coat, cuff: true, bootM: tm(0x2a1a12), glove: tm(0x2a1a12), pants: 0x2e2a30 });
+  // long coat: shoulders + body + tails
+  P(body, gk('capcoat', () => new THREE.LatheGeometry([[0.29, 0.98], [0.32, 1.2], [0.37, 1.42], [0.37, 1.54], [0.28, 1.66], [0.14, 1.74]].map(([r, y]) => new THREE.Vector2(r, y)), 16, 0.55, PI * 2 - 1.1)), coatM);
+  for (const [x, ry] of [[-0.2, -0.5], [0.2, 0.5], [0, PI]]) N(P(body, clothGeo(x ? 0.32 : 0.5, 0.82, 0.08, 0.08, 34), coatM, x, 1.02, x ? 0.12 : -0.28, 0.08, ry, 0));
+  for (const s of [-1, 1]) { P(body, Q.box(0.05, 0.66, 0.03), gold, s * 0.14, 1.3, 0.31, 0, s * 0.3, 0); for (let i = 0; i < 3; i++) N(P(body, Q.sph(0.022, 6, 4), gold, s * 0.17, 1.12 + i * 0.13, 0.32)); }
+  N(P(body, clothGeo(0.12, 0.45, 0.2, 0.02, 35), sash, -0.27, 1.02, 0.1, 0.1, -0.4, -0.1)); P(body, Q.tor(0.31, 0.035, 4, 16), tm(0x2a3a7a), 0, 1.04, 0, PI / 2, 0, 0);
+  P(body, Q.cone(0.1, 0.12, 6), white, 0, 1.6, 0.24, -0.3, 0, PI); // jabot
+  for (const s of [-1, 1]) { P(parts[s < 0 ? 'armL' : 'armR'], Q.sph(0.16, 12, 8, 0, PI * 2, 0, PI / 2), coat, 0, 0.0, 0, 0, 0, -s * 0.35, 1.1, 0.7, 1); P(parts[s < 0 ? 'armL' : 'armR'], Q.tor(0.14, 0.02, 4, 12), gold, 0, -0.04, 0, PI / 2, 0, -s * 0.35); for (let i = 0; i < 4; i++) N(P(parts[s < 0 ? 'armL' : 'armR'], Q.cyl(0.006, 0.006, 0.08, 3), gold, s * (0.06 + i * 0.03), -0.04, 0.1, 0, 0, 0)); }
+  // face: eyepatch + moustache
+  P(o.H, Q.tor(0.245, 0.012, 4, 16), dark, 0, 0.02, 0, 0.2, 0, -0.35); P(o.H, Q.sph(0.05, 8, 6), dark, -0.09, 0.0, 0.22, 0, 0, 0, 1, 1.1, 0.4);
+  for (const s of [-1, 1]) P(o.H, hornGeo(0.025, 0.13, -0.5), o.hair, s * 0.03, -0.09, 0.23, 0, 0, s * 1.9);
+  // tricorn hat with plume
+  P(o.H, gk('tricorn', () => { const gg = new THREE.CylinderGeometry(0.42, 0.42, 0.03, 18, 1); const p = gg.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), r = Math.hypot(p.getX(i), p.getZ(i)); p.setY(i, p.getY(i) + Math.pow(Math.abs(Math.sin(a * 1.5 + PI / 4)), 2) * r * 0.45); } gg.computeVertexNormals(); return gg; }), dark, 0, 0.18, 0);
+  P(o.H, Q.sph(0.23, 14, 8, 0, PI * 2, 0, PI / 2), dark, 0, 0.18, 0, 0, 0, 0, 1, 1.05, 1);
+  P(o.H, Q.tor(0.4, 0.015, 4, 20), gold, 0, 0.2, 0, PI / 2, 0, 0);
+  P(o.H, tubeGeo('plume', [[0.15, 0.3, -0.05], [0.3, 0.45, -0.2], [0.35, 0.35, -0.45]], 0.05, 10, 6, 0.7), tm(0xd83a3a));
+  N(P(o.H, Q.ico(0.035, 0), gold, 0.15, 0.3, 0.05));
+  // cutlass with gold basket hilt
+  const w = weaponMount(parts.armR, -0.66);
+  P(w, hornGeo(0.06, 0.9, 0.22), steel, 0, 0.1, 0, 0, 0, 0, 1, 1, 0.28);
+  P(w, Q.tor(0.07, 0.015, 4, 10, PI), gold, 0, 0.02, 0.0, 0, PI / 2, 0); P(w, Q.rbox(0.2, 0.035, 0.05, 0.015), gold, 0, 0.08, 0); P(w, Q.cyl(0.024, 0.024, 0.14, 6), dark, 0, -0.03, 0);
+  return 2.55;
+};
+
+// generic elite hook: golden ground aura + rising motes (any kind, def.elite)
+function eliteAura(ctx, h) {
+  const { body } = ctx, R0 = Math.min(1.1, Math.max(0.45, h * 0.36)), ring = tm(0x3a2a08, { emissive: 0xffc84a, ei: 1.0 });
+  const g = grp(body, 0, 0, 0, 0, 0, 0, R0);
+  N(P(g, Q.tor(1, 0.035, 4, 36), ring, 0, 0.03, 0, PI / 2, 0, 0)); N(P(g, Q.tor(0.76, 0.02, 4, 30), ring, 0, 0.03, 0, PI / 2, 0, 0));
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * PI * 2; N(P(g, Q.box(0.05, 0.02, 0.2), ring, Math.cos(a) * 0.88, 0.03, Math.sin(a) * 0.88, 0, -a, 0)); }
+  sparks(body, 14, [R0 * 2, h * 0.7, R0 * 2, 0, 0.1, 0], 0xffd86a, 0.1 * ctx.S, 91, 0.5);
+}
+
 // ---------- dispatch / template / instancing ----------
 function pick(def) {
   const n = (def.name || '').toLowerCase();
@@ -1252,7 +1569,7 @@ function pick(def) {
     case 'treant': return def.boss ? grimmoss : sapling;
     case 'spider': return spider;
     case 'yeti': return def.tusks ? troll : snowmaul;
-    default: return BUILD[def.model] || BUILD.blob;
+    default: return BUILD[def.model] || BUILD[def.kind] || BUILD.blob;
   }
 }
 const STYLE = new Map([[hollowfrost, 'hollowfrost'], [skeleton, 'skeleton'], [bandit, 'bandit'], [frostKnight, 'knight'], [gnoll, 'gnoll'], [imp, 'imp'], [thrall, 'thrall'], [vulkra, 'vulkra'], [golem, 'golem'], [grimmoss, 'grimmoss'], [sapling, 'sapling'], [spider, 'spider'], [troll, 'troll'], [snowmaul, 'snowmaul']]);
@@ -1260,17 +1577,21 @@ const tplCache = new Map();
 function build(def) {
   const root = new THREE.Group(), body = new THREE.Group(); body.userData.isBody = true; root.add(body);
   const parts = { legs: [] };
-  const ctx = { def, body, parts, S: def.scale || 1 };
+  const kd = MONSTER_KINDS[def.model] || MONSTER_KINDS[KIND_ALIAS[def.kind] || def.kind];
+  if (kd) def = { ...kd, ...def, model: kd.model, color: def.color ?? kd.color, accent: def.accent ?? kd.accent, glow: def.glow ?? kd.glow, ranged: def.ranged ?? kd.ranged };
+  const elite = !!def.elite && !def.boss, s0 = def.scale || 1, sc = elite && !kd?.elite ? Math.max(s0, Math.min(s0 * 1.15, 1.9)) : s0; // elite bonus never pushes past 1.9x
+  const ctx = { def, body, parts, S: sc, elite };
   const fn = pick(def), h = fn(ctx);
+  if (elite) eliteAura(ctx, h);
   const n = (def.name || '').toLowerCase();
   const style = def.model === 'flyer' ? (def.wings ? 'harpy' : /wisp/.test(n) ? 'wisp' : (/rime|wraith/.test(n) || def.ranged) ? 'wraith' : 'shade')
-    : def.model === 'quad' ? (def.tusks ? 'boar' : 'wolf') : (STYLE.get(fn) || def.model);
+    : def.model === 'quad' ? (def.tusks ? 'boar' : 'wolf') : (KIND_STYLE[def.model] || STYLE.get(fn) || def.model);
   parts.legs.forEach((l, i) => { l.userData.pivot = true; l.userData.part = 'leg#' + i; });
   for (const k of ['head', 'armL', 'armR', 'legL', 'legR', 'wingL', 'wingR']) if (parts[k]) { parts[k].userData.pivot = true; parts[k].userData.part = k; }
   const inverses = skinBuild(body, def.outline !== false);
-  body.scale.setScalar(def.scale || 1);
+  body.scale.setScalar(sc);
   const flags = {}; if (parts.float) flags.float = true; if (parts.humanoid || parts.legL) flags.humanoid = true;
-  return { root, kind: def.model, height: h * (def.scale || 1), flags, inverses, style, boss: !!def.boss, ranged: !!def.ranged, S: def.scale || 1 };
+  return { root, kind: def.model, height: h * sc, flags, inverses, style, boss: !!def.boss, elite, ranged: !!def.ranged, S: sc };
 }
 function instantiate(t) {
   const root = t.root.clone(true), parts = { legs: [], ...t.flags }, bones = [], spins = [], detail = [], fx = []; let body = null, main = null;
@@ -1287,11 +1608,11 @@ function instantiate(t) {
   const skel = new THREE.Skeleton(bones, t.inverses);
   root.traverse((o) => { if (o.isSkinnedMesh) { o.bind(skel, o.bindMatrix); o.raycast = noRay; } });
   if (main) main.onBeforeRender = () => { const tt = performance.now() * 0.001; U.uTime.value = tt; for (const [b, sp] of spins) b.rotation.y = tt * sp; };
-  root.userData = { parts, kind: t.kind, height: t.height, body, lod: { detail }, style: t.style, boss: t.boss, ranged: t.ranged, baseScale: t.S, fx };
+  root.userData = { parts, kind: t.kind, height: t.height, body, lod: { detail }, style: t.style, boss: t.boss, elite: t.elite, ranged: t.ranged, baseScale: t.S, fx };
   return root;
 }
 export function buildMonster(def) {
-  const key = (def.name || '') + '|' + def.model + '|' + (def.outline !== false) + '|' + (def.scale || 1) + '|' + (def.color ?? '');
+  const key = (def.name || '') + '|' + (def.model || def.kind) + '|' + (def.outline !== false) + '|' + (def.scale || 1) + '|' + (def.color ?? '') + '|' + (def.accent ?? '') + '|' + !!def.elite;
   let t = tplCache.get(key);
   if (!t) { t = build(def); tplCache.set(key, t); }
   return instantiate(t);
@@ -1301,8 +1622,8 @@ export function buildMonster(def) {
 // st = {t, moving, atk (0..1 swing progress), hit (0..1 flinch), dead, deadT}. Pure math on existing bones; no allocation.
 const PI = Math.PI, sin = Math.sin, cos = Math.cos, abs = Math.abs, clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x), ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
 const BONE_KEYS = ['head', 'armL', 'armR', 'legL', 'legR', 'wingL', 'wingR', 'tail'];
-const GOLEMS = { golem: 1, vulkra: 1 }, TREES = { sapling: 1, grimmoss: 1 }, HEAVY = { golem: 1, vulkra: 1, troll: 1, snowmaul: 1, grimmoss: 1, sapling: 1 };
-const GHOSTS = { wisp: 1, wraith: 1, shade: 1 };
+const GOLEMS = { golem: 1, vulkra: 1 }, TREES = { sapling: 1, grimmoss: 1 }, HEAVY = { golem: 1, vulkra: 1, troll: 1, snowmaul: 1, grimmoss: 1, sapling: 1, orc_brute: 1 };
+const GHOSTS = { wisp: 1, wraith: 1, shade: 1, pixie: 1, thornpixie: 1, pixie_queen: 1 };
 function resetPose(P, B, S) {
   B.position.set(0, 0, 0); B.rotation.set(0, 0, 0); B.scale.setScalar(S);
   for (let i = 0; i < BONE_KEYS.length; i++) { const o = P[BONE_KEYS[i]]; if (o) { o.rotation.set(0, 0, 0); o.scale.setScalar(1); } }
@@ -1411,6 +1732,24 @@ export function animateMonster(root, st) {
       if (P.head) { P.head.rotation.x = -0.3 * hold + 0.2 * sk + sin(t * 0.9) * 0.05; P.head.rotation.y = sin(t * 0.5) * 0.3 * (1 - hold); }
       break;
     }
+    // ---------------- pixies: hover, flit, buzzing wings ----------------
+    case 'pixie': case 'thornpixie': case 'pixie_queen': {
+      const q = sty === 'pixie_queen', thorn = sty === 'thornpixie';
+      B.position.y = (q ? 0.3 : 0.32) + sin(t * (q ? 1.8 : 3.1)) * (q ? 0.08 : 0.08) + (q ? 0 : sin(t * 7.3) * 0.035);
+      B.position.x = q ? sin(t * 0.7) * 0.08 : sin(t * 1.3) * 0.2 + sin(t * 3.7) * 0.06;
+      B.rotation.z = q ? sin(t * 1.2) * 0.04 : -cos(t * 1.3) * 0.16; B.rotation.y = q ? sin(t * 0.6) * 0.2 : sin(t * 0.9) * 0.15;
+      B.rotation.x = mv ? 0.3 : 0;
+      const fl = sin(t * (q ? 6 : 28)) * (q ? 0.35 : 0.45);
+      if (P.wingL) { P.wingL.rotation.y = fl + 0.4 * hold; P.wingR.rotation.y = -fl - 0.4 * hold; }
+      if (P.legL) { P.legL.rotation.x = sin(t * 2.1) * 0.25 + (mv ? 0.4 : 0); P.legR.rotation.x = sin(t * 2.1 + 1.3) * 0.25 + (mv ? 0.4 : 0); }
+      if (P.head) { P.head.rotation.z = sin(t * 1.7) * 0.1; P.head.rotation.y = sin(t * 0.8) * 0.25 * (1 - hold); }
+      if (P.armL) { P.armL.rotation.z = -0.35 - sin(t * 3) * 0.1; P.armR.rotation.z = 0.35 + sin(t * 3) * 0.1; }
+      if (p > 0) {
+        if (thorn) { B.rotation.x = -0.35 * hold + 0.75 * sk; B.position.z = 0.75 * sk - 0.15 * hold; B.position.y += 0.25 * hold - 0.3 * sk; P.armR.rotation.x = -1.3 * hold - 1.5 * sk; }
+        else { const c = Math.max(hold, sk); P.armL.rotation.x = -2.3 * c; P.armR.rotation.x = -2.3 * c - (q ? 0.4 * hold : 0); P.armL.rotation.z = -0.6 * hold; P.armR.rotation.z = 0.6 * hold; B.position.y += 0.2 * hold; if (!q) B.rotation.y += PI * 2 * k1; if (P.head) P.head.rotation.x = -0.3 * hold; }
+      }
+      break;
+    }
     // ---------------- drakes ----------------
     case 'drake': {
       const br = sin(t * 2.2);
@@ -1433,6 +1772,11 @@ export function animateMonster(root, st) {
       const br = sin(t * (heavy ? 1.3 : 2));
       // idle stances
       if (!mv) switch (sty) {
+        case 'orc': B.rotation.x = 0.04; B.position.y = sin(t * 2.2) * 0.012; P.armR.rotation.x = -0.25 + br * 0.04; P.armL.rotation.x = -0.25; if (P.head) P.head.rotation.y = sin(t * 0.6) * 0.35; break;
+        case 'orc_shaman': B.rotation.z = sin(t * 1.4) * 0.06; if (P.head) P.head.rotation.x = sin(t * 2.8) * 0.08; P.armR.rotation.x = -0.3 + sin(t * 1.4) * 0.08; P.armL.rotation.x = -0.7; P.armL.rotation.z = -0.3 + sin(t * 2.8) * 0.18; break;
+        case 'orc_brute': B.scale.set(S * (1 + 0.03 * br), S * (1 - 0.012 * br), S * (1 + 0.025 * br)); P.armR.rotation.x = -0.45 + br * 0.05; P.armL.rotation.x = br * 0.08; if (P.head) P.head.rotation.y = sin(t * 0.4) * 0.3; break;
+        case 'bandit_archer': P.armL.rotation.x = -0.45; P.armR.rotation.x = -0.15; P.legL.rotation.x = 0.15; P.legR.rotation.x = -0.1; if (P.head) P.head.rotation.y = sin(t * 0.55) * 0.5; break;
+        case 'captain': P.armL.rotation.x = 0.25; P.armL.rotation.z = -0.6; P.armR.rotation.x = -0.4 + br * 0.03; B.rotation.y = 0.12; if (P.head) { P.head.rotation.x = -0.06; P.head.rotation.y = sin(t * 0.35) * 0.3; } break;
         case 'imp': B.position.y = abs(sin(t * 4)) * 0.07; if (P.head) P.head.rotation.z = sin(t * 1.5) * 0.15; P.armL.rotation.z = -0.2 - abs(sin(t * 4)) * 0.2; P.armR.rotation.x = -0.4; if (P.tail) P.tail.rotation.y = sin(t * 3) * 0.5; break;
         case 'bandit': B.position.y = -0.04 + br * 0.01; P.armR.rotation.x = -0.55; P.armL.rotation.x = -0.4; P.armR.rotation.z = 0.15; P.armL.rotation.z = -0.15; P.legL.rotation.x = 0.25; P.legR.rotation.x = -0.15; if (P.head) P.head.rotation.y = sin(t * 0.7) * 0.45; break;
         case 'skeleton': if (P.head) { P.head.rotation.z = sin(t * 9) * 0.04 + sin(t * 0.8) * 0.12; P.head.rotation.x = sin(t * 13) * 0.02; } B.rotation.z = sin(t * 1.1) * 0.03; P.armL.rotation.x = sin(t * 7) * 0.04; break;
@@ -1448,10 +1792,16 @@ export function animateMonster(root, st) {
       if (P.wingL) { const fl = sin(t * 16) * 0.35; P.wingL.rotation.z = fl; P.wingR.rotation.z = -fl; }
       // attacks
       if (p > 0) {
-        if (GOLEMS[sty] || sty === 'snowmaul' || sty === 'grimmoss') { // two-arm overhead slam
+        if (GOLEMS[sty] || sty === 'snowmaul' || sty === 'grimmoss' || sty === 'orc_brute') { // two-arm overhead slam
           const a = -2.7 * hold + 0.4 * sk; P.armL.rotation.x = a; P.armR.rotation.x = a; P.armL.rotation.z = -0.2 * hold; P.armR.rotation.z = 0.2 * hold;
           B.rotation.x = -0.18 * hold + 0.28 * sk; B.position.y += 0.08 * hold - 0.06 * sk; if (P.head) P.head.rotation.x = -0.3 * hold + 0.3 * sk;
-        } else if (sty === 'gnoll') { // lunging claw swipe
+        } else if (sty === 'orc_shaman') { // raise the staff, then thrust the spell forward
+          P.armR.rotation.x = -2.6 * hold - 1.3 * sk; P.armL.rotation.x = -1.6 * hold - 1.0 * sk; P.armL.rotation.z = -0.5 * hold; B.rotation.x = -0.15 * hold + 0.15 * sk; B.rotation.z = 0; if (P.head) P.head.rotation.x = -0.3 * hold + 0.1 * sk;
+        } else if (sty === 'bandit_archer') { // draw, aim, loose
+          const aim = p < A ? ease(p / A) : 1 - k2;
+          P.armL.rotation.x = -1.55 * aim; P.armL.rotation.z = 0; P.armR.rotation.x = -1.45 * aim + 0.35 * k1 * (1 - k2); P.armR.rotation.z = -0.55 * aim * (1 - k1); P.armR.rotation.y = 0.4 * aim;
+          B.rotation.y = 0.3 * aim; if (P.head) P.head.rotation.y = -0.25 * aim;
+        } else if (sty === 'gnoll' || sty === 'captain') { // lunging swipe / cutlass slash
           P.armR.rotation.x = -1.3 * (hold + sk); P.armR.rotation.z = 1.0 * hold - 0.6 * sk; P.armR.rotation.y = 1.2 * sk; P.armL.rotation.x = -0.6 * hold;
           B.position.z = 0.4 * sk; B.rotation.y = 0.4 * hold - 0.5 * sk; B.rotation.x = 0.15 * sk; if (P.head) P.head.rotation.x = 0.3 * sk;
         } else if (sty === 'bandit') { // double stab
