@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Embervale model gallery</title>
+<meta name="claude:search" content="A turntable gallery of the 3D character and monster models for the Embervale Online fantasy MMORPG. Flip through heroes in each class and gear set, townsfolk NPCs, field monsters and dungeon bosses, each spinning on a stone pedestal. Cel-shaded anime style with outlines, like a model viewer or bestiary.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Nunito+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a game's art showcase, warm and celebratory
+   IDEA: a bestiary / hero codex: one model on a lit pedestal, flip through entries
+   PICTURE: the live 3D model itself fills most of the screen
+   COLOUR and TYPE: Embervale leather-dark, gold trim, ember glow; Cinzel titles, Nunito Sans UI
+   LAYOUT: category chips on top, model centre, name card and prev/next at the bottom */
+:root{color-scheme:dark;--bg:#120c08;--ink:#f3e9d8;--soft:#b9a78e;--line:#5a4430;--gold:#e0b25a;--gold2:#f5d58a}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.4 "Nunito Sans",system-ui,sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#cv{position:fixed;inset:0;touch-action:none}
+#cv canvas{display:block;width:100%;height:100%}
+header{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 16px 10px;display:flex;flex-direction:column;align-items:center;gap:10px;background:linear-gradient(#120c08ee,#120c0800);pointer-events:none}
+header h1{font:800 clamp(20px,4vw,30px)/1.05 Cinzel,Georgia,serif;margin:0;background:linear-gradient(#fff2c8,#e0b25a 60%,#a86a2a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;pointer-events:auto}
+.chip{min-height:40px;padding:6px 14px;border-radius:20px;border:1px solid var(--line);background:#1d1510cc;color:var(--soft);font:800 14px "Nunito Sans",sans-serif;cursor:pointer}
+.chip[aria-pressed=true]{background:linear-gradient(#f0b85a,#b8762a);color:#2a1608;border-color:#f5d58a}
+.chip:focus-visible,.nav:focus-visible{outline:3px solid var(--gold2);outline-offset:2px}
+footer{position:fixed;left:0;right:0;bottom:0;padding:10px 16px calc(16px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;gap:14px;background:linear-gradient(#120c0800,#120c08ee)}
+.nav{width:52px;height:52px;border-radius:50%;border:2px solid var(--gold);background:radial-gradient(circle at 50% 35%,#4a3626,#1a120c);color:var(--gold2);font-size:22px;cursor:pointer;flex:none}
+.card{text-align:center;min-width:0;flex:0 1 380px}
+.card b{display:block;font:800 clamp(18px,3.4vw,24px)/1.1 Cinzel,Georgia,serif;color:var(--gold2)}
+.card span{display:block;color:var(--soft);font-size:14px;margin-top:3px}
+.card small{display:block;color:var(--soft);font-size:13px;margin-top:2px;opacity:.8}
+#hint{position:fixed;right:14px;top:calc(110px + env(safe-area-inset-top));font-size:13px;color:var(--soft);opacity:.75;pointer-events:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;font:800 18px Cinzel,serif;color:var(--gold2);background:var(--bg)}
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="cv"></div>
+<header><h1>Embervale Model Gallery</h1><div class="chips" id="chips"></div></header>
+<div id="hint">Drag to spin · pinch or scroll to zoom</div>
+<footer><button class="nav" id="prev" aria-label="Previous model">◀</button><div class="card" aria-live="polite"><b id="nm"></b><span id="sub"></span><small id="idx"></small></div><button class="nav" id="next" aria-label="Next model">▶</button></footer>
+<div id="load">Kindling the embers…</div>
+<script type="module">
+import * as THREE from 'three';
+import * as D from './js/data.js';
+import * as MODELS from './js/models.js';
+import { buildHumanoid, animate, mat } from './js/models.js';
+import { buildMonster } from './js/monsters.js';
+{
+const $ = (id) => document.getElementById(id);
+const tierCol = [0x9a9a9a, 0xb0b8c0, 0xd0d8e0, 0x6a6a8a, 0xff8a4a];
+const heroLook = (cls, tier, opts = {}) => { // tier: -1 starter, 0..2 = blue set tier
+  const C = D.CLASSES[cls], set = tier >= 0 ? D.SETS[cls][tier] : null;
+  return { top: set ? set.color : C.color, pants: set ? set.color : 0x4a3a2a, boots: set ? new THREE.Color(set.color).multiplyScalar(0.7).getHex() : 0x3a2a1a, trim: C.trim, armor: C.armor,
+    head: tier >= 0 ? C.head : null, headColor: set ? set.color : null, weapon: C.weapon, weaponColor: tierCol[tier + 2] ?? 0x9a9a9a, weaponGlow: tier >= 1 ? (tier === 2 ? 0xff4a8a : 0x4ac8ff) : null,
+    shoulders: cls === 'fighter', cape: cls !== 'archer' ? { fighter: 0x8a1a1a, cleric: 0x2a5aa8, mage: 0x3a1a6a }[cls] : null, outline: true, ...opts };
+};
+const HAIR = [0xd8322a, 0xf0c850, 0x1a1420, 0x8a4ad8, 0xff8ab8, 0xd8dce8];
+const entries = { Heroes: [], Townsfolk: [], Mounts: [], Monsters: [], Bosses: [] };
+Object.entries(D.CLASSES).forEach(([k, C], i) => {
+  entries.Heroes.push({ name: `${C.name}`, sub: 'Starter gear', make: () => buildHumanoid(heroLook(k, -1, { hair: HAIR[i], hairStyle: ['spiky', 'long', 'pony', 'spiky'][i], seed: i })) });
+  D.SETS[k].forEach((S, t) => entries.Heroes.push({ name: `${C.name}`, sub: `${S.name} · Lv ${S.lvl} set${t ? ' · enhanced weapon' : ''}`, make: () => buildHumanoid(heroLook(k, t, { hair: HAIR[(i + t + 1) % 6], hairStyle: ['spiky', 'long', 'pony'][(i + t) % 3], seed: i + t })) }));
+});
+Object.entries(D.NPCS).forEach(([id, N]) => entries.Townsfolk.push({ name: N.name, sub: N.title, make: () => buildHumanoid({ top: N.look.robe, pants: 0x3a2a1a, hair: N.look.hair, beard: N.look.beard, hat: N.look.hat, hood: N.look.hood, apron: N.look.apron, robe: !N.look.armor && !N.look.short, trim: N.look.trim, shoulders: N.look.armor, armor: N.look.armor ? 'heavy' : null, cape: N.look.armor ? new THREE.Color(N.look.robe).multiplyScalar(0.6).getHex() : null, outline: true, seed: id.length, hairStyle: id.length % 2 ? 'long' : 'spiky' }) }));
+const zoneOf = {}; Object.entries(D.ZONES).forEach(([zk, z]) => { (z.spawns || []).forEach((sp) => { zoneOf[sp[0]] ||= `${z.name} · Lv ${sp[1]}–${sp[2]}`; }); (z.elites || []).forEach((e) => { zoneOf[e[0]] = `${z.name} · Elite · Lv ${e[1]}`; }); (z.mobs || []).forEach((m) => { zoneOf[m[0]] ||= `${z.name} · Lv ${m[1]}–${m[2]}`; }); if (z.boss) zoneOf[z.boss.key] = `${z.name} · Boss · Lv ${z.boss.lvl}`; });
+if (MODELS.buildMount) [['emberhorse', 'Emberhorse', 5], ['fluffbird', 'Fluffbird', 15], ['frostwolf', 'Frostwolf', 25]].forEach(([k, n, lv]) => [0, 1, 2].forEach((t) => entries.Mounts.push({ name: n, sub: `${['Plain', 'Barded', 'Armored'][t]} · unlocks at level ${lv}`, mount: true, make: () => MODELS.buildMount(k, t) })));
+Object.entries(D.MONSTERS).forEach(([k, M]) => (M.boss ? entries.Bosses : entries.Monsters).push({ name: M.name, sub: zoneOf[k] || '', make: () => buildMonster({ ...M, outline: true }) }));
+
+// --- scene ---
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+$('cv').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a120c); scene.fog = new THREE.Fog(0x1a120c, 14, 40);
+const cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+scene.add(new THREE.HemisphereLight(0xfff0dc, 0x3a2a1c, 1.5));
+const key = new THREE.DirectionalLight(0xfff0d8, 2.6); key.position.set(4, 8, 6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -5, right: 5, top: 6, bottom: -2 }); scene.add(key);
+const rim = new THREE.DirectionalLight(0xff9a4a, 1.6); rim.position.set(-5, 4, -6); scene.add(rim);
+const fill = new THREE.DirectionalLight(0x9ab8ff, 0.7); fill.position.set(-6, 3, 4); scene.add(fill);
+// pedestal
+const ped = new THREE.Group(); scene.add(ped);
+const stone = mat(0x6a5a4a, { std: true, rough: 0.85 });
+const base = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.45, 0.5, 48), stone); base.position.y = -0.25; base.receiveShadow = true; ped.add(base);
+const top = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 0.06, 48), mat(0x8a7a62, { std: true, rough: 0.7 })); top.position.y = 0.03; top.receiveShadow = true; ped.add(top);
+const ring = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.05, 8, 64), mat(0xd4a440, { metal: true })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.0; ped.add(ring);
+const glow = new THREE.Mesh(new THREE.RingGeometry(2.3, 3.6, 64), new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.12, side: THREE.DoubleSide })); glow.rotation.x = -Math.PI / 2; glow.position.y = -0.49; scene.add(glow);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), mat(0x2a1e16, { std: true })); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.5; floor.receiveShadow = true; scene.add(floor);
+// embers
+const EN = 120, eg = new THREE.BufferGeometry(), ea = new Float32Array(EN * 3); for (let i = 0; i < EN; i++) ea.set([(Math.random() - 0.5) * 14, Math.random() * 8, (Math.random() - 0.5) * 10 - 3], i * 3);
+eg.setAttribute('position', new THREE.BufferAttribute(ea, 3));
+const embers = new THREE.Points(eg, new THREE.PointsMaterial({ color: 0xff9a4a, size: 0.06, transparent: true, opacity: 0.8 })); scene.add(embers);
+
+let cat = 'Heroes', idx = 0, model = null, spin = 0, dragging = false, auto = true, zoom = 1;
+function show() {
+  const list = entries[cat]; idx = (idx + list.length) % list.length;
+  const e = list[idx];
+  if (model) { ped.remove(model); model.traverse((o) => o.geometry?.dispose?.()); }
+  model = e.make(); model.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  const h = model.userData.height || 2.5;
+  const s = Math.min(1.6, 3.2 / h); model.scale.setScalar(s); model.position.y = 0.06;
+  model.userData.h = h * s; ped.add(model);
+  $('nm').textContent = e.name; $('sub').textContent = e.sub; $('idx').textContent = `${idx + 1} of ${list.length}`;
+}
+$('chips').innerHTML = Object.keys(entries).map((k) => `<button class="chip" data-c="${k}" aria-pressed="${k === cat}">${k}</button>`).join('');
+$('chips').addEventListener('click', (ev) => { const b = ev.target.closest('[data-c]'); if (!b) return; cat = b.dataset.c; idx = 0; document.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', c.dataset.c === cat)); show(); });
+$('prev').onclick = () => { idx--; show(); }; $('next').onclick = () => { idx++; show(); };
+addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') { idx--; show(); } if (e.key === 'ArrowRight') { idx++; show(); } });
+// drag / pinch
+const cvs = renderer.domElement, ptr = new Map(); let lastX = 0, pinch = 0;
+cvs.addEventListener('pointerdown', (e) => { ptr.set(e.pointerId, e.clientX); try { cvs.setPointerCapture(e.pointerId); } catch {} dragging = true; auto = false; lastX = e.clientX; });
+cvs.addEventListener('pointermove', (e) => { if (!ptr.has(e.pointerId)) return; ptr.set(e.pointerId, e.clientX); if (ptr.size === 1) { spin += (e.clientX - lastX) * 0.01; lastX = e.clientX; } });
+const up = (e) => { ptr.delete(e.pointerId); if (!ptr.size) { dragging = false; setTimeout(() => { if (!dragging) auto = true; }, 2500); } };
+cvs.addEventListener('pointerup', up); cvs.addEventListener('pointercancel', up);
+cvs.addEventListener('wheel', (e) => { zoom = Math.min(1.8, Math.max(0.55, zoom + e.deltaY * 0.001)); }, { passive: true });
+cvs.addEventListener('touchmove', (e) => { if (e.touches.length === 2) { const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); if (pinch) zoom = Math.min(1.8, Math.max(0.55, zoom * pinch / d)); pinch = d; } }, { passive: true });
+cvs.addEventListener('touchend', () => { pinch = 0; });
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
+  if (auto) spin += dt * 0.5;
+  ped.rotation.y += (spin - ped.rotation.y) * Math.min(1, dt * 8);
+  if (model) {
+    if (model.userData.kind === 'mount') MODELS.animateMount?.(model, { t, moving: (t % 8) > 4, speed01: 1 });
+    else animate(model, { t, moving: false, atk: (t % 4) > 3.2 ? ((t % 4) - 3.2) / 0.8 : 0 });
+    const h = model.userData.h, portrait = innerWidth < innerHeight;
+    const dist = (h * 1.55 + 2.4) * zoom * (portrait ? 1.45 : 1);
+    cam.position.set(0, h * 0.62 + 0.6, dist); cam.lookAt(0, h * 0.48, 0);
+  }
+  const p = eg.attributes.position; for (let i = 0; i < EN; i++) { let y = p.getY(i) + dt * (0.3 + (i % 5) * 0.08); if (y > 8) y = 0; p.setY(i, y); } p.needsUpdate = true;
+  renderer.render(scene, cam);
+}
+show(); loop(); $('load').remove();
+}
+</script>
+</body>
+</html>
