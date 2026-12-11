@@ -14,7 +14,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.9.1';
+export const VERSION = 'v0.9.2';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -41,13 +41,69 @@ export function initHud() {
   if (bt) { bt.innerHTML = glyph('target', 'gly'); bt.classList.toggle('hidden', !G.cycleTarget); bt.onclick = (ev) => { ev.stopPropagation(); G.cycleTarget?.(1); }; }
   $('target').onclick = () => G.cycleTarget?.(1);
   const pg = $('btnPage'); if (pg) pg.onclick = (ev) => { ev.stopPropagation(); setHotbarPage(hbPage ? 0 : 1); };
-  const ab = $('autoBtn'); if (ab) { ab.classList.toggle('hidden', !G.toggleAutoPlay); ab.onclick = (ev) => { ev.stopPropagation(); G.toggleAutoPlay?.(); last.ap = null; }; }
-  G.onAutoPlay = () => { const b = $('autoBtn'); if (b) b.classList.toggle('on', !!G.autoPlay); last.ap = !!G.autoPlay; if (panelKind === 'sys') renderPanel(); };
+  setupAutoBtn();
+  G.onAutoPlay = () => { last.ap = null; refreshAuto(); if (panelKind === 'sys') renderPanel(); };
   const pl = $('ptsPill'); if (pl) pl.onclick = () => openPanel(G.s.skillPoints ? 'skills' : 'char');
   const aw = $('awBanner'); if (aw) aw.onclick = () => { G.cancelAutoWalk?.(); aw.classList.add('hidden'); };
   G.onStatsChanged = statsChanged;
   ptsSeen = { st: s.statPoints || 0, sk: s.skillPoints || 0 };
   renderSkillBar(); renderTracker(); renderBuffs(); last = {};
+}
+// ---------- auto-play (hunt / quest) ----------
+// Quest mode is offered only once gameplay supports it (toggleAutoPlay(on, mode) and autoPlayState().mode).
+const apQuestOK = () => { try { return !!G.toggleAutoPlay && (G.toggleAutoPlay.length >= 2 || 'mode' in (G.autoPlayState?.() || {})); } catch { return false; } };
+const apMode = () => G.autoPlayMode || G.autoPlayState?.()?.mode || 'hunt';
+function apStart(mode) {
+  if (!G.toggleAutoPlay) return;
+  if (G.autoPlay) G.toggleAutoPlay(false);
+  if (apQuestOK()) G.toggleAutoPlay(true, mode); else G.toggleAutoPlay(true);
+  last.ap = null; refreshAuto();
+}
+function setupAutoBtn() {
+  const ab = $('autoBtn'); if (!ab) return;
+  ab.classList.toggle('hidden', !G.toggleAutoPlay);
+  let lp = 0, longed = false;
+  const openPick = () => { longed = true; autoPicker(true); };
+  ab.onpointerdown = () => { longed = false; clearTimeout(lp); if (apQuestOK()) lp = setTimeout(openPick, 480); };
+  ab.onpointerup = ab.onpointerleave = ab.onpointercancel = () => clearTimeout(lp);
+  ab.onclick = (ev) => {
+    ev.stopPropagation(); if (longed) { longed = false; return; }
+    if (ev.target.closest('.apc')) { autoPicker(); return; }
+    if (G.autoPlay) { G.toggleAutoPlay(false); last.ap = null; refreshAuto(); }
+    else apStart(G.settings.autoMode !== 'hunt' && apQuestOK() ? 'quest' : 'hunt');
+  };
+  ab.oncontextmenu = (e) => e.preventDefault();
+  const pill = $('apPill'); if (pill) pill.onclick = () => { G.toggleAutoPlay?.(false); last.ap = null; refreshAuto(); };
+}
+function autoPicker(force) {
+  let pk = $('autoPick');
+  if (pk && !force) { pk.remove(); return; }
+  pk?.remove();
+  const ab = $('autoBtn'), r = ab.getBoundingClientRect();
+  document.body.insertAdjacentHTML('beforeend', `<div id="autoPick"><button data-m="quest"><i>📜</i><b>Do quests</b><small>Follow your quest log (tap AUTO)</small></button><button data-m="hunt"><i>⚔</i><b>Hunt here</b><small>Fight within ${G.settings.autoRadius || 30}m</small></button>${G.autoPlay ? '<button data-m="off"><i>■</i><b>Stop</b></button>' : ''}</div>`);
+  pk = $('autoPick');
+  pk.style.right = Math.max(6, innerWidth - r.right) + 'px'; pk.style.bottom = (innerHeight - r.top + 8) + 'px';
+  pk.querySelectorAll('[data-m]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); pk.remove(); if (b.dataset.m === 'off') { G.toggleAutoPlay(false); last.ap = null; refreshAuto(); } else apStart(b.dataset.m); }; });
+  setTimeout(() => { const off = (e) => { if (!pk.contains(e.target)) { pk.remove(); removeEventListener('pointerdown', off, true); } }; addEventListener('pointerdown', off, true); }, 0);
+}
+function refreshAuto() {
+  const ab = $('autoBtn'); if (!ab) return;
+  const on = !!G.autoPlay, q = on && apMode() === 'quest', qok = apQuestOK();
+  const key = `${on}|${q}|${qok}`;
+  if (last.ap !== key) {
+    last.ap = key;
+    ab.classList.toggle('on', on && !q); ab.classList.toggle('qon', q);
+    ab.innerHTML = `<b>${q ? 'QUEST' : 'AUTO'}</b>${qok ? '<i class="apc">▾</i>' : ''}`;
+  }
+  // status pill
+  const pill = $('apPill'); if (!pill) return;
+  let txt = '';
+  if (on) {
+    const st = G.autoPlayState?.() || {};
+    if (q) { const Q = D.QUESTS[st.quest] || null, qn = Q ? Q.name : (st.quest || ''); txt = `🤖 Questing${qn ? ': ' + qn : ''}${st.step ? ' — ' + st.step : ''}`; }
+    else txt = `🤖 Hunting${st.retreating ? ' — retreating' : st.step ? ' — ' + st.step : ` within ${st.radius || G.settings.autoRadius || 30}m`}`;
+  }
+  if (last.apTxt !== txt) { last.apTxt = txt; pill.innerHTML = txt ? `<span>${esc(txt)}</span><small>tap to stop</small>` : ''; pill.classList.toggle('hidden', !txt); pill.classList.toggle('q', q); document.body.classList.toggle('appill', !!txt); }
 }
 // called by game.js (G.onStatsChanged) whenever level / points / allocation / skills change
 function statsChanged() { last = {}; if (panelKind === 'char' || panelKind === 'skills') renderPanel(); renderSkillBar(); }
@@ -84,10 +140,10 @@ export function updateHud() {
   set('cdot', 'c', (s.statPoints || 0) > 0); set('sdot', 'c', (s.skillPoints || 0) > 0); set('cdot', 't', s.statPoints || ''); set('sdot', 't', s.skillPoints || '');
   const pp = `${s.skillPoints ? `<b>${s.skillPoints}</b> skill` : ''}${s.skillPoints && s.statPoints ? ' · ' : ''}${s.statPoints ? `<b>${s.statPoints}</b> stat` : ''}`;
   if (last.pp !== pp) { last.pp = pp; const el = $('ptsPill'); if (el) { el.innerHTML = pp ? `✦ ${pp} point${(s.skillPoints || 0) + (s.statPoints || 0) > 1 ? 's' : ''}` : ''; el.classList.toggle('hidden', !pp); } }
-  const ab = $('autoBtn'); if (ab) { set('autoBtn', 'c', !!G.toggleAutoPlay); if (last.ap !== !!G.autoPlay) { last.ap = !!G.autoPlay; ab.classList.toggle('on', last.ap); } }
+  if ($('autoBtn')) { set('autoBtn', 'c', !!G.toggleAutoPlay); refreshAuto(); }
   ptsSeen = { st: s.statPoints || 0, sk: s.skillPoints || 0 };
   const aw = G.autoWalkState?.();
-  set('awBanner', 'c', !!aw?.active); if (aw?.active) set('awText', 't', `Auto-walking to ${aw.label || 'destination'}…`);
+  set('awBanner', 'c', !!aw?.active && !G.autoPlay); if (aw?.active) set('awText', 't', `Auto-walking to ${aw.label || 'destination'}…`);
   if (t && !t.dead) { const db = debuffHtml(t); if (last.db !== db) { last.db = db; $('tgDebuffs').innerHTML = db; } }
   const now = performance.now() / 1000;
   G.skills.forEach((sk, i) => {
@@ -470,12 +526,17 @@ function label(x, a, b, t, c) {
 // ---- auto-play settings: renders whatever G.settings.autoPlay* knobs exist ----
 function autoPlaySettings(st) {
   if (!G.toggleAutoPlay) return '';
+  const qok = apQuestOK();
   const pick = (k, opts, unit) => `<div class="row"><span class="aplab">${{ autoHpPct: 'Drink HP potion below', autoRadius: 'Hunting radius' }[k]}</span>${opts.map((o) => `<button class="btn sm ${st[k] === o ? 'pri' : ''}" data-act="apset" data-k="${k}" data-v="${o}">${o}${unit}</button>`).join('')}</div>`;
+  const tog = (k, l) => k in st ? `<div class="row"><span class="aplab">${l}</span><button class="btn sm ${st[k] ? 'pri' : ''}" data-act="apset" data-k="${k}">${st[k] ? 'On' : 'Off'}</button></div>` : '';
+  const mode = st.autoMode !== 'hunt' && qok ? 'quest' : 'hunt';
   return `<div class="sect">Auto-play</div>
-    <div class="row"><button class="btn sm ${G.autoPlay ? 'pri' : ''}" data-act="aptoggle">Auto-play: ${G.autoPlay ? 'On' : 'Off'}</button><span class="soft" style="font-size:12px">Also the AUTO button by the attack button (Z on desktop). Not in towns or PvP.</span></div>
+    <div class="row"><button class="btn sm ${G.autoPlay ? 'pri' : ''}" data-act="aptoggle">Auto-play: ${G.autoPlay ? (apMode() === 'quest' ? 'Questing' : 'Hunting') : 'Off'}</button><span class="soft" style="font-size:12px">Also the AUTO button by the attack button (Z on desktop)${qok ? '; hold it to pick a mode' : ''}. Not in towns or PvP.</span></div>
+    ${qok ? `<div class="row"><span class="aplab">AUTO button does</span><button class="btn sm ${mode === 'quest' ? 'pri' : ''}" data-act="apmode" data-v="quest">Do quests</button><button class="btn sm ${mode === 'hunt' ? 'pri' : ''}" data-act="apmode" data-v="hunt">Hunt here</button></div>` : ''}
     ${pick('autoHpPct', [25, 40, 55, 70], '%')}
     ${pick('autoRadius', [15, 30, 45, 60], 'm')}
-    <div class="row"><span class="aplab">Use skills</span><button class="btn sm ${st.autoSkills ? 'pri' : ''}" data-act="apset" data-k="autoSkills">${st.autoSkills ? 'On' : 'Off'}</button></div>`;
+    <div class="row"><span class="aplab">Use skills</span><button class="btn sm ${st.autoSkills ? 'pri' : ''}" data-act="apset" data-k="autoSkills">${st.autoSkills ? 'On' : 'Off'}</button></div>
+    ${tog('autoSpendPoints', 'Spend new points')}${tog('autoRestock', 'Restock potions in town')}${tog('autoRevive', 'Revive and resume')}`;
 }
 // ---- system ----
 function pSys() {
@@ -751,7 +812,8 @@ function act(a, d) {
     case 'stcancel': statDraft = {}; renderPanel(); return;
     case 'stauto': statDraft = {}; G.allocRecommended?.(); renderPanel(); return;
     case 'streset': { if (sub?.resetArm !== true && !G._resetArm) { G._resetArm = true; G.toast(`Tap Reset again to confirm (${fmt(G.resetStatsCost?.() || 0)} gold)`); setTimeout(() => { G._resetArm = false; }, 4000); return; } G._resetArm = false; statDraft = {}; if (G.resetStats?.()) G.toast('Stat points refunded.'); renderPanel(); return; }
-    case 'aptoggle': G.toggleAutoPlay?.(); renderPanel(); return;
+    case 'aptoggle': if (G.autoPlay) G.toggleAutoPlay(false); else apStart(G.settings.autoMode !== 'hunt' && apQuestOK() ? 'quest' : 'hunt'); renderPanel(); return;
+    case 'apmode': G.settings.autoMode = d.v; G.writeStore(); renderPanel(); return;
     case 'apset': { const k = d.k, v = G.settings[k]; G.settings[k] = typeof v === 'boolean' ? !v : +d.v; G.writeStore(); renderPanel(); return; }
     case 'autoatk': G.settings.autoAttack = !G.settings.autoAttack; G.writeStore(); renderPanel(); G.toast(`Auto-attack ${G.settings.autoAttack ? 'on' : 'off'}`); return;
     case 'autowalk': closePanel(); G.autoWalkQuest?.(d.id); return;

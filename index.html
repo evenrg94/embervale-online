@@ -645,6 +645,24 @@ body{min-height:100vh;min-height:100dvh}
  #target .nm{display:block;-webkit-line-clamp:unset}
  #target .tlv{display:table;margin:1px auto 0;font-size:9px}
 }
+
+/* auto-play modes */
+#autoBtn b{font-size:inherit}
+#autoBtn .apc{position:absolute;right:1px;bottom:-1px;font-style:normal;font-size:9px;color:#ffe8b0;z-index:4;text-shadow:0 0 2px #000}
+#autoBtn.qon{color:#3a1a00;background:radial-gradient(circle at 50% 35%,#fff2b0,#f0b030 55%,#9a5a0a) padding-box,conic-gradient(from 210deg,#fff8d8,#ffcf5a,#a86a10,#fff0a0,#c8861a,#fff8d8) border-box;box-shadow:0 0 0 1.5px #000,0 0 16px #ffc84aaa;animation:mglow 1.4s ease-in-out infinite;font-size:7px}
+#autoPick{position:fixed;z-index:35;display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:12px;border:2px solid transparent;background:linear-gradient(#2c1f15f8,#170f0af8) padding-box,var(--goldg) border-box;box-shadow:0 0 0 1px #000,0 8px 20px #000c;animation:pin .14s ease-out}
+#autoPick button{display:grid;grid-template-columns:24px 1fr;align-items:center;column-gap:6px;text-align:left;min-width:150px;padding:6px 10px;border-radius:9px;border:1px solid #5a4430;background:linear-gradient(#3a2a1e,#241810)}
+#autoPick button i{grid-row:span 2;font-style:normal;font-size:16px;text-align:center}
+#autoPick button b{font-size:13px}
+#autoPick button small{font-size:10px;color:var(--soft)}
+#autoPick [data-m=hunt]{border-color:#5ad84a88}#autoPick [data-m=quest]{border-color:#ffc84a88}
+#apPill{position:fixed;left:50%;transform:translateX(-50%);top:calc(78px + var(--sa-t));z-index:29;display:flex;align-items:center;gap:8px;max-width:min(92vw,440px);padding:4px 12px;border-radius:14px;border:1.5px solid #5ad84a;background:linear-gradient(#1e4a16e8,#0e240ae8);color:#e0ffd0;font-weight:800;font-size:12px;box-shadow:0 2px 10px #000a;white-space:nowrap;pointer-events:auto}
+#apPill.q{border-color:#ffc84a;background:linear-gradient(#5a3a10e8,#2a1806e8);color:#fff0c8}
+#apPill span{overflow:hidden;text-overflow:ellipsis}
+#apPill small{font-size:9px;opacity:.75;flex:none}
+body.appill #toasts{top:calc(108px + var(--sa-t))}
+@media (orientation:portrait) and (max-width:600px){#apPill{top:calc(212px + var(--sa-t));font-size:11px} body.appill #toasts{top:calc(242px + var(--sa-t))}}
+@media (max-height:430px) and (orientation:landscape){#apPill{top:calc(62px + var(--sa-t));max-width:46vw} body.appill #toasts{top:calc(92px + var(--sa-t))}}
 #rotate{display:none}
 </style>
 
@@ -707,6 +725,7 @@ body{min-height:100vh;min-height:100dvh}
     <div class="ava"><span id="meIcon">⚔️</span><span class="lv" id="meLv">1</span></div>
   </div>
   <div id="target" class="frame gems hidden"><div class="nm" id="tgName"></div><div class="bar"><u id="tgU"></u><span id="tgT"></span></div><div id="tgDebuffs"></div></div>
+  <button id="apPill" class="hidden"></button>
   <button id="awBanner" class="hidden"><i></i><span id="awText">Auto-walking…</span><small>tap to stop</small></button>
   <div id="tracker" class="frame hidden"></div>
   <div id="tright">
