@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Embervale Art Lab</title>
+<meta name="claude:search" content="Embervale Online art lab: before and after comparison of the chibi anime style upgrade. Current heroes, healer NPC and market props on the left, prototypes built with the shared style toolkit on the right.">
+<style>
+:root{color-scheme:dark;--bg:#120c08;--ink:#f3e9d8;--soft:#b9a78e;--gold:#f2c040}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:14px/1.35 system-ui,sans-serif}
+#cv{position:fixed;inset:0}
+#cv canvas{display:block;width:100%;height:100%}
+.tag{position:fixed;top:10px;padding:5px 10px;border-radius:14px;background:#120c08cc;border:1px solid #5a4430;font-weight:800;letter-spacing:.04em;font-size:12px}
+#tL{left:10px;color:#c8b8a8}#tR{right:10px;color:var(--gold)}
+#stats{position:fixed;left:0;right:0;bottom:8px;text-align:center;font-size:11px;color:var(--soft);pointer-events:none;white-space:pre}
+#views{position:fixed;top:44px;left:50%;transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+#views button{min-height:34px;padding:4px 12px;border-radius:17px;border:1px solid #5a4430;background:#1d1510cc;color:var(--soft);font-weight:800;cursor:pointer}
+#views button[aria-pressed=true]{background:linear-gradient(#f0b85a,#b8762a);color:#2a1608}
+body.shot #views{display:none}
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="cv"></div>
+<div class="tag" id="tL">BEFORE · v0.9.3</div><div class="tag" id="tR">AFTER · style.js</div>
+<div id="views"></div>
+<div id="stats"></div>
+<script type="module">
+import * as THREE from 'three';
+import * as D from './js/data.js';
+import { buildHumanoid, animate } from './js/models.js';
+import { buildMonster, animateMonster } from './js/monsters.js';
+import * as S from './js/style.js';
+import { buildHero, animateHero } from './js/artlab/body.js';
+import { marketStall, hearthTree, lanternPost, groundPatch, dungeonCorner } from './js/artlab/props.js';
+
+const $ = (id) => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+if (qs.has('shot')) document.body.classList.add('shot');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+S.applyRenderer(renderer, 'town', qs.get('q') || 'high');
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.autoClear = false; renderer.info.autoReset = false;
+$('cv').appendChild(renderer.domElement);
+
+// ---------- BEFORE scene: the live game's rig (game.js) ----------
+const B = new THREE.Scene();
+B.background = new THREE.Color(D.ZONES.town.fog ?? 0xbfd8f0); B.fog = new THREE.Fog(B.background, 40, 120);
+B.add(new THREE.HemisphereLight(0xfff4e0, 0x4a3a2a, 1.6));
+const bSun = new THREE.DirectionalLight(0xfff0d0, 2.2); bSun.position.set(9, 18, 6); bSun.castShadow = true; bSun.shadow.mapSize.set(1024, 1024); Object.assign(bSun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8 }); B.add(bSun);
+const bFill = new THREE.DirectionalLight(0xa8c8ff, 0.6); bFill.position.set(-9, 8, -6); B.add(bFill);
+const bGround = new THREE.Mesh(new THREE.CircleGeometry(30, 40), new THREE.MeshToonMaterial({ color: 0x8a8070 })); bGround.rotation.x = -Math.PI / 2; bGround.receiveShadow = true; B.add(bGround);
+const bGrass = new THREE.Mesh(new THREE.RingGeometry(7, 30, 40), new THREE.MeshToonMaterial({ color: 0x4a9a2a })); bGrass.rotation.x = -Math.PI / 2; bGrass.position.y = 0.01; B.add(bGrass);
+
+// ---------- AFTER scene: style.js rig ----------
+const A = new THREE.Scene();
+S.applyFog(A, 'town'); A.fog.near = 40; A.fog.far = 140;
+const sky = S.skyDome('town', 200); A.add(sky);
+const rig = S.lightRig('town', { mapSize: 1024, span: 8 }); A.add(rig.group);
+A.add(groundPatch(7));
+// ---------- DUNGEON scene (Mossgrave Barrow corner): dark ambient, warm torch, strong rim ----------
+const Dn = new THREE.Scene(); S.applyFog(Dn, 'barrow'); Dn.fog.near = 8; Dn.fog.far = 30;
+const drig = S.lightRig('barrow', { mapSize: 1024, span: 6 }); Dn.add(drig.group);
+const dun = dungeonCorner(); Dn.add(dun);
+const embers = S.emberField({ count: 70, radius: 7, height: 5, color: S.PAL.amber, size: 0.1 }); A.add(embers);
+
+// ---------- models ----------
+const heroLook = (cls, tier, o = {}) => { const C = D.CLASSES[cls], set = tier >= 0 ? D.SETS[cls][tier] : null; return { top: set ? set.color : C.color, pants: set ? set.color : 0x4a3a2a, boots: set ? new THREE.Color(set.color).multiplyScalar(0.7).getHex() : 0x3a2a1a, trim: C.trim, armor: C.armor, head: tier >= 0 ? C.head : null, headColor: set ? set.color : null, weapon: C.weapon, weaponColor: [0x9a9a9a, 0xb0b8c0, 0xd0d8e0][tier + 1] ?? 0xb0b8c0, weaponGlow: tier >= 1 ? 0xff4a8a : null, shoulders: true, cape: 0x8a1a1a, outline: true, ...o }; };
+const N = D.NPCS.lissa;
+const npcLook = { top: N.look.robe, pants: 0x3a2a1a, hair: N.look.hair, beard: N.look.beard, hat: N.look.hat, hood: N.look.hood, apron: N.look.apron, robe: !N.look.armor && !N.look.short, trim: N.look.trim, outline: true, seed: 5, hairStyle: 'long' };
+const before = { hide: buildHumanoid(heroLook('fighter', -1, { hair: 0xd8322a, hairStyle: 'spiky', seed: 0 })), set: buildHumanoid(heroLook('fighter', 1, { hair: 0xd8322a, hairStyle: 'spiky', seed: 0 })), npc: buildHumanoid(npcLook),
+  archer: buildHumanoid(heroLook('archer', 1, { hair: 0x5a3420, hairStyle: 'pony', seed: 2, cape: null, shoulders: false })), mage: buildHumanoid(heroLook('mage', 1, { hair: 0xd8dce8, hairStyle: 'long', seed: 3, cape: 0x3a1a6a, shoulders: false })),
+  orc: buildMonster({ ...D.MONSTERS.orc_brute, outline: true }) };
+const after = { hide: buildHero({ kind: 'fighterHide' }), set: buildHero({ kind: 'fighterSet' }), npc: buildHero({ kind: 'healer' }), archer: buildHero({ kind: 'archer' }), mage: buildHero({ kind: 'mage' }), orc: buildHero({ kind: 'orc' }) };
+
+for (const o of [...Object.values(before), ...Object.values(after)]) o.traverse((m) => { if (m.isMesh && !m.userData.isOutline && !m.userData.noOutline) m.castShadow = true; });
+const stall = marketStall(), tree = hearthTree(), post = lanternPost();
+for (const o of Object.values(after)) o.traverse((m) => { if (m.isSkinnedMesh) m.frustumCulled = false; });
+A.add(stall, tree, post);
+
+// ---------- views ----------
+const VIEWS = {
+  heroes: { split: true, cam: [0, 1.45, 4.9], look: [0, 1.15, 0], place: { hide: [-0.75, 0, 0, 0.35], set: [0.75, 0, 0, -0.35] } },
+  faces: { split: true, cam: [0, 2.05, 1.5], look: [0, 1.95, 0], place: { hide: [-0.3, 0, 0, 0.25], set: [0.3, 0, 0, -0.25] } },
+  walk: { split: true, walk: true, cam: [3.2, 1.5, 3.4], look: [0, 1.1, 0], place: { hide: [-0.55, 0, -0.3, 0], set: [0.55, 0, 0.3, 0] } },
+  run: { split: true, walk: true, speed: 1, cam: [5.2, 1.4, 0.4], look: [0, 1.15, 0], place: { hide: [0, 0, -0.6, 0], set: [0, 0, 0.6, 0] } },
+  npc: { split: true, cam: [0, 1.5, 3.6], look: [0, 1.15, 0], place: { npc: [0, 0, 0, 0.2] } },
+  classes: { split: true, cam: [0, 1.5, 7.4], look: [0, 1.2, 0], place: { set: [-1.65, 0, 0, 0.35], archer: [-0.55, 0, 0.1, 0.15], mage: [0.55, 0, 0.1, -0.15], npc: [1.65, 0, 0, -0.35] } },
+  monster: { split: true, cam: [0, 1.75, 5.6], look: [0, 1.35, 0], place: { orc: [0, 0, 0, 0.35] } },
+  dungeon: { split: false, dun: true, cam: [3.4, 2.5, 5.2], look: [-0.9, 1.25, -1.0], place: { orc: [-1.3, 0, -1.6, 0.75], set: [0.7, 0, 0.9, -2.6] } },
+  scene: { split: false, cam: [1.2, 3.0, 9.8], look: [0, 1.4, 0], place: { hide: [-1.5, 0, 3.0, 0.4], set: [1.4, 0, 3.4, -0.3], npc: [0.5, 0, 1.6, -0.1], archer: [-0.3, 0, 3.5, 0.1], mage: [2.6, 0, 2.2, -0.5] }, props: true },
+  phone: { split: false, cam: [0.5, 3.1, 8.0], look: [0, 1.5, 0.8], place: { hide: [-1.2, 0, 3.0, 0.4], set: [1.0, 0, 3.3, -0.2], npc: [0.3, 0, 1.6, -0.1], archer: [-0.1, 0, 3.6, 0.1] }, props: true, fov: 62 },
+  night: { split: false, cam: [1.2, 3.0, 9.8], look: [0, 1.4, 0], place: { hide: [-1.5, 0, 3.0, 0.4], set: [1.4, 0, 3.4, -0.3], npc: [0.5, 0, 1.6, -0.1], archer: [-0.3, 0, 3.5, 0.1], mage: [2.6, 0, 2.2, -0.5] }, props: true, night: true },
+};
+let view = qs.get('view') || 'heroes', V;
+const cam = new THREE.PerspectiveCamera(36, 1, 0.1, 400);
+function setNight(on) {
+  const Z = S.ZONE[on ? 'duskwood' : 'town'];
+  rig.hemi.color.set(Z.hemi[0]); rig.hemi.groundColor.set(Z.hemi[1]); rig.hemi.intensity = on ? 0.7 : Z.hemi[2];
+  rig.key.color.set(on ? 0x8a9aff : Z.key[0]); rig.key.intensity = on ? 0.6 : Z.key[1]; rig.rim.color.set(on ? 0xffa860 : Z.rim[0]); rig.fill.color.set(Z.fill[0]);
+  A.fog.color.set(on ? 0x2a2440 : Z.fog[0]);
+  const u = sky.material.uniforms; u.uTop.value.set(on ? 0x0e1030 : S.ZONE.town.sky[0]); u.uMid.value.set(on ? 0x2a2450 : S.ZONE.town.sky[1]); u.uHor.value.set(on ? 0x6a4a6a : S.ZONE.town.sky[2]);
+}
+function setView(v) {
+  view = v; V = VIEWS[v];
+  for (const k of Object.keys(after)) { B.remove(before[k]); A.remove(after[k]); Dn.remove(after[k]); }
+  for (const [k, p] of Object.entries(V.place)) { for (const [sc, m] of [[B, before[k]], [V.dun ? Dn : A, after[k]]]) { m.position.set(p[0], p[1], p[2]); m.rotation.y = p[3]; sc.add(m); } }
+  for (const o of [stall, tree, post]) o.visible = !!V.props;
+  stall.position.set(0, 0, -1.4); tree.position.set(-4.2, 0, -0.6); post.position.set(2.7, 0, 1.6); post.rotation.y = -0.6;
+  cam.fov = V.fov || 36; cam.position.set(...V.cam); cam.lookAt(...V.look); cam.updateProjectionMatrix();
+  setNight(!!V.night);
+  $('tL').style.display = $('tR').style.display = V.split ? '' : 'none';
+  document.querySelectorAll('#views button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v));
+}
+$('views').innerHTML = Object.keys(VIEWS).map((k) => `<button data-v="${k}">${k}</button>`).join('');
+$('views').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) setView(b.dataset.v); };
+setView(view);
+
+const clock = new THREE.Clock(); let frame = 0; const info = { before: {}, after: {} };
+function render() {
+  requestAnimationFrame(render);
+  const t = qs.has('t') ? Number(qs.get('t')) : clock.getElapsedTime(); frame++;
+  for (const [k, m] of Object.entries(before)) { if (k === 'orc') animateMonster(m, { t, moving: false, atk: 0, hit: 0, dead: false, deadT: 0 }); else animate(m, { t, moving: !!V.walk, speed: V.speed ?? 0.4, atk: 0, dt: 0.016 }); }
+  dun.userData.motes.update(t); dun.userData.embers.update(t); dun.userData.torch.intensity = 6 + Math.sin(t * 13) * 0.5 + Math.sin(t * 7.3) * 0.4; drig.update(cam, new THREE.Vector3(-0.5, 0, -0.5));
+  const mv = !!V.walk;
+  for (const m of Object.values(after)) animateHero(m, { t, moving: mv, speed: V.speed ?? 0.4 });
+  embers.update(t); sky.position.copy(cam.position); rig.update(cam, new THREE.Vector3(0, 0, 0));
+  const w = innerWidth, h = innerHeight;
+  renderer.setScissorTest(true); renderer.clear();
+  if (V.split) {
+    cam.aspect = (w / 2) / h; cam.updateProjectionMatrix();
+    renderer.info.reset(); renderer.setViewport(0, 0, w / 2, h); renderer.setScissor(0, 0, w / 2, h); renderer.render(B, cam); info.before = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+    renderer.info.reset(); renderer.setViewport(w / 2, 0, w / 2, h); renderer.setScissor(w / 2, 0, w / 2, h); renderer.render(A, cam); info.after = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+  } else {
+    cam.aspect = w / h; cam.updateProjectionMatrix();
+    renderer.info.reset(); renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); renderer.render(V.dun ? Dn : A, cam); info.after = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; info.before = {};
+  }
+  if (frame % 20 === 1) $('stats').textContent = (V.split ? `before: ${info.before.calls} draws / ${info.before.tris} tris    ` : '') + `after: ${info.after.calls} draws / ${info.after.tris} tris`;
+}
+function resize() { renderer.setSize(innerWidth, innerHeight); }
+addEventListener('resize', resize); resize(); render();
+window.__AL = { setView, info, S, before, after, stall, tree, post, stats: () => Object.fromEntries([...Object.entries(before).map(([k, v]) => ['before_' + k, S.stats(v)]), ...Object.entries(after).map(([k, v]) => ['after_' + k, S.stats(v)]), ['stall', S.stats(stall)], ['tree', S.stats(tree)], ['post', S.stats(post)], ['dungeon', S.stats(dun)]]) };
+</script>
+</body>
+</html>

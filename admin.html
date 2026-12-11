@@ -116,13 +116,16 @@ try {
 } catch (e) { app.innerHTML = `<div class="card login"><h2>Can't reach Supabase</h2><p class="soft">${esc(e.message || e)}</p></div>`; throw e; }
 
 const S = { me: null, tab: (location.hash.slice(1) || 'players'), days: 7, q: '', anon: false, players: null, sel: null, P: null, hist: null, histChar: null, temp: '', pmsg: null,
-  stats: null, drops: null, combat: null, bugs: null, bugF: 'open', bugSel: null, knobs: null, kmsg: null, err: '' };
-const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['bugs', 'Bugs'], ['tuning', 'Tuning']];
+  stats: null, drops: null, combat: null, honor: null, hb: 1, hp: 'week', hmsg: null, bugs: null, bugF: 'open', bugSel: null, knobs: null, kmsg: null, err: '' };
+const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning']];
 const KNOWN_KNOBS = {
   xpMult: ['XP multiplier', 'All XP gained. 1 = normal, 2 = double XP event.', 0, 10, 0.05],
   goldMult: ['Gold multiplier', 'Gold from monsters, quests and sales.', 0, 10, 0.05],
   dropMult: ['Drop multiplier', 'Item drop chances (gear, set pieces, boss jewels).', 0, 10, 0.05],
   bossRespawnMult: ['Boss respawn multiplier', 'Boss respawn timers. 0.5 = bosses return twice as fast.', 0.1, 5, 0.05],
+  honorMaxPerMatch: ['Honor per match (cap)', 'Most leaderboard honor one Warfront match can award.', 1, 5000, 1],
+  honorMatchesPerMinute: ['Honor submissions per minute', 'More per account per minute are refused.', 1, 60, 1],
+  honorPerHour: ['Honor per hour (cap)', 'Most leaderboard honor an account can earn per hour.', 1, 100000, 10],
 };
 
 async function rpc(name, args) {
@@ -197,14 +200,15 @@ function render() {
   if ($('rf')) $('rf').onclick = () => { S.stats = S.drops = S.combat = null; render(); loadTab(); };
   bind();
 }
-function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, bugs: bugsH, tuning: tuningH })[S.tab]?.() || ''; }
-function bind() { ({ players: playersB, bugs: bugsB, tuning: tuningB })[S.tab]?.(); }
+function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, honor: honorH, bugs: bugsH, tuning: tuningH })[S.tab]?.() || ''; }
+function bind() { ({ players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB })[S.tab]?.(); }
 async function loadTab() {
   try {
     if (S.tab === 'players' && !S.players) S.players = await rpc('admin_players', { p_search: S.q, p_anon: S.anon });
     if (S.tab === 'stats' && !S.stats) S.stats = await rpc('admin_stats', { p_days: S.days });
     if (S.tab === 'drops' && !S.drops) S.drops = await rpc('admin_drops', { p_days: S.days });
     if (S.tab === 'combat' && !S.combat) S.combat = await rpc('admin_combat', { p_days: S.days });
+    if (S.tab === 'honor' && !S.honor) S.honor = await rpc('admin_honor_board', { p_bracket: S.hb, p_period: S.hp, p_limit: 100 });
     if (S.tab === 'bugs' && !S.bugs) S.bugs = await rpc('admin_bugs', { p_status: S.bugF === 'all' ? null : S.bugF });
     if (S.tab === 'tuning' && !S.knobs) { const { data, error } = await sb.from('game_knobs').select('key,value,description,updated_at'); if (error) throw error; S.knobs = data || []; }
   } catch (e) { S.err = e.message || String(e); }
@@ -359,6 +363,38 @@ function combatH() {
      <div class="card"><h2>Recent PvP</h2>${tbl(pv.recent, [['When', (r) => when(r.at)], ['Hero', heroCell], ['Result', (r) => (r.type === 'pvp' ? '<b class="good">won</b>' : '<b class="bad">died</b>')], ['vs', (r) => esc(r.data?.rival || r.data?.by || '')]], 'No PvP yet.')}</div></div>`;
 }
 
+// ---------------------------------------------------------------- Leaderboards (schema_v4)
+const BRK = { 1: 'Lv 1–9', 2: 'Lv 10–17', 3: 'Lv 18–25', 4: 'Lv 26–35' };
+const PER = { week: 'This week', lastweek: 'Last week', all: 'All time' };
+function honorH() {
+  const H = S.honor;
+  const ctl = `<div class="row" style="margin:12px 0">${[1, 2, 3, 4].map((b) => `<button class="sm ${S.hb === b ? 'pri' : ''}" data-hb="${b}">${BRK[b]}</button>`).join('')}
+    <span class="grow"></span><label class="sr" for="hper">Period</label><select id="hper" style="width:auto">${Object.entries(PER).map(([k, n]) => `<option value="${k}" ${S.hp === k ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="sm" id="hrf">Refresh</button></div>`;
+  if (!H) return ctl + loading;
+  const cap = H.caps || {};
+  return ctl + `${S.hmsg ? `<div class="msg ${S.hmsg.ok ? 'ok' : 'err'}">${esc(S.hmsg.text)}</div>` : ''}
+   <div class="card"><div class="row"><h2 class="grow" style="margin:0">Warfront ${BRK[S.hb]} · ${PER[S.hp]}</h2><span class="soft tiny">${H.period !== 'all' ? `Week ${esc(H.week)} · resets Monday 00:00 UTC` : 'All time'}</span></div>
+    ${tbl(H.rows, [['#', (r) => `<b>${r.rank}</b>`, 'n'], ['Hero', (r) => `<b>${esc(r.name)}</b> <span class="soft tiny">L${r.level} ${esc(CLS(r.cls))}</span>`], ['Rank', (r) => `<span class="badge owner">${esc(r.title)}</span>`],
+      ['Honor', (r) => num(r.honor), 'n'], ['Matches', (r) => num(r.matches), 'n'], ['Player', (r) => (r.user_id ? `<a href="#players" data-goto="${esc(r.user_id)}">${esc(r.email || r.user_id.slice(0, 8))}</a>` : '–')],
+      ['', (r) => `<button class="sm danger" data-hreset="${esc(r.char_id)}" data-name="${esc(r.name)}">Reset</button>`]], 'No honor in this bracket yet.')}
+    <p class="soft tiny" style="margin:8px 0 0">Reset clears the hero's leaderboard honor in this bracket (all time and every week). It doesn't touch the honor they can spend in the game. Every reset is logged under the player's staff actions.</p></div>
+   <div class="card"><h2>Latest submissions</h2><p class="soft small" style="margin-top:0">Caps: ${num(cap.honorMaxPerMatch)} per match · ${num(cap.honorMatchesPerMinute)} matches per minute · ${num(cap.honorPerHour)} per hour (change them in Tuning: honorMaxPerMatch, honorMatchesPerMinute, honorPerHour). Rows where the game asked for more than it got are highlighted.</p>
+    ${tbl(H.recent, [['When', (r) => `<span title="${esc(full(r.at))}">${when(r.at)}</span>`], ['Hero', (r) => `${esc(r.name || r.char_id)} <span class="soft tiny">L${r.level ?? '?'}</span>`], ['Player', (r) => esc(r.email || '–')],
+      ['Honor', (r) => (r.asked > r.amount ? `<b class="warn" title="asked for ${r.asked}">${num(r.amount)} / ${num(r.asked)}</b>` : num(r.amount)), 'n'], ['Match', (r) => `<span class="tiny soft">${esc(JSON.stringify(r.match || {}).slice(0, 120))}</span>`]], 'No submissions yet.')}</div>`;
+}
+function honorB() {
+  app.querySelectorAll('[data-hb]').forEach((b) => (b.onclick = () => { S.hb = +b.dataset.hb; S.honor = null; S.hmsg = null; render(); loadTab(); }));
+  if ($('hper')) $('hper').onchange = (e) => { S.hp = e.target.value; S.honor = null; S.hmsg = null; render(); loadTab(); };
+  if ($('hrf')) $('hrf').onclick = () => { S.honor = null; render(); loadTab(); };
+  app.querySelectorAll('[data-hreset]').forEach((b) => (b.onclick = async () => {
+    const why = prompt(`Reset ${b.dataset.name}'s leaderboard honor in ${BRK[S.hb]}? It can't be undone. Reason (logged):`, '');
+    if (why === null) return;
+    b.disabled = true;
+    try { const r = await rpc('admin_honor_reset', { p_char: b.dataset.hreset, p_bracket: S.hb, p_reason: why }); const was = (r?.previous || []).reduce((a, x) => a + (+x.honor || 0), 0); S.hmsg = { ok: true, text: `Reset ${b.dataset.name} in ${BRK[S.hb]} (had ${num(was)} honor).` }; S.honor = null; await loadTab(); }
+    catch (e) { S.hmsg = { ok: false, text: e.message }; render(); }
+  }));
+}
+
 // ---------------------------------------------------------------- Bugs
 const BUGST = ['open', 'triaged', 'fixed', 'wontfix'];
 function bugsH() {
@@ -394,7 +430,7 @@ function tuningH() {
   return `<div class="card"><h2>Live tuning</h2><p class="soft small" style="margin-top:0">Numbers the game reads when it starts and every 10 minutes after. 1 = normal. Changes reach every player without an update. Blank / Reset = default.</p>
    ${S.kmsg ? `<div class="msg ${S.kmsg.ok ? 'ok' : 'err'}">${esc(S.kmsg.text)}</div>` : ''}
    ${keys.map((k) => { const kn = KNOWN_KNOBS[k], cur = byKey[k];
-      return `<div class="knob"><div><b>${esc(kn ? kn[0] : k)}</b> <span class="soft tiny">${esc(k)}</span><div class="soft small">${esc(kn ? kn[1] : cur?.description || '')}</div>${cur ? `<div class="soft tiny">Now ${cur.value}${cur.updated_at ? ` · changed ${when(cur.updated_at)}` : ''}</div>` : '<div class="soft tiny">Not set (default 1)</div>'}</div>
+      return `<div class="knob"><div><b>${esc(kn ? kn[0] : k)}</b> <span class="soft tiny">${esc(k)}</span><div class="soft small">${esc(kn ? kn[1] : cur?.description || '')}</div>${cur ? `<div class="soft tiny">Now ${cur.value}${cur.updated_at ? ` · changed ${when(cur.updated_at)}` : ''}</div>` : `<div class="soft tiny">Not set (default ${k.startsWith('honor') ? 'see SQL' : 1})</div>`}</div>
         <div class="row" style="flex-wrap:nowrap"><label class="sr" for="k-${esc(k)}">${esc(k)}</label><input type="number" id="k-${esc(k)}" step="${kn ? kn[4] : 'any'}" min="${kn ? kn[2] : 0}" max="${kn ? kn[3] : 1000}" value="${cur ? cur.value : ''}" placeholder="1"><button class="sm pri" data-ks="${esc(k)}">Save</button>${cur ? `<button class="sm" data-kr="${esc(k)}">Reset</button>` : ''}</div></div>`; }).join('')}
    <h3>Add a knob</h3><p class="soft tiny" style="margin-top:0">Only useful if the game reads it (ask the developer for the name).</p>
    <div class="row"><input id="nk" placeholder="name, e.g. eliteHpMult" style="max-width:220px"><input id="nv" type="number" step="any" placeholder="value" style="max-width:120px"><button class="sm" id="nks">Add</button></div></div>`;

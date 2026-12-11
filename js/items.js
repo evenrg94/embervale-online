@@ -1,5 +1,5 @@
 // Item generation, stat math, quest helpers. Pure functions (no 3D, no DOM).
-import { CLASSES, PROMOTIONS, WEAPON_TYPES, SKILL_TREES, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP } from './data.js';
+import { CLASSES, PROMOTIONS, WEAPON_TYPES, SKILL_TREES, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP, JEWEL_SETS, PVP_GEAR, PVP_PIECES, DROP_SETS, ELITE_ARMOR_B1, BOSS_UNIQUES } from './data.js';
 
 export const state = {}; // shared runtime state (G)
 let uidN = Date.now() % 1e6;
@@ -75,7 +75,68 @@ export function genSetPiece(cls, tier, slot) {
 
 export function genBossJewel(boss) {
   const J = pick(BOSS_JEWELS[boss]);
-  return jewelFrom(J);
+  return Object.assign(jewelFrom(J), { boss });
+}
+// rare boss unique (one per boss): unique-equipped (only one with this name can be worn)
+export function genBossUnique(boss) {
+  const J = BOSS_UNIQUES[boss]; if (!J) return null;
+  return Object.assign(jewelFrom(J), { boss, rare: true });
+}
+
+// ---------- bracket gear (v0.10) ----------
+const ACC_SLOT = { necklace: 1, earring: 1, ring: 1 };
+// class-appropriate armor piece at level lvl with blue-set-like stats (mult scales vs dungeon sets)
+function bracketArmor(cls, slot, lvl, mult) {
+  const it = genItem({ slot, rarity: 'white', lvl, cls });
+  it.rarity = 'blue'; it.stats = {}; it.buffs = {};
+  PRIMARY[cls].forEach((k, i) => { it.stats[k] = Math.max(1, Math.round(lvl * [0.9, 0.55, 0.35][i] * mult)); });
+  it.armor = Math.round(it.armor * 1.25 * mult);
+  return it;
+}
+// jewelry: class-neutral stats (two primaries for the hero's class if given) + one buff
+function bracketJewel(slot, lvl, cls, mult) {
+  const it = { uid: uid(), type: 'gear', slot, rarity: 'blue', lvl, plus: 0, cls: null, name: '', stats: {}, buffs: {} };
+  const P = cls ? PRIMARY[cls] : pick(Object.values(PRIMARY));
+  it.stats[P[0]] = Math.max(1, Math.round(lvl * 0.5 * mult)); it.stats[P[1]] = Math.max(1, Math.round(lvl * 0.32 * mult));
+  const bk = { necklace: 'hpPct', earring: 'crit', ring: 'dmgPct' }[slot];
+  it.buffs[bk] = +Math.max(1, (2 + lvl * 0.12) * mult).toFixed(1);
+  return it;
+}
+const PVP_PIECE_NAMES = { helmet: 'Helm', top: 'Hauberk', pants: 'Legplates', boots: 'Warboots', necklace: 'Medallion', earring: 'Earring', ring: 'Signet' };
+// PvP set piece for bracket n (1-4). Armor: {set:'pvpN', pvp:N, jset:'pvpN'}; jewelry: {set:'pvpjN', pvp:N, jset:'pvpjN'}.
+export function genPvpPiece(cls, n, slot) {
+  const P = PVP_GEAR[n - 1]; if (!P || !PVP_PIECES[slot]) return null;
+  let it;
+  if (ACC_SLOT[slot]) { it = bracketJewel(slot, P.lvl, cls, 1.05); it.set = it.jset = 'pvpj' + n; it.name = `${P.jname.replace(/s$/, '')} ${PVP_PIECE_NAMES[slot]}`; }
+  else { it = bracketArmor(cls, slot, P.lvl, 1.05); it.set = it.jset = 'pvp' + n; it.name = `${P.name.split(' ')[0]} ${PVP_PIECE_NAMES[slot]}`; }
+  it.pvp = n; it.bracket = n;
+  return it;
+}
+// dungeon/elite jewelry set piece for bracket n
+export function genDropJewel(n, slot, cls) {
+  const S = DROP_SETS[n - 1]; slot = slot || pick(['necklace', 'earring', 'ring', 'ring']);
+  const it = bracketJewel(slot, S.lvl, cls, 1); it.jset = S.key; it.bracket = n;
+  it.name = `${S.name.split(' ')[0]} ${{ necklace: 'Pendant', earring: 'Drop', ring: 'Band' }[slot]}`;
+  return it;
+}
+// bracket-1 elite armor (Greenmoor elites): top/pants/boots
+export function genEliteArmor(cls, slot) {
+  const S = ELITE_ARMOR_B1; slot = slot || pick(['top', 'pants', 'boots']);
+  const it = bracketArmor(cls, slot, S.lvl, 1); it.jset = S.key; it.bracket = 1;
+  it.name = `${S.name} ${{ top: 'Coat', pants: 'Leggings', boots: 'Boots' }[slot]}`;
+  return it;
+}
+// active bonus sets (JEWEL_SETS) from equipped items: [{key, S, n, bonus:{...summed}}]
+export function bonusSetInfo(equip) {
+  const counts = {};
+  Object.values(equip || {}).forEach((it) => { if (it?.jset && JEWEL_SETS[it.jset]) counts[it.jset] = (counts[it.jset] || 0) + 1; });
+  const active = [];
+  for (const [key, n] of Object.entries(counts)) {
+    const S = JEWEL_SETS[key], bonus = {};
+    for (const [need, o] of Object.entries(S.bonus)) if (n >= +need) for (const [k, v] of Object.entries(o)) bonus[k] = (bonus[k] || 0) + v;
+    if (Object.keys(bonus).length) active.push({ key, S, n, bonus });
+  }
+  return { counts, active };
 }
 export function jewelFrom(J) {
   return { uid: uid(), type: 'gear', slot: J.slot, rarity: 'blue', lvl: J.lvl, plus: 0, cls: null, name: J.name, stats: { ...J.stats }, buffs: { ...J.buffs }, unique: true };
@@ -176,8 +237,10 @@ export function computeStats(s) {
   const gearStats = {}; STATS.forEach((k) => { gearStats[k] = 0; });
   const buff = {}; Object.keys(BUFFS).forEach((k) => { buff[k] = 0; });
   let armor = 0, weapon = 3;
+  const uniq = new Set();
   for (const [slot, it] of Object.entries(s.equip)) {
     if (!it) continue;
+    if (it.rare && it.unique) { if (uniq.has(it.name)) continue; uniq.add(it.name); } // rare boss uniques: unique-equipped
     const m = enhMul(it);
     for (const [k, v] of Object.entries(it.stats || {})) gearStats[k] += Math.round(v * m);
     for (const [k, v] of Object.entries(it.buffs || {})) buff[k] += v;
@@ -189,6 +252,7 @@ export function computeStats(s) {
     for (const [k, v] of Object.entries(S.two)) buff[k] += v;
     if (n >= 3) for (const [k, v] of Object.entries(S.three)) buff[k] += v;
   });
+  bonusSetInfo(s.equip).active.forEach(({ bonus }) => { for (const [k, v] of Object.entries(bonus)) if (k in buff) buff[k] += v; });
   const P = s.promo > 0 ? PROMOTIONS[s.cls]?.[s.promo - 1] : null;
   if (P?.buffs) for (const [k, v] of Object.entries(P.buffs)) buff[k] += v;
   const wtype = s.cls === 'fighter' ? (s.equip.weapon?.wtype || 'sword_shield') : null, W = wtype ? WEAPON_TYPES[wtype] : null;
@@ -201,7 +265,7 @@ export function computeStats(s) {
   const aim = Math.round(lv * 3 + st.dex * 2 + (pas.aim || 0));
   const eva = Math.round(lv * 2 + st.dex * 1.0 + (pas.eva || 0));
   const out = {
-    ...st, base, alloc: { ...alloc }, gearStats, buff, pas, armor: Math.round(armor), weapon: Math.round(weapon), setRank: si.skillRank, sets: si,
+    ...st, base, alloc: { ...alloc }, gearStats, buff, pas, armor: Math.round(armor), weapon: Math.round(weapon), setRank: si.skillRank, sets: si, bonusSets: bonusSetInfo(s.equip),
     maxHp: Math.round((80 + st.end * 12 + lv * 10) * C.hpMult * (1 + buff.hpPct / 100)),
     maxMp: Math.round((30 + lv * 4 + st.spr * 7) * (C.mpMult || 1) * (1 + buff.mpPct / 100)),
     atk: Math.round((weapon + st[C.atkStat] * 1.6) * C.atkMult),

@@ -20,6 +20,11 @@ Do these steps once, in this order, in the Supabase dashboard.
    - Old cached game builds can't overwrite saves for accounts that have used the new build.
    - The JS works before the SQL is run (it falls back to the old saves), so the order of deploy and SQL doesn't matter.
 
+## 1c. Run schema_v4.sql at the v0.10.0 release (Warfront honor + leaderboards)
+1. In the SQL Editor, run `supabase/schema_v4.sql` after v3. It is safe to run again.
+2. It adds `honor_totals`, `honor_weekly`, `honor_log`, three caps in `game_knobs` (honorMaxPerMatch 150, honorMatchesPerMinute 4, honorPerHour 2500), and these functions: `submit_honor`, `honor_leaderboard` (public, also for players who aren't signed in), `my_honor`, and the admin functions `admin_honor_board` and `admin_honor_reset`.
+3. The admin portal **Leaderboards** tab shows each bracket for this week, last week or all time, with player emails, a Reset button per hero (logged) and the latest submissions.
+
 ## 2. Authentication → URL Configuration
 - **Site URL**: `https://evenrg94.github.io/embervale-online/`
 - **Redirect URLs**: add all of these:

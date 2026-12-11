@@ -1,12 +1,13 @@
 // Embervale Online — engine: rendering, input, entities, combat, quests, saving.
 import * as THREE from 'three';
 import * as D from './data.js';
-import { state as G, uid, rand, randi, pick, clamp, genItem, genSetPiece, genBossJewel, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit } from './items.js';
+import { state as G, uid, rand, randi, pick, clamp, genItem, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate, nameplate, marker, mat, glowSprite } from './models.js';
 import * as MON from './monsters.js';
 import { buildMonster } from './monsters.js';
 import { buildZone } from './world.js';
+import * as W from './world.js';
 import * as UI from './ui.js';
 import { Net } from './net.js';
 import * as AUTH from './auth.js';
@@ -256,7 +257,7 @@ function addPickProxy(ent, r, h) {
 // ================= ENTITIES =================
 function spawnNpc(n) {
   const N = D.NPCS[n.id];
-  const look = { top: N.look.robe, pants: 0x3a2a1a, hair: N.look.hair, beard: N.look.beard, hat: N.look.hat, hood: N.look.hood, apron: N.look.apron, robe: !N.look.armor && !N.look.short, trim: N.look.trim, shoulders: N.look.armor, armor: N.look.armor ? 'heavy' : null, cape: N.look.armor ? darken3(N.look.robe) : null, outline: G.settings.quality !== 'low', seed: n.id.length, hairStyle: n.id.length % 2 ? 'long' : 'spiky' };
+  const look = { top: N.look.robe, pants: 0x3a2a1a, hair: N.look.hair, beard: N.look.beard, hat: N.look.hat, hood: N.look.hood, apron: N.look.apron, robe: !N.look.armor && !N.look.short, trim: N.look.trim, shoulders: N.look.armor, armor: N.look.armor ? 'heavy' : null, cape: N.look.armor ? darken3(N.look.robe) : null, outline: G.settings.quality !== 'low', seed: n.id.length, hairStyle: n.id.length % 2 ? 'long' : 'spiky', role: N.look.role };
   const mesh = buildHumanoid(look);
   const ent = { kind: 'npc', id: n.id, name: N.name, mesh, pos: mesh.position, yaw: 0, hp: 1, maxHp: 1, anim: { t: rand(0, 9), atk: 0 } };
   mesh.position.set(n.x, groundY(n.x, n.z), n.z);
@@ -283,9 +284,15 @@ function spawnMob(key, lvl, home, opts = {}) {
   return ent;
 }
 function placeInHome(ent) {
-  const h = ent.home; let x, z, k = 0;
-  do { const a = rand(0, 6.28), d = Math.sqrt(Math.random()) * h.r; x = h.x + Math.cos(a) * d; z = h.z + Math.sin(a) * d; } while (world && !world.walkable(x, z) && k++ < 20);
-  ent.pos.set(x, groundY(x, z), z);
+  // random spot in the home circle, preferring open ground (>= 1.6m from walls/props) so monsters don't stand in corners
+  const h = ent.home; let bx = h.x, bz = h.z, bc = -1;
+  for (let k = 0; k < 24; k++) {
+    const a = rand(0, 6.28), d = Math.sqrt(Math.random()) * h.r, x = h.x + Math.cos(a) * d, z = h.z + Math.sin(a) * d;
+    if (world && !world.walkable(x, z)) continue;
+    const c = world && G.s ? Math.min(3, G.clearanceAt(x, z)) : 3;
+    if (c > bc) { bc = c; bx = x; bz = z; } if (c >= 1.6) break;
+  }
+  ent.pos.set(bx, groundY(bx, bz), bz);
 }
 function rivalLook(cls, lvl) {
   const C = D.CLASSES[cls], t = D.tierOf(lvl);
@@ -294,7 +301,7 @@ function rivalLook(cls, lvl) {
 }
 function spawnRival() {
   const cls = pick(Object.keys(D.CLASSES));
-  const lvl = clamp(G.s.level + randi(-2, 2), 10, D.LEVEL_CAP);
+  const lvl = rivalLevel();
   const mesh = buildHumanoid(rivalLook(cls, lvl));
   const alloc = {}; for (const [k, v] of Object.entries(D.CLASSES[cls].suggest)) alloc[k] = v * (lvl - 1);
   const fake = computeStats({ cls, level: lvl, equip: {}, alloc, promo: lvl > D.PROMO_CAP_LVL ? 1 : 0 });
@@ -302,15 +309,22 @@ function spawnRival() {
   const name = pick(D.RIVAL_NAMES) + (Math.random() < 0.4 ? randi(1, 99) : '');
   const ent = { kind: 'rival', cls, name, lvl, st, mesh, pos: mesh.position, yaw: 0, hp: st.maxHp, maxHp: st.maxHp, home: { x: 0, z: -15, r: 60 }, atkT: 1, wanderT: 0, skillT: rand(4, 8), anim: { t: 0, atk: 0 }, stun: 0, root: 0, def: { name } };
   placeInHome(ent);
-  ent.plate = nameplate(name, '#ff7a6a', `Lv ${lvl} ${D.CLASSES[cls].name}`); ent.plate.position.y = 3.1; mesh.add(ent.plate);
+  ent.rank = rivalRank(); rivalPlate(ent);
   scene.add(mesh); addPickProxy(ent, 1, 2.6); G.ents.push(ent);
 }
 
+// AI rivals: same bracket as the hero (match making), level hero ±2 inside the bracket, a rank title on the nameplate
+function rivalLevel() { const b = bracketDef(bracketOf(G.s.level)); return clamp(G.s.level + randi(-2, 2), b.min, b.max); }
+function rivalRank() { const R = honorRanks(), w = [30, 28, 20, 12, 7, 3]; let x = Math.random() * 100; for (let i = 0; i < R.length; i++) { x -= w[i] || 1; if (x <= 0) return R[i][1]; } return R[0][1]; }
+function rivalPlate(e) {
+  if (e.plate) { e.mesh.remove(e.plate); e.plate.material?.map?.dispose(); }
+  e.plate = nameplate(e.name, '#ff7a6a', `Lv ${e.lvl} ${D.CLASSES[e.cls].name}${e.rank ? ' · ' + e.rank : ''}`); e.plate.position.y = 3.1; e.mesh.add(e.plate);
+}
 function buildPlayerMesh() {
   const s = G.s, C = D.CLASSES[s.cls], e = s.equip;
-  const col = (it, fallback) => it ? (it.set ? D.SETS[s.cls][it.setTier].color : it.rarity === 'green' ? new THREE.Color(fallback).lerp(new THREE.Color(0x4a9a4a), 0.25).getHex() : fallback) : null;
+  const col = (it, fallback) => it ? (it.set && D.SETS[s.cls][it.setTier] ? D.SETS[s.cls][it.setTier].color : it.rarity === 'green' ? new THREE.Color(fallback).lerp(new THREE.Color(0x4a9a4a), 0.25).getHex() : fallback) : null;
   const t = e.weapon ? D.tierOf(e.weapon.lvl) : 0;
-  const setTier = ['top', 'pants', 'boots'].reduce((m, k) => (e[k]?.set ? Math.max(m, e[k].setTier) : m), -1); // highest blue set tier worn
+  const setTier = ['top', 'pants', 'boots'].reduce((m, k) => (e[k]?.set && typeof e[k].setTier === 'number' ? Math.max(m, e[k].setTier) : m), -1); // highest blue set tier worn
   const look = { ...UI.heroLook(s), promo: s.promo || 0, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
   const old = G.p?.mesh;
   const mesh = buildHumanoid(look);
@@ -500,8 +514,107 @@ function syncPlayerMesh(moving, t) {
     else p.mesh.position.copy(p.pos).add(new THREE.Vector3(0, 1.2, 0));
   } else p.mesh.position.copy(p.pos);
 }
+// ================= WARFRONT BRACKETS, HONOR, RANKS (v0.10) =================
+// Brackets / rank thresholds come from net.js (Net.BRACKETS, Net.HONOR_RANKS, Net.rankTitle, Net.bracketOf); local fallbacks.
+const FALLBACK_RANKS = [[0, 'Recruit'], [100, 'Skirmisher'], [400, 'Vanguard'], [1200, 'Warden'], [3000, 'Champion'], [7500, 'Warlord']];
+const honorRanks = () => Net.HONOR_RANKS || FALLBACK_RANKS;
+const bracketOf = (lv) => (Net.bracketOf ? Net.bracketOf(lv) : lv <= 9 ? 1 : lv <= 17 ? 2 : lv <= 25 ? 3 : 4);
+const bracketDef = (b) => (Net.BRACKETS || D.PVP_BRACKETS).find((x) => x.id === b) || D.PVP_BRACKETS[b - 1];
+const rankIdx = (h) => { let k = 0; honorRanks().forEach(([n], i) => { if ((h || 0) >= n) k = i; }); return k; };
+G.bracketOf = bracketOf;
+G.brackets = () => (Net.BRACKETS || D.PVP_BRACKETS).map((b) => ({ ...b, honor: G.honor(b.id), title: G.rankTitle(G.s, b.id), current: G.s ? bracketOf(G.s.level) === b.id : false }));
+G.honor = (b) => { const s = G.s; if (!s) return 0; b = b || bracketOf(s.level); return s.honorB?.[b] || 0; }; // all-time honor earned in a bracket (local)
+G.rankTitle = (s = G.s, b) => { if (!s) return ''; b = b || bracketOf(s.level || 1); const h = s.honorB?.[b] || 0; return Net.rankTitle ? Net.rankTitle(h) : honorRanks()[rankIdx(h)][1]; };
+G.rankIndex = (b, s = G.s) => rankIdx(s?.honorB?.[b || bracketOf(s?.level || 1)] || 0);
+G.honorRanks = honorRanks;
+function syncRank() { const s = G.s; if (!s) return; s.honorB ||= {}; const b = bracketOf(s.level); s.honorTotal = s.honorB[b] || 0; s.honorRank = G.rankTitle(s, b); s.rankTitle = s.honorRank; s.honorBracket = b; }
+G.syncRank = syncRank;
+// every honor gain: spendable s.honor + all-time honor in the current bracket (+ the running Warfront match)
+function addHonor(n, src) {
+  const s = G.s; n = Math.round(n); if (!s || n <= 0) return;
+  s.honorB ||= {}; const b = bracketOf(s.level), before = G.rankTitle(s, b);
+  s.honor = (s.honor || 0) + n; s.honorB[b] = (s.honorB[b] || 0) + n;
+  if (PVPM) { if (PVPM.b !== b) { endMatch('bracket'); startMatch(); } PVPM.honor += n; }
+  syncRank();
+  if (s.honorRank !== before) { G.toast(`⚔️ New Warfront rank: <b>${s.honorRank}</b> (Lv ${bracketDef(b).min}–${bracketDef(b).max})`, true); track('pvp_rank', { bracket: b, title: s.honorRank }); }
+  if (PVPM && (PVPM.honor >= D.HONOR_MATCH.maxHonor || now() - PVPM.t0 >= D.HONOR_MATCH.maxSecs)) { endMatch('full'); startMatch(); }
+}
+G.addHonor = addHonor;
+// a Warfront "match": entering the Warfront until leaving / dying / 10 min / 150 honor. Submitted to the leaderboard (Net.submitHonor).
+let PVPM = null;
+function startMatch() { PVPM = { b: bracketOf(G.s.level), honor: 0, kills: 0, deaths: 0, t0: now(), rivals: G.Z?.rivals || 0 }; }
+function endMatch(why) {
+  const M = PVPM; PVPM = null; if (!M) return;
+  const secs = Math.round(now() - M.t0), amount = Math.min(D.HONOR_MATCH.maxHonor, M.honor);
+  track('pvp_match', { bracket: M.b, honor: M.honor, kills: M.kills, deaths: M.deaths, secs, why });
+  if (amount > 0) { try { Net.submitHonor?.(M.b, amount, { kills: M.kills, deaths: M.deaths, won: M.kills > M.deaths, secs, rivals: M.rivals })?.catch?.(() => {}); } catch (e) { console.warn(e); } }
+  G.lastMatch = { ...M, secs, amount, why };
+}
+G.pvpMatch = () => (PVPM ? { ...PVPM, secs: Math.round(now() - PVPM.t0) } : null);
+G.endPvpMatch = (why = 'manual') => endMatch(why);
+
+// ---- Honor Quartermaster shop: PvP armor (pvp1..4) + jewelry (pvpj1..4) per bracket, rank-gated, paid in honor ----
+const HS_CACHE = {};
+function honorShopList() {
+  const s = G.s, out = [];
+  for (const P of D.PVP_GEAR) for (const [slot, [cf, rk]] of Object.entries(D.PVP_PIECES)) {
+    const jew = isAcc(slot), id = `${jew ? 'pvpj' : 'pvp'}${P.n}:${slot}`;
+    const item = (HS_CACHE[s.cls + id] ||= genPvpPiece(s.cls, P.n, slot));
+    const cost = Math.round(P.cost * cf / 5) * 5, need = honorRanks()[rk], have = G.rankIndex(P.n);
+    let reason = '';
+    if (have < rk) reason = `Requires ${need[1]} rank (Lv ${bracketDef(P.n).min}–${bracketDef(P.n).max} Warfront)`;
+    else if ((s.honor || 0) < cost) reason = `Need ${cost} Honor`;
+    out.push({ id, bracket: P.n, set: jew ? 'pvpj' + P.n : 'pvp' + P.n, setName: jew ? P.jname : P.name, slot, name: item.name, lvl: item.lvl, cost, rank: need[1], rankIdx: rk, ok: !reason, reason, item });
+  }
+  return out;
+}
+G.honorShop = () => (G.s ? honorShopList() : []);
+G.buyHonorItem = (id) => {
+  const s = G.s, e = honorShopList().find((x) => x.id === id);
+  if (!e) return { ok: false, reason: 'Unknown item' };
+  if (!e.ok) return { ok: false, reason: e.reason };
+  if (G.freeSlots() < 1) return { ok: false, reason: 'Your bag is full' };
+  const it = genPvpPiece(s.cls, e.bracket, e.slot);
+  if (!G.addItem(it)) return { ok: false, reason: 'Your bag is full' };
+  s.honor -= e.cost; G.log(`Bought <b style="color:#4fa3ff">${itemName(it)}</b> for ${e.cost} Honor`);
+  track('honor_buy', { id, cost: e.cost, bracket: e.bracket, lvl: s.level });
+  UI.bagChanged?.(); G.saveNow();
+  return { ok: true, item: it };
+};
+
+// ---- dungeon gates (v0.10): Z.minLevel + optional story quest (Z.reqQuest turned in); over-levelled heroes get grey XP, no blue drops ----
+G.zoneReq = (zoneId) => {
+  const Z = D.ZONES[zoneId], s = G.s;
+  if (!Z) return { minLevel: 0, quest: null, ok: false, reason: 'Unknown place' };
+  const minLevel = Z.minLevel || 0, q = Z.reqQuest && Q[Z.reqQuest] ? { id: Z.reqQuest, name: Q[Z.reqQuest].name, giver: Q[Z.reqQuest].giver, done: !!s?.quests.done[Z.reqQuest] } : null;
+  const over = !!(Z.maxLevel && s && s.level >= Z.maxLevel + D.DUNGEON_OVERLVL);
+  let ok = true, reason = '';
+  if (s && s.level < minLevel) { ok = false; reason = `Requires Lv ${minLevel}`; }
+  else if (q && !q.done) { ok = false; reason = `Requires the quest "${q.name}"`; }
+  return { minLevel, maxLevel: Z.maxLevel || null, quest: q, ok, reason, over, overNote: over ? 'Too high level: no XP or set drops here' : '' };
+};
+G.zoneGate = G.zoneReq; // alias used by the UI
+const overLevelled = () => G.Z?.kind === 'dungeon' && !!G.Z.maxLevel && G.s.level >= G.Z.maxLevel + D.DUNGEON_OVERLVL;
+G.overLevelled = overLevelled;
+// ---- XP lock (Chronicler): no XP from any source while locked; quests still give gold/items ----
+G.xpLockCost = () => D.xpLockFee(G.s?.level || 1);
+G.xpLocked = () => !!G.s?.xpLocked;
+G.toggleXpLock = () => {
+  const s = G.s; if (!s) return { ok: false, reason: 'No hero' };
+  const near = G.ents.some((e) => e.kind === 'npc' && e.id === D.XPLOCK_NPC && dist2(e.pos, G.p.pos) < 8);
+  if (!near && !G._xpLockAnywhere) return { ok: false, reason: 'Visit the Chronicler in Thornwick.' };
+  if (s.xpLocked) { s.xpLocked = false; G.toast('🔓 Experience unlocked'); track('xplock', { on: false, lvl: s.level }); }
+  else {
+    const fee = G.xpLockCost(); if (s.gold < fee) return { ok: false, reason: `Not enough gold (${fee}g)` };
+    s.gold -= fee; s.xpLocked = true; G.toast(`🔒 Experience locked at Lv ${s.level}`); track('xplock', { on: true, lvl: s.level, fee });
+  }
+  statsChanged(); UI.updateHud?.();
+  return { ok: true, locked: !!s.xpLocked };
+};
 // Zone change with the loading screen (used by portals, fast travel, recall, respawn)
 G.travel = (key, at) => {
+  const gate = G.zoneReq(key);
+  if (!gate.ok) { G.toast(`🔒 ${D.ZONES[key].name}: ${gate.reason}`); return false; }
   G.dismount();
   if (UI.withLoading) { UI.withLoading(`Travelling to ${D.ZONES[key].name}…`, () => G.loadZone(key, at)); return; }
   G.loadZone(key, at);
@@ -524,8 +637,11 @@ G.loadZone = (key, at) => {
   const Z = D.ZONES[key];
   G.s.zone = key; G.Z = Z; G.zoneT0 = performance.now();
   if (prev !== key) track('zone', { zone: key, from: prev, lvl: G.s.level });
+  if (PVPM && !Z.pvp) endMatch('leave');
+  if (Z.pvp && !PVPM) startMatch();
   world = buildZone(key, Z, scene, { low: G.settings.quality === 'low' });
   G.world = world;
+  NAV = null; navReset();
   if (!G.s.discovered.includes(key)) { G.s.discovered.push(key); if (Z.kind !== 'dungeon') G.toast(`Discovered: ${Z.name}`); }
   // lighting mood
   const dark = Z.kind === 'dungeon' || Z.dark;
@@ -550,7 +666,18 @@ G.loadZone = (key, at) => {
   if (Z.spawns) Z.spawns.forEach(([k, a, b, n, x, z, r]) => { for (let i = 0; i < n; i++) spawnMob(k, randi(a, b), { x, z, r }); });
   if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; });
   if (Z.kind === 'dungeon') {
-    Z.mobs.forEach(([k, a, b, room]) => { const [x, z, r] = Z.rooms[room]; for (let i = 0; i < Math.ceil(Z.perRoom / 2); i++) spawnMob(k, randi(a, b), { x, z, r: r - 2.5 }, { respawn: 120 }); });
+    // per mob entry: one pack of 2-4 + one of 2-3 (avg 5.5 vs the old 3 = ~1.8x density), pack centres >= 5m from doorways
+    // and walls; normal mobs respawn in 45-60s (bosses/elites unchanged)
+    const doors = []; Z.rooms.forEach(([x, z, r], i) => { for (const j of [i - 1, i + 1]) { const o = Z.rooms[j]; if (!o) continue; const L = Math.hypot(o[0] - x, o[1] - z); doors.push([x + (o[0] - x) / L * r, z + (o[1] - z) / L * r]); } });
+    const offDoor = (x, z) => doors.every(([dx, dz]) => Math.hypot(x - dx, z - dz) > 6);
+    Z.mobs.forEach(([k, a, b, room]) => {
+      const [x, z, r] = Z.rooms[room];
+      for (const n of [randi(2, 4), randi(2, 3)]) {
+        let px = x, pz = z;
+        for (let t = 0; t < 16; t++) { const ang = rand(0, 6.28), d = rand(0, Math.max(1, r - 5)); px = x + Math.cos(ang) * d; pz = z + Math.sin(ang) * d; if (offDoor(px, pz) && G.clearanceAt(px, pz) >= 2.5) break; }
+        for (let i = 0; i < n; i++) { const m = spawnMob(k, randi(a, b), { x: px, z: pz, r: 2.5 }, { respawn: 45 }); m.respawnMax = 60; }
+      }
+    });
     G.bossKey = Z.boss.key; trySpawnBoss();
   } else G.bossKey = null;
   if (Z.rivals) for (let i = 0; i < Z.rivals; i++) spawnRival();
@@ -648,7 +775,7 @@ G.turnInQuest = (id, opts = {}) => {
   track('quest', { id, lvl: G.s.level });
   items.forEach((it) => G.addItem(it));
   G.s.gold += r.gold || 0;
-  if (r.honor) G.s.honor += r.honor;
+  if (r.honor) addHonor(r.honor, 'quest');
   G.toast(`Quest complete: <b>${q.name}</b>`, true);
   G.log(`<span style="color:#ffd84a">+${r.gold || 0} gold</span>${items.length ? ' · ' + items.map((i) => itemName(i)).join(', ') : ''}`);
   gainXp(r.xp || 0, true);
@@ -787,6 +914,7 @@ function skillHit(e, sk, pow, mult = sk.mult) {
   if (!e.dead) applyEffects(e, sk, pow);
   return true;
 }
+G.hurtEnemy = (e, amount, o) => hurtEnemy(e, amount, o); // tests/debug
 function hurtPlayer(raw, src, o = {}) {
   const p = G.p; if (p.dead || G.Z.safe) return;
   p.lastCombat = now();
@@ -826,9 +954,9 @@ function killEnemy(e) {
   if (e.kind === 'rival') {
     e.respawnAt = now() + 25;
     const honor = randi(6, 10);
-    s.honor += honor;
+    if (PVPM) PVPM.kills++; addHonor(honor, 'kill');
     G.log(`⚔️ Defeated <b>${e.name}</b> · <span style="color:#ff9a8a">+${honor} Honor</span>`);
-    gainXp(Math.round(D.mobXp(e.lvl) * 2));
+    gainXp(Math.round(D.mobXp(e.lvl) * 2 * (G.softCap().capped ? D.SOFTCAP_KILL_XP : 1)));
     s.gold += Math.round(randi(e.lvl, e.lvl * 3) * knob('goldMult'));
     if (Math.random() < 0.05 * knob('dropMult')) dropGear(e.lvl, 'green');
     track('pvp', { won: true, rival: e.name, lvl: s.level, rivalLvl: e.lvl });
@@ -846,10 +974,8 @@ function killEnemy(e) {
   s.kills++;
   track('kill', { mob: e.key, lvl: e.lvl, elite: !!e.def?.elite, boss: !!e.boss, zone: s.zone });
   // xp
-  const diff = e.lvl - s.level;
-  let xm = diff <= -8 ? 0.05 : diff <= -6 ? 0.2 : diff <= -4 ? 0.6 : diff > 0 ? 1 + Math.min(0.5, diff * 0.1) : 1;
-  const kindMult = e.boss ? 30 : e.def.elite ? 5 : Z.kind === 'dungeon' ? 1.7 : 1;
-  gainXp(Math.round(D.mobXp(e.lvl) * xm * kindMult));
+  const kindMult = e.boss ? 30 : e.def.elite ? 5 : Z.kind === 'dungeon' ? 1.35 : 1; // dungeon trash 1.7 -> 1.35 (denser packs, faster respawn)
+  gainXp(Math.round(D.mobXp(e.lvl) * (overLevelled() ? Math.min(0.1, killXpMult(e.lvl)) : killXpMult(e.lvl)) * kindMult));
   // gold
   const gold = Math.round(randi(e.lvl, e.lvl * 3 + 2) * (e.boss ? 25 : e.def.elite ? 6 : 1) * (1 + G.st.goldPct / 100) * knob('goldMult'));
   s.gold += gold;
@@ -874,17 +1000,25 @@ function giveLoot(it, src = lootSrc) {
   }
 }
 let lootSrc = null; // the monster whose loot is being rolled (telemetry)
+// bracket (1-4) whose dungeon/elite jewelry drops in this zone (D.DROP_SETS src), null if none
+function dropBracket(Z, lv) { const S = D.DROP_SETS.find((x) => x.src.includes(G.s.zone)); return S ? S.n : null; }
 function rollLoot(e) { lootSrc = e; try { rollLootInner(e); } finally { lootSrc = null; } }
 function rollLootInner(e) {
   const lv = e.lvl, Z = G.Z, dung = Z.kind === 'dungeon', s = G.s;
   const dm = knob('dropMult');
   const r = () => Math.random() / dm; // r() < chance  ==  Math.random() < chance * dropMult
   const potTier = lv >= 28 ? 4 : lv >= 20 ? 3 : lv >= 10 ? 2 : 1;
+  const noBlue = overLevelled(); // >= dungeon max + 6: no blue drops
+  const brk = dropBracket(Z, lv);
   if (e.boss) {
     const tier = Z.setTier;
-    giveLoot(genSetPiece(Math.random() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)), tier));
-    if (r() < 0.35) giveLoot(genSetPiece(s.cls, tier));
-    if (r() < 0.4) giveLoot(genBossJewel(e.key));
+    if (!noBlue) {
+      giveLoot(genSetPiece(Math.random() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)), tier));
+      if (r() < 0.35) giveLoot(genSetPiece(s.cls, tier));
+      if (r() < 0.4) giveLoot(genBossJewel(e.key));
+      if (r() < 0.3 && brk) giveLoot(genDropJewel(brk, null, s.cls));
+      if (r() < 0.04 && D.BOSS_UNIQUES[e.key]) giveLoot(genBossUnique(e.key)); // rare unique
+    }
     for (let i = 0; i < 3; i++) dropGear(lv - 1, 'green');
     giveLoot(mkCons('shard', randi(4, 7)));
     return;
@@ -894,6 +1028,8 @@ function rollLootInner(e) {
   if (e.def.elite) { // guaranteed greens; blue set piece ~3x a normal mob's chance
     dropGear(lv, 'green'); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring'])); if (r() < 0.35) dropGear(lv, 'green');
     if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(Math.random() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)), lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
+    if (brk && r() < 0.2) giveLoot(genDropJewel(brk, null, s.cls)); // bracket jewelry set piece
+    if (brk === 1 && r() < 0.12) giveLoot(genEliteArmor(Math.random() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)))); // Greenmoor elite armor
     return;
   }
   const g = r();
@@ -902,10 +1038,33 @@ function rollLootInner(e) {
   const a = r();
   if (a < 0.012) dropGear(lv, 'green', pick(['necklace', 'earring', 'ring']));
   else if (a < 0.027) dropGear(lv, 'white', pick(['necklace', 'earring', 'ring']));
+  if (dung && noBlue) return;
+  if (dung && brk && r() < 0.005) giveLoot(genDropJewel(brk, null, s.cls));
   if (dung && r() < 0.018) giveLoot(genSetPiece(Math.random() < 0.7 ? s.cls : pick(Object.keys(D.CLASSES)), Z.setTier));
   else if (!dung && lv >= 11 && r() < 0.0012) giveLoot(genSetPiece(s.cls, lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
 }
 
+// ---- XP scaling: level difference + story soft caps ----
+// grey (6+ below) 10% · green (3-5 below) 60% · ±2 100% · higher +10%/lvl beyond 2 (max +40%) · x20% while story-capped
+function killXpMult(mobLvl) {
+  const diff = mobLvl - G.s.level;
+  const lv = diff <= -6 ? 0.1 : diff <= -3 ? 0.6 : diff <= 2 ? 1 : 1 + Math.min(0.4, (diff - 2) * 0.1);
+  return lv * (G.softCap().capped ? D.SOFTCAP_KILL_XP : 1);
+}
+G.killXpMult = killXpMult;
+G.softCap = () => {
+  const s = G.s; if (!s) return { cap: D.LEVEL_CAP, chapter: null, quest: null, capped: false };
+  const ch = D.CHAPTERS.find((c) => !s.quests.done[c.finale]) || null;
+  if (!ch) return { cap: D.LEVEL_CAP, chapter: null, quest: null, capped: false };
+  const q = Q[ch.finale];
+  // next step of the main story toward the finale (active main quest first, else the next one to accept)
+  const mains = Object.keys(Q).filter((id) => Q[id].main && !s.quests.done[id]).sort((a, b) => Q[a].lvl - Q[b].lvl);
+  const nid = mains.find((id) => s.quests.active[id]) || mains.find((id) => G.questAvailable(id)) || null;
+  const next = nid ? { id: nid, name: Q[nid].name, giver: Q[nid].giver, giverName: D.NPCS[Q[nid].giver].name, active: !!s.quests.active[nid], ready: !!(s.quests.active[nid] && G.questReady?.(nid)) } : null;
+  return { cap: ch.cap, chapter: { n: ch.n, name: ch.name }, quest: { id: ch.finale, name: q.name, giver: q.giver, giverName: D.NPCS[q.giver].name }, next, capped: s.level >= ch.cap, killXp: s.level >= ch.cap ? D.SOFTCAP_KILL_XP : 1 };
+};
+// con colour of a monster level vs the hero (matches the XP table): grey 10% · green 60% · white/yellow 100% · orange/red bonus
+G.xpCon = (mobLvl) => { const d = mobLvl - (G.s?.level || 1); return d <= -6 ? 'grey' : d <= -3 ? 'green' : d <= 0 ? 'white' : d <= 2 ? 'yellow' : d <= 5 ? 'orange' : 'red'; };
 // level-ups from current XP (respects the promotion cap at Lv 25). Returns true if leveled.
 function levelCheck() {
   const s = G.s; let leveled = false;
@@ -917,6 +1076,7 @@ function levelCheck() {
     track('levelup', { level: s.level, cls: s.cls });
   }
   if (s.level >= D.LEVEL_CAP) s.xp = 0;
+  if (leveled) { syncRank(); if (PVPM && PVPM.b !== bracketOf(s.level)) { endMatch('bracket'); startMatch(); } }
   if (leveled && G.p) {
     G.recalc(); G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp;
     pillar(G.p.pos, 0xffd84a, 8); burst(G.p.pos, 0xffd84a, 24, 7, 1);
@@ -930,7 +1090,7 @@ function levelCheck() {
 }
 function gainXp(n, quest) {
   const s = G.s;
-  if (s.level >= D.LEVEL_CAP) return;
+  if (s.level >= D.LEVEL_CAP || s.xpLocked) return;
   n = Math.round(n * (1 + (G.st.xpPct || 0) / 100) * knob('xpMult'));
   if (n <= 0) return;
   s.xp += n;
@@ -946,13 +1106,14 @@ function playerDie(src) {
   p.dead = true; p.hp = 0; G.target = null; G.p.auto = false; G.cancelAutoWalk?.(); if (AP) { if (AP.mode === 'quest' && G.settings.autoRevive) { const A0 = AP; setTimeout(() => { if (AP === A0 && G.p?.dead) G.respawn(); }, 3500); } else stopAutoPlay('death', 'Auto-play off (you died)'); }
   s.deaths++;
   let msg = `Slain by ${src?.name || 'something nasty'}.`;
-  if (!G.Z.pvp && s.level < D.LEVEL_CAP) {
+  if (!G.Z.pvp && s.level < D.LEVEL_CAP && !s.xpLocked) {
     const lost = Math.min(s.xp, Math.round(D.xpToNext(s.level) * 0.03));
     s.xp -= lost;
     if (lost) msg += ` You lost ${lost.toLocaleString()} XP.`;
   }
   track('death', { by: src?.name, pvp: !!G.Z.pvp, zone: s.zone, lvl: s.level });
   if (src?.kind === 'rival') track('pvp', { won: false, rival: src.name, lvl: s.level });
+  if (G.Z.pvp && PVPM) { PVPM.deaths++; endMatch('death'); }
   $('deathMsg').textContent = msg;
   $('btnRespawn').textContent = G.Z.pvp ? 'Respawn at camp' : 'Return to Thornwick';
   setTimeout(() => $('death').classList.remove('hidden'), 1200);
@@ -1195,7 +1356,7 @@ function updateEnemy(e, dt, t) {
     if (e.deadT > 2.5) e.mesh.visible = false;
     if (e.respawnAt && now() >= e.respawnAt) {
       e.dead = false; e.hp = e.maxHp; e.respawnAt = 0; e.target = null; e.returning = false; e.stun = e.root = 0; e.silence = 0; e.debuffs = []; e.aggroPt = null;
-      if (e.kind === 'rival') { e.lvl = clamp(G.s.level + randi(-2, 2), 10, D.LEVEL_CAP); }
+      if (e.kind === 'rival') { e.lvl = rivalLevel(); e.rank = rivalRank(); rivalPlate(e); }
       placeInHome(e); e.mesh.visible = true; e.mesh.userData.body.rotation.z = 0; e.mesh.userData.body.position.y = 0;
     }
     return;
@@ -1397,6 +1558,8 @@ G.autoWalkTo = (dest) => {
   if (!G.p || G.p.dead || !dest) return false;
   const zone = dest.zone || G.s.zone;
   if (!D.ZONES[zone] || !zoneRoute(G.s.zone, zone)) { G.toast('No path there.'); return false; }
+  const blocked = zoneRoute(G.s.zone, zone).slice(1).find((z) => !G.zoneReq(z).ok);
+  if (blocked) { G.toast(`🔒 ${D.ZONES[blocked].name}: ${G.zoneReq(blocked).reason}`); return false; }
   AW = { dest: { ...dest, zone }, label: dest.label || D.ZONES[zone].name, gt: 0, chk: 0, cx: G.p.pos.x, cz: G.p.pos.z, detour: null, side: 1, waitZone: null };
   G.walkTo = null; G.queued = null; if (G.p.auto) G.p.auto = false;
   if (!dest.quiet) G.toast(`🧭 Auto-walking to <b>${AW.label}</b>`);
@@ -1491,23 +1654,228 @@ function updateAutoWalk(dt) {
   }
   const d = Math.hypot(gx - p.pos.x, gz - p.pos.z);
   if (d <= arriveR) { onArrive(); return false; }
-  // waypoint (dungeon corridors) + obstacle steering + stuck detour
-  let wx = gx, wz = gz;
-  if (G.Z.kind === 'dungeon') ({ x: wx, z: wz } = dungeonWaypoint(gx, gz));
-  if (AW.detour && AW.gt < AW.detour.until) { wx = AW.detour.x; wz = AW.detour.z; } else AW.detour = null;
-  const [ux, uz] = steerDir(wx, wz);
-  const spd = G.st.move * (G.mount ? 1.65 : 1), step = Math.min(spd * dt, Math.hypot(wx - p.pos.x, wz - p.pos.z) + 0.01);
-  let moved = tryMove(ux * step, uz * step);
-  if (!moved) { const a = 0.9 * AW.side; moved = tryMove((ux * Math.cos(a) - uz * Math.sin(a)) * step, (ux * Math.sin(a) + uz * Math.cos(a)) * step); }
-  p.yaw = Math.atan2(ux, uz);
-  if (AW.gt - AW.chk > 0.9) { // stuck? take a sideways detour, alternating sides
-    const prog = Math.hypot(p.pos.x - AW.cx, p.pos.z - AW.cz);
-    if (prog < spd * 0.9 * 0.25) { AW.side = -AW.side; const rx = uz * AW.side, rz = -ux * AW.side; AW.detour = { x: p.pos.x + rx * 5 - ux * 1.5, z: p.pos.z + rz * 5 - uz * 1.5, until: AW.gt + 0.9 }; AW.stuck = (AW.stuck || 0) + 1; if (AW.stuck > 14) { finishAutoWalk('Auto-walk got stuck. Try walking a bit.'); return false; } } else AW.stuck = 0;
-    AW.chk = AW.gt; AW.cx = p.pos.x; AW.cz = p.pos.z;
-  }
-  return moved;
+  // clearance-aware path (whole zone grid; dungeons follow the corridor centre)
+  const r = navMoveTo({ x: gx, z: gz }, dt, Math.max(0.3, arriveR - 0.2), { moving: !!dest.npc, key: AW });
+  if (r === 'arrived') { if (d < arriveR + 3.5) onArrive(); else finishAutoWalk(dest.quiet ? null : `Arrived as close as possible: ${AW.label}`); return false; }
+  if (r === 'fail') { AW.stuck = (AW.stuck || 0) + 1; if (AW.stuck >= 3) { finishAutoWalk('Auto-walk got stuck. Try walking a bit.'); return false; } } else if (r === 'moved') AW.stuck = 0;
+  return r === 'moved';
 }
 
+
+// ================= NAVIGATION: clearance-aware grid A* + stuck recovery + learned heat =================
+// One grid per loaded zone (cells 1m in the open, 0.5m in dungeons). blocked = not walkable or inside a collider (+hero radius).
+// dist = distance to the nearest blocked cell (m). A* cost strongly penalises cells near walls/props, learned stuck spots,
+// and (quest auto-play) idle aggressive monsters' aggro circles; learned good corridors are cheaper. Paths are string-pulled
+// while keeping >= HERO_R + 0.5m clearance where the corridor allows it.
+const HERO_R = 0.45, CLEAR_WANT = HERO_R + 0.5;
+let NAV = null;
+const NAVSTAT = {}; // per zone (this session): {events, recovered, unresolved, paths}
+const navStat = (z) => (NAVSTAT[z] ||= { events: 0, recovered: 0, unresolved: 0, paths: 0, fails: 0 });
+const navMem = (z) => { const m = ((G.store.nav ||= {})[z] ||= { h: {}, c: {}, at: Date.now() }); return m; };
+const memKey = (x, z) => `${Math.round(x / 2)},${Math.round(z / 2)}`; // 2m learning cells
+function decayNavMem(z) {
+  const m = navMem(z), hrs = (Date.now() - (m.at || Date.now())) / 3.6e6; m.at = Date.now();
+  if (hrs <= 0) return;
+  const fh = Math.pow(0.5, hrs / 12), fc = Math.pow(0.5, hrs / 48);
+  for (const k of Object.keys(m.h)) { m.h[k] *= fh; if (m.h[k] < 0.05) delete m.h[k]; }
+  for (const k of Object.keys(m.c)) { m.c[k] *= fc; if (m.c[k] < 0.05) delete m.c[k]; }
+}
+function capMem(o, n) { const ks = Object.keys(o); if (ks.length <= n) return; ks.sort((a, b) => o[a] - o[b]).slice(0, ks.length - n).forEach((k) => delete o[k]); }
+function buildNav() {
+  const zk = G.s.zone, Z = G.Z, md = G.mapData(zk), b = md.bounds;
+  const cs = Z.kind === 'dungeon' ? 0.5 : 1;
+  const w = Math.ceil((b.maxX - b.minX) / cs) + 1, h = Math.ceil((b.maxZ - b.minZ) / cs) + 1;
+  const blocked = new Uint8Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = b.minX + i * cs, z = b.minZ + j * cs; if (!world.walkable(x, z)) blocked[j * w + i] = 1; }
+  // rasterise a shape inflated by the hero radius: circle {x,z,r} | box {x,z,w,d,rot} | poly {pts:[[x,z]|{x,z}...]}
+  const mark = (minx, maxx, minz, maxz, inside) => {
+    const i0 = Math.max(0, Math.floor((minx - b.minX) / cs)), i1 = Math.min(w - 1, Math.ceil((maxx - b.minX) / cs));
+    const j0 = Math.max(0, Math.floor((minz - b.minZ) / cs)), j1 = Math.min(h - 1, Math.ceil((maxz - b.minZ) / cs));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (!blocked[j * w + i] && inside(b.minX + i * cs, b.minZ + j * cs)) blocked[j * w + i] = 1;
+  };
+  const shape = (o) => {
+    if (!o) return;
+    const t = o.type || (o.pts || o.points || o.poly ? 'poly' : o.w != null || o.hw != null ? 'box' : 'circle'); // (o.kind is a category like 'prop', not a shape)
+    if (t === 'circle' || t === 'c') { const R = (o.r || 0) + HERO_R; mark(o.x - R, o.x + R, o.z - R, o.z + R, (x, z) => Math.hypot(x - o.x, z - o.z) < R); }
+    else if (t === 'box' || t === 'rect') {
+      const hw = (o.hw ?? o.w / 2) + HERO_R, hd = (o.hd ?? (o.d ?? o.h ?? o.w) / 2) + HERO_R, c = Math.cos(-(o.rot || 0)), sn = Math.sin(-(o.rot || 0)), R = Math.hypot(hw, hd);
+      mark(o.x - R, o.x + R, o.z - R, o.z + R, (x, z) => { const dx = x - o.x, dz = z - o.z, lx = dx * c - dz * sn, lz = dx * sn + dz * c; return Math.abs(lx) < hw && Math.abs(lz) < hd; });
+    } else {
+      const P = (o.pts || o.points || o.poly || []).map((q) => (Array.isArray(q) ? q : [q.x, q.z])); if (P.length < 3) return;
+      let a = 1e9, bb = -1e9, c = 1e9, d = -1e9; for (const [x, z] of P) { a = Math.min(a, x); bb = Math.max(bb, x); c = Math.min(c, z); d = Math.max(d, z); }
+      mark(a - HERO_R, bb + HERO_R, c - HERO_R, d + HERO_R, (x, z) => {
+        let inside = false, md = 1e9;
+        for (let k = 0, l = P.length - 1; k < P.length; l = k++) {
+          const [xi, zi] = P[k], [xj, zj] = P[l];
+          if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+          md = Math.min(md, distToSeg({ x, z }, { x: xi, z: zi }, { x: xj, z: zj }));
+        }
+        return inside || md < HERO_R;
+      });
+    }
+  };
+  for (const o of world.obstacles) shape({ x: o.x, z: o.z, r: o.r, type: 'circle' });
+  // environment artist's full collider list (props that aren't hard colliders, walls, water...) when available
+  let extra = null; try { extra = typeof W.navObstacles === 'function' ? W.navObstacles(zk, world) : typeof world.navObstacles === 'function' ? world.navObstacles(zk) : null; } catch (e) { extra = null; }
+  // world.js v0.9.4: navObstacles().circles are exactly world.obstacles (tryMove collision) and boxes/polylines are covered by them,
+  // so only rasterise extra shapes when they are NOT the same list (another format / extra nav-only blockers)
+  if (extra && !(extra.circles && extra.circles.length === world.obstacles.length)) {
+    const list = Array.isArray(extra) ? extra : [...(extra.circles || []).map((o) => ({ ...o, type: 'circle' })), ...(extra.polys || extra.polygons || []).map((o) => (Array.isArray(o) ? { pts: o } : o)), ...(extra.shapes || [])];
+    list.forEach(shape);
+  }
+  // chamfer distance transform (meters)
+  const dist = new Float32Array(w * h), INF = 1e6, d1 = cs, d2 = cs * Math.SQRT2;
+  for (let k = 0; k < w * h; k++) dist[k] = blocked[k] ? 0 : INF;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const k = j * w + i; if (!dist[k]) continue; let v = dist[k];
+    if (i > 0) v = Math.min(v, dist[k - 1] + d1); if (j > 0) { v = Math.min(v, dist[k - w] + d1); if (i > 0) v = Math.min(v, dist[k - w - 1] + d2); if (i < w - 1) v = Math.min(v, dist[k - w + 1] + d2); } dist[k] = v; }
+  for (let j = h - 1; j >= 0; j--) for (let i = w - 1; i >= 0; i--) { const k = j * w + i; if (!dist[k]) continue; let v = dist[k];
+    if (i < w - 1) v = Math.min(v, dist[k + 1] + d1); if (j < h - 1) { v = Math.min(v, dist[k + w] + d1); if (i < w - 1) v = Math.min(v, dist[k + w + 1] + d2); if (i > 0) v = Math.min(v, dist[k + w - 1] + d2); } dist[k] = v; }
+  NAV = { zone: zk, cs, w, h, minX: b.minX, minZ: b.minZ, blocked, dist, temp: new Map() };
+  decayNavMem(zk);
+}
+G.buildNav = buildNav;
+const cellOf = (x, z) => { const N = NAV; const i = Math.round((x - N.minX) / N.cs), j = Math.round((z - N.minZ) / N.cs); return i < 0 || j < 0 || i >= N.w || j >= N.h ? -1 : j * N.w + i; };
+const cellXZ = (k) => [NAV.minX + (k % NAV.w) * NAV.cs, NAV.minZ + Math.floor(k / NAV.w) * NAV.cs];
+G.clearanceAt = (x, z) => { if (!NAV || NAV.zone !== G.s?.zone) { if (!world || !G.s) return 9; buildNav(); } const k = cellOf(x, z); return k < 0 ? 0 : NAV.dist[k]; };
+function nearestFree(k, maxR = 12) {
+  const N = NAV; if (k >= 0 && !N.blocked[k] && N.dist[k] > HERO_R * 0.5) return k;
+  if (k < 0) return -1;
+  const ci = k % N.w, cj = Math.floor(k / N.w); let best = -1, bd = 1e9;
+  for (let r = 1; r <= maxR / N.cs; r++) { for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue; const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= N.w || j >= N.h) continue; const kk = j * N.w + i; if (!N.blocked[kk]) { const d = Math.hypot(di, dj) - N.dist[kk] * 0.2; if (d < bd) { bd = d; best = kk; } } } if (best >= 0) return best; }
+  return -1;
+}
+// binary heap
+function heapPush(H, k, f) { H.push([f, k]); let i = H.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (H[p][0] <= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } }
+function heapPop(H) { const top = H[0], last = H.pop(); if (H.length) { H[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < H.length && H[l][0] < H[m][0]) m = l; if (r < H.length && H[r][0] < H[m][0]) m = r; if (m === i) break; [H[m], H[i]] = [H[i], H[m]]; i = m; } } return top; }
+function cellCost(k, aggro) {
+  const N = NAV, d = N.dist[k];
+  let c = 1 + (d < 2.5 ? (2.5 - d) * (2.5 - d) * 2.2 : 0); // hug the corridor centre
+  const [x, z] = cellXZ(k), mk = memKey(x, z), m = navMem(N.zone);
+  if (m.h[mk]) c += Math.min(12, m.h[mk] * 3); // learned stuck spot
+  if (m.c[mk]) c *= 1 - Math.min(0.3, m.c[mk] * 0.08); // learned good corridor
+  const t = N.temp.get(k); if (t) c += t;
+  if (aggro) for (const a of aggro) if (Math.hypot(x - a.x, z - a.z) < a.r) c += 6;
+  return c;
+}
+function findPath(sx, sz, gx, gz, aggro) {
+  const N = NAV; if (!N) return null;
+  const s = nearestFree(cellOf(sx, sz)), g = nearestFree(cellOf(gx, gz)); if (s < 0 || g < 0) return null;
+  const w = N.w, gi = g % w, gj = Math.floor(g / w), cs = N.cs;
+  const gs = new Map([[s, 0]]), from = new Map(), H = [], closed = new Set();
+  heapPush(H, s, 0); let n = 0, found = false;
+  const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+  while (H.length && n++ < 60000) {
+    const [, k] = heapPop(H); if (k === g) { found = true; break; } if (closed.has(k)) continue; closed.add(k);
+    const i = k % w, j = Math.floor(k / w), gk = gs.get(k);
+    for (const [di, dj, dl] of DIRS) {
+      const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= w || jj >= N.h) continue;
+      const kk = jj * w + ii; if (N.blocked[kk] || closed.has(kk)) continue;
+      if (di && dj && (N.blocked[j * w + ii] || N.blocked[jj * w + i])) continue; // no corner cutting
+      const ng = gk + dl * cs * cellCost(kk, aggro);
+      if (ng < (gs.get(kk) ?? Infinity)) { gs.set(kk, ng); from.set(kk, k); heapPush(H, kk, ng + Math.hypot(ii - gi, jj - gj) * cs); }
+    }
+  }
+  if (!found) return null;
+  const cells = [g]; let c = g; while (c !== s) { c = from.get(c); cells.push(c); } cells.reverse();
+  const pts = cells.map(cellXZ);
+  // string-pull keeping clearance
+  const out = [pts[0]]; let a = 0;
+  while (a < pts.length - 1) {
+    let bIdx = a + 1;
+    for (let t = pts.length - 1; t > a + 1; t--) if (lineClear(pts[a], pts[t])) { bIdx = t; break; }
+    out.push(pts[bIdx]); a = bIdx;
+  }
+  const gc = cellOf(gx, gz), snapped = gc !== g; // goal inside a wall/prop: stop at the nearest free cell
+  if (!snapped) out[out.length - 1] = [gx, gz];
+  navStat(N.zone).paths++;
+  const res = out.map(([x, z]) => ({ x, z })); res.snapped = snapped; return res;
+}
+function lineClear(p, q) {
+  const N = NAV, L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.ceil(L / (N.cs * 0.5));
+  const need = Math.min(CLEAR_WANT, N.dist[cellOf(p[0], p[1])] || 0, N.dist[cellOf(q[0], q[1])] || 0) - 0.01;
+  for (let s = 1; s < n; s++) { const k = cellOf(p[0] + (q[0] - p[0]) * s / n, p[1] + (q[1] - p[1]) * s / n); if (k < 0 || N.blocked[k] || N.dist[k] < need) return false; }
+  return true;
+}
+G.findPath = (x, z) => { if (!NAV || NAV.zone !== G.s.zone) buildNav(); return findPath(G.p.pos.x, G.p.pos.z, x, z); };
+// Mover state for the hero's auto movement (one at a time).
+const NM = { path: null, i: 0, goal: null, t: 0, gt: 0, chk: 0, cx: 0, cz: 0, fails: 0, rec: null, lastStuck: 0 };
+function navReset() { NM.path = null; NM.goal = null; NM.fails = 0; NM.rec = null; if (NAV) NAV.temp.clear(); }
+G.navReset = navReset;
+function recordStuck(x, z, unresolved) {
+  const zk = G.s.zone, m = navMem(zk), k = memKey(x, z);
+  m.h[k] = (m.h[k] || 0) + (unresolved ? 2 : 1); capMem(m.h, 400);
+  const st = navStat(zk); st.events++; if (unresolved) st.unresolved++;
+  (G._navSent ||= new Set()); const tk = zk + ':' + k; if (!G._navSent.has(tk)) { G._navSent.add(tk); track('nav_stuck', { zone: zk, x: Math.round(x), z: Math.round(z), unresolved: !!unresolved }); }
+}
+function learnCorridor(path) { if (!path || !NAV) return; const m = navMem(NAV.zone); for (let i = 0; i + 1 < path.length; i++) { const a = path[i], b = path[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z); for (let s = 0; s <= L; s += 2) { const k = memKey(a.x + (b.x - a.x) * s / (L || 1), a.z + (b.z - a.z) * s / (L || 1)); m.c[k] = Math.min(3, (m.c[k] || 0) + 0.2); } } capMem(m.c, 1500); }
+function aggroCircles() {
+  if (!AP || AP.mode !== 'quest' || G.Z.safe) return null;
+  const out = []; for (const e of G.ents) if (e.kind === 'mob' && !e.dead && !e.target && !e.returning && isAggressive(e) && dist2(e.pos, G.p.pos) < 60) out.push({ x: e.pos.x, z: e.pos.z, r: Math.min(12, (e.st.aggro || 0) + 2) });
+  return out;
+}
+// Move the hero toward g along a clearance-aware path. Returns 'moved' | 'arrived' | 'blocked' | 'fail'.
+function navMoveTo(g, dt, stopR = 0.6, opts = {}) {
+  const p = G.p, P = p.pos;
+  if (!NAV || NAV.zone !== G.s.zone) buildNav();
+  NM.gt += dt;
+  const dg = Math.hypot(g.x - P.x, g.z - P.z);
+  if (dg <= stopR) { if (NM.path && NM.goal && NM.fails === 0) learnCorridor(NM.path); NM.path = null; NM.fails = 0; return 'arrived'; }
+  const goalMoved = !NM.goal || Math.hypot(g.x - NM.goal.x, g.z - NM.goal.z) > Math.max(1.5, dg * 0.25);
+  // failures count per goal identity (a moving monster keeps its count); without a key a new goal position resets it
+  if (opts.key !== undefined ? opts.key !== NM.key : goalMoved) { NM.key = opts.key; NM.fails = 0; NM.rec = null; NM.chk = NM.gt; NM.cx = P.x; NM.cz = P.z; }
+  if (!NM.path || goalMoved || (opts.moving && NM.gt - NM.t > 1.5)) {
+    if (NM.path && NM.path.length > 1 && NM.fails === 0 && NM.i >= 1) learnCorridor(NM.path.slice(0, NM.i + 1)); // walked fine: remember it
+    const path = findPath(P.x, P.z, g.x, g.z, aggroCircles());
+    NM.path = path || [{ x: g.x, z: g.z }]; NM.i = NM.path.length > 1 ? 1 : 0; NM.goal = { x: g.x, z: g.z }; NM.t = NM.gt;
+  }
+  // unreachable goal (inside a collider): arriving at the closest free spot counts as arriving
+  if (NM.path.snapped) { const e = NM.path[NM.path.length - 1]; if (Math.hypot(e.x - P.x, e.z - P.z) <= Math.max(0.6, NAV.cs)) { NM.path = null; return 'arrived'; } }
+  // waypoint advance
+  while (NM.i < NM.path.length - 1 && Math.hypot(NM.path[NM.i].x - P.x, NM.path[NM.i].z - P.z) < Math.max(0.6, NAV.cs)) NM.i++;
+  let wp = NM.path[NM.i];
+  let ux = wp.x - P.x, uz = wp.z - P.z; let L = Math.hypot(ux, uz) || 1; ux /= L; uz /= L;
+  if (NM.rec && NM.gt < NM.rec.until) { ux = NM.rec.x; uz = NM.rec.z; } else if (NM.rec) { NM.rec = null; NM.path = null; } // recovery move done: re-path
+  const spd = G.st.move * (G.mount ? 1.65 : 1), step = Math.min(spd * dt, L + 0.01, dg);
+  let moved = tryMove(ux * step, uz * step);
+  if (moved) p.yaw = Math.atan2(ux, uz); // never spin in place: only face where we actually move
+  // stuck detection: < 0.3m progress over 1.5s while trying to move
+  if (NM.gt - NM.chk >= 1.5) {
+    const prog = Math.hypot(P.x - NM.cx, P.z - NM.cz);
+    if (prog < 0.3 && step > 0.01) {
+      NM.fails++;
+      recordStuck(P.x, P.z, NM.fails >= 3);
+      // mark cells just ahead as costly for this zone session and try a recovery move: left, right, back
+      for (let s = 0.5; s <= 2.5; s += 0.5) { const k = cellOf(P.x + ux * s, P.z + uz * s); if (k >= 0) NAV.temp.set(k, (NAV.temp.get(k) || 0) + 25); }
+      const side = [[uz, -ux], [-uz, ux], [-ux, -uz]][(NM.fails - 1) % 3];
+      NM.rec = { x: side[0], z: side[1], until: NM.gt + 0.6 }; NM.path = null;
+      if (NM.fails >= 3) { navStat(G.s.zone).fails++; NM.fails = 0; NM.rec = null; NM.chk = NM.gt; NM.cx = P.x; NM.cz = P.z; return 'fail'; }
+    } else if (NM.fails > 0 && prog >= 0.3) { navStat(G.s.zone).recovered++; NM.fails = 0; }
+    NM.chk = NM.gt; NM.cx = P.x; NM.cz = P.z;
+  }
+  return moved ? 'moved' : 'blocked';
+}
+G.navMoveTo = navMoveTo;
+// approach a monster from its open side (not from behind a wall/prop)
+function approachPoint(t, range) {
+  if (!NAV) return t.pos;
+  const P = G.p.pos; if (G.clearanceAt(t.pos.x, t.pos.z) > 2.2) return t.pos;
+  let best = null, bs = -1e9;
+  for (let a = 0; a < 12; a++) { const ang = a / 12 * Math.PI * 2, x = t.pos.x + Math.cos(ang) * range * 0.8, z = t.pos.z + Math.sin(ang) * range * 0.8; const c = G.clearanceAt(x, z); if (c < HERO_R) continue; const sc = Math.min(c, 3) * 3 - Math.hypot(x - P.x, z - P.z) * 0.15; if (sc > bs) { bs = sc; best = { x, z }; } }
+  return best || t.pos;
+}
+G.navDebug = (zone = G.s?.zone) => {
+  const N = NAV && NAV.zone === zone ? NAV : null, m = G.store.nav?.[zone] || { h: {}, c: {} };
+  let blocked = 0; if (N) for (let k = 0; k < N.blocked.length; k++) blocked += N.blocked[k];
+  return { zone, built: !!N, cell: N?.cs, w: N?.w, h: N?.h, blockedPct: N ? Math.round(blocked / N.blocked.length * 1000) / 10 : null,
+    stats: { ...navStat(zone) }, heat: Object.keys(m.h).length, corridors: Object.keys(m.c).length, path: NM.path ? NM.path.map((q) => [+q.x.toFixed(1), +q.z.toFixed(1)]) : null };
+};
+
+// ================= CAMERA occlusion: owned by world.js (environment artist) =================
+// world.updateOccluders(camPos, heroPos) fades props between the camera and the hero; called once per frame if it exists.
+function updateOccluders() {
+  const f = world?.updateOccluders || W.updateOccluders;
+  if (typeof f === 'function' && G.p) { try { f.call(world, camera.position, G.p.pos); } catch (e) { if (!G._ocErr) { G._ocErr = 1; console.warn('updateOccluders', e); } } }
+}
 
 // ================= AUTO-PLAY (auto-hunt around an anchor) =================
 let AP = null;
@@ -1561,6 +1929,7 @@ function apPickTarget() {
   let best = null, bs = 1e9;
   for (const e of G.ents) {
     if (e.kind !== 'mob' || e.dead || !e.mesh.visible || e.returning) continue;
+    if (AP.black?.get(e) > AP.gt) continue; // unreachable recently
     const attacking = e.target === 'player';
     if (AP.mode === 'quest') { // quest-first: objective monsters, or attackers that won't let go
       const obj = !F || F.has(e.key);
@@ -1573,7 +1942,7 @@ function apPickTarget() {
       if (focus && e.lvl > lv + 5 && !e.boss) continue;
       if (Math.hypot(e.pos.x - A.x, e.pos.z - A.z) > R) continue;
     } else if (dist2(e.pos, p.pos) > R) continue;
-    const sc = dist2(e.pos, p.pos) - (attacking ? 1000 : 0) - (F?.has(e.key) ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
+    const sc = dist2(e.pos, p.pos) + Math.max(0, 2 - G.clearanceAt(e.pos.x, e.pos.z)) * 8 /* monsters hugging walls/props last */ - (attacking ? 1000 : 0) - (F?.has(e.key) ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
     if (sc < bs) { bs = sc; best = e; }
   }
   return best;
@@ -1652,10 +2021,11 @@ function huntSellTrip() {
   G.autoWalkTo({ zone: AP.zone, x: AP.anchor.x, z: AP.anchor.z, stopR: 2, quiet: true }); return false;
 }
 function apMoveTo(g, dt) {
-  const p = G.p; const d = Math.hypot(g.x - p.pos.x, g.z - p.pos.z); if (d < 0.5) return false;
-  const [ux, uz] = steerDir(g.x, g.z); const step = Math.min(G.st.move * (G.mount ? 1.65 : 1) * dt, d);
-  const ok = tryMove(ux * step, uz * step); if (ok) p.yaw = Math.atan2(ux, uz); return ok;
+  const r = navMoveTo(g, dt, 0.5, { key: g });
+  return r === 'moved';
 }
+// hunt: a target we could not reach is skipped for 30s
+function blacklist(e) { if (!AP) return; (AP.black ||= new Map()).set(e, AP.gt + 30); if (G.target === e) { G.target = null; G.p.auto = false; } AP.pick = null; }
 
 
 
@@ -1824,21 +2194,26 @@ function huntArea(keys, onlyZone) {
 }
 const dungeonLvl = (zone) => { for (const Z of Object.values(D.ZONES)) for (const pt of Z.portals || []) if (pt.to === zone && pt.lvl) return pt.lvl; return 0; };
 // task for the next unfinished objective of an active quest, or {skip} when the hero is under-levelled / it is not doable
+// dungeon gate on the way to an objective: level gate -> train; quest gate -> skip (the main story opens it)
+function gateSkip(zone) { const g = G.zoneReq(zone); if (g.ok) return null; return G.s.level < g.minLevel ? { skip: 'level', need: g.minLevel, zone } : { skip: 'gate', zone }; }
 function objTask(id) {
   const q = Q[id], lv = G.s.level;
   const i = q.obj.findIndex((o, k) => questObjProgress(id, k) < (o.n || 1)); if (i < 0) return null;
   const o = q.obj[i], key = `q:${id}:${i}`;
   if (o.t === 'talk') return npcTask(o.npc, `Talking to ${D.NPCS[o.npc].name}`, () => questEvent('talk', o.npc), id);
+  if (o.t === 'goto' && gateSkip(o.zone)) return gateSkip(o.zone);
   if (o.t === 'goto') return { key, zone: o.zone, x: o.x, z: o.z, r: Math.max(2, (o.r || 8) * 0.5), step: `Exploring ${o.label || D.ZONES[o.zone].name}`, quest: id };
   if (o.t === 'rival') return { skip: 'pvp' };
   if (o.t === 'boss') {
     const d = bossDest(o.m); if (!d) return { skip: 'none' };
     const B = D.ZONES[d.zone].boss; if (lv < B.lvl - 1) return { skip: 'level', need: B.lvl - 1, zone: d.zone };
+    const gs = gateSkip(d.zone); if (gs) return gs;
     return { key, ...d, r: D.ZONES[d.zone].rooms[B.room][2], hunt: true, keys: new Set([o.m]), step: `Fighting ${D.MONSTERS[o.m].name}`, quest: id };
   }
   const keys = o.t === 'kill' ? (o.m === '*' ? null : [o.m]) : o.from;
   const a = huntArea(keys, o.t === 'kill' && o.m === '*' ? NPC_ZONE[q.giver] : null); if (!a) return { skip: 'none' };
   if (a.lv > lv + 2 || (a.dung && lv < dungeonLvl(a.zone))) return { skip: 'level', need: Math.max(Math.ceil(a.lv - 2), a.dung ? dungeonLvl(a.zone) : 0), zone: a.zone };
+  const gs = gateSkip(a.zone); if (gs) return gs;
   const what = keys ? D.MONSTERS[keys[0]].name : 'monsters';
   return { key, zone: a.zone, x: a.x, z: a.z, r: a.r, hunt: true, keys: keys ? new Set(keys) : null, step: `Hunting ${what}${o.t === 'collect' ? ` for ${D.QUEST_ITEMS[o.i].name}` : ''}`, quest: id };
 }
@@ -1856,11 +2231,15 @@ function planQuest() {
   }
   // 2. accept quests from givers in this zone
   const avail = Object.keys(Q).filter((id) => G.questForMe(id) && G.questAvailable(id) && !Q[id].repeat && !AP.declined?.has(id)).sort(qOrder);
+  // story soft cap: kills give 20% XP, so push the chapter finale (accept the next main quest first, then only main quests)
+  const sc = G.softCap();
+  if (sc.capped) { const mq = avail.find((id) => Q[id].main); if (mq) return npcTask(Q[mq].giver, `Accepting ${Q[mq].name}`, () => offerQuests(Q[mq].giver, [mq, ...offeredBy(Q[mq].giver).filter((x) => x !== mq)]), mq); }
   const hereQ = avail.find((id) => NPC_ZONE[Q[id].giver] === s.zone);
-  if (hereQ) return npcTask(Q[hereQ].giver, `Accepting ${Q[hereQ].name}`, () => offerQuests(Q[hereQ].giver, offeredBy(Q[hereQ].giver)), hereQ);
+  if (hereQ && !(sc.capped && active.some((x) => Q[x].main))) return npcTask(Q[hereQ].giver, `Accepting ${Q[hereQ].name}`, () => offerQuests(Q[hereQ].giver, offeredBy(Q[hereQ].giver)), hereQ);
   // 3. progress active quests (main first, then lowest level); remember level gates
   const skipped = [];
   for (const id of active.sort(qOrder)) {
+    if (sc.capped && !Q[id].main && active.some((x) => Q[x].main)) continue;
     if (capped && !Q[id].promo) continue;
     const t = objTask(id); if (!t) continue;
     if (t.skip) { if (t.skip === 'level') skipped.push(t); continue; }
@@ -2151,7 +2530,16 @@ function tick() {
       if (goal) {
         const range = goal.kind === 'npc' ? 3.5 : (G.queued != null ? G.skills[G.queued]?.range || st.range : st.range) - 0.3;
         const d = dist2(p.pos, goal.pos);
-        if (d > range) { if (AP) moving = apMoveTo(goal.pos, dt); else { const dx = goal.pos.x - p.pos.x, dz = goal.pos.z - p.pos.z; const s = st.move * dt / d; if (tryMove(dx * s, dz * s)) { p.yaw = Math.atan2(dx, dz); moving = true; } } }
+        if (d > range) {
+          const ap = goal.kind === 'npc' ? goal.pos : approachPoint(goal, Math.max(1.5, range));
+          let r = navMoveTo(ap, dt, goal.kind === 'npc' ? range : 0.4, { moving: true, key: goal });
+          moving = r === 'moved';
+          // standing still out of range (goal unreachable / approach spot inside a collider) for 3s counts as a failure
+          NM.idle = r === 'moved' ? 0 : (NM.idleKey === goal ? NM.idle || 0 : 0) + dt; NM.idleKey = goal;
+          if (r !== 'moved' && r !== 'fail' && NM.idle > 3) { NM.idle = 0; if (goal.kind === 'npc' && d < range + 3) { openNpc(goal); G.walkTo = null; } else r = 'fail'; }
+          if (r === 'fail' && goal.kind !== 'npc') { if (AP) blacklist(goal); else { p.auto = false; G.queued = null; G.toast('Can\'t reach that target.'); } }
+          if (r === 'fail' && goal.kind === 'npc') { G.walkTo = null; G.toast('Can\'t find a way there.'); }
+        }
         else if (goal.kind === 'npc') openNpc(goal);
       }
     }
@@ -2192,6 +2580,7 @@ function tick() {
   }
   const gy = groundY(want.x, want.z) + 1; if (want.y < gy) want.y = gy;
   camera.position.lerp(want, Math.min(1, dt * 10)); camera.lookAt(tgt);
+  updateOccluders();
   if (G.sunDir) sun.position.copy(p.pos).addScaledVector(G.sunDir, 60); else sun.position.set(p.pos.x + 30, p.pos.y + 40, p.pos.z + 20); sun.target.position.copy(p.pos); fill.position.set(p.pos.x - 30, p.pos.y + 25, p.pos.z - 20); fill.target.position.copy(p.pos);
   declutterPlates();
   // floaters
@@ -2219,7 +2608,7 @@ function tick() {
 G.startGame = (s) => {
   G.s = s;
   // migrations / safety
-  G.normalizeChar(s); s.bossTimers ||= {}; s.honor ||= 0; // second bag page etc.
+  G.normalizeChar(s); s.bossTimers ||= {}; s.honor ||= 0; s.honorB ||= {}; G.syncRank?.(); // second bag page etc.
   migrateChar(s);
   G.p = null; G.buffs = []; G.cds = {};
   G.recalc();

@@ -28,6 +28,13 @@ if (typeof window !== 'undefined') {
 }
 function safeJson(x) { try { return JSON.stringify(x).slice(0, 300); } catch { return String(x); } }
 
+// ---- Warfront honor (schema_v4.sql) ----
+// Brackets by hero level; rank titles from all-time leaderboard honor in a bracket (same table as SQL honor_rank()).
+export const BRACKETS = [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }];
+export const HONOR_RANKS = [[0, 'Recruit'], [100, 'Skirmisher'], [400, 'Vanguard'], [1200, 'Warden'], [3000, 'Champion'], [7500, 'Warlord']];
+export const bracketOf = (lv) => (lv <= 9 ? 1 : lv <= 17 ? 2 : lv <= 25 ? 3 : 4);
+export const rankTitle = (honor) => { let t = HONOR_RANKS[0][1]; for (const [n, name] of HONOR_RANKS) if ((+honor || 0) >= n) t = name; return t; };
+
 const isRealUser = (u) => !!u && !u.is_anonymous && !!u.email;
 
 // ---- telemetry queue ----
@@ -90,6 +97,7 @@ let v3 = null;          // null = unknown, true = schema_v3 present, false = old
 let claimed = false, kicked = null, watchCh = null, pollT = null;
 const inflight = new Map(); // hero id -> promise of the save in flight (saves per hero are serialized)
 const kickListeners = new Set();
+const honorCache = new Map();
 const who = () => user || anon;
 const isMissingFn = (e) => /does not exist|schema cache|Could not find the function/i.test(e?.message || '');
 
@@ -293,6 +301,56 @@ export const Net = {
     } catch (e) { console.warn('beforePlay:', e); }
     return s;
   },
+  // ---- Warfront honor & leaderboards (schema_v4.sql) ----
+  BRACKETS, HONOR_RANKS, bracketOf, rankTitle,
+  // Report leaderboard honor after a Warfront match. bracket: 1-4 (default: from the hero's level).
+  // Resolves {ok:true, awarded, capped, total, weekly, rank, week} or {ok:false, error}. Never throws.
+  // error: 'offline' | 'session' (another device has the account) | 'rate' (retried automatically once a minute later)
+  //        | 'hourly cap' | 'level not in bracket' | 'not your hero' | 'unavailable' (SQL not installed) | network message.
+  async submitHonor(bracket, amount, match = {}, s = G.s) {
+    try {
+      const u = who();
+      if (!sb || !u || !s) return { ok: false, error: 'offline' };
+      if (kicked) return { ok: false, error: 'session' };
+      if (s._owner && s._owner !== u.id) return { ok: false, error: 'not your hero' };
+      bracket = +bracket || bracketOf(s.level | 0);
+      amount = Math.round(+amount || 0);
+      if (amount <= 0) return { ok: false, error: 'bad amount' };
+      // the hero must exist in the cloud first: push any pending save now
+      const p = saveTimers.get(s.id); if (p) { clearTimeout(p.t); p.run(); }
+      if (inflight.get(s.id)) await inflight.get(s.id);
+      const m = match && typeof match === 'object' ? match : {};
+      const { data, error } = await sb.rpc('submit_honor', { p_char: s.id, p_bracket: bracket, p_amount: amount, p_match: m, p_session: SESSION_ID });
+      if (error) return { ok: false, error: isMissingFn(error) ? 'unavailable' : error.message };
+      if (data && !data.ok && data.error === 'session') checkClaim();
+      if (data && !data.ok && data.error === 'rate' && !m._retry) {
+        setTimeout(() => Net.submitHonor(bracket, amount, { ...m, _retry: 1 }, s), 61e3);
+      }
+      if (data?.ok) { honorCache.set(`${s.id}:${bracket}`, { total: data.total, weekly: data.weekly, rank: data.rank, at: Date.now() }); Net.track('honor', { bracket, amount: data.awarded, asked: amount }); }
+      return data || { ok: false, error: 'no answer' };
+    } catch (e) { return { ok: false, error: e.message || String(e) }; }
+  },
+  // Top heroes of a bracket. period: 'week' (default) | 'lastweek' | 'all'.
+  // Resolves {bracket, period, week, rows:[{rank, char_id, name, cls, level, honor, matches, title}], me:[your heroes]} or null.
+  async leaderboard(bracket, period = 'week', limit = 50) {
+    try {
+      if (!sb) return null;
+      const { data, error } = await sb.rpc('honor_leaderboard', { p_bracket: +bracket || 1, p_period: period, p_limit: limit });
+      if (error) { lastErr = error.message; return null; }
+      return data;
+    } catch (e) { lastErr = e.message || String(e); return null; }
+  },
+  // Your heroes' honor per bracket: [{char_id, bracket, honor, weekly, matches, title}] (optionally one hero). [] when offline.
+  async myHonor(charId) {
+    try {
+      if (!sb || !who()) return [];
+      const { data, error } = await sb.rpc('my_honor', { p_char: charId || null });
+      return error ? [] : data || [];
+    } catch { return []; }
+  },
+  // Last known {total, weekly, rank} from submitHonor for a hero+bracket (no network).
+  honorCached(charId, bracket) { return honorCache.get(`${charId}:${bracket}`) || null; },
+
   // Small HTML badge for the hero list: "☁ synced 2 min ago · iPhone".
   syncBadgeHtml(c) {
     if (!sb || !c || !(user || anon)) return '';
