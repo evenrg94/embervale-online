@@ -704,6 +704,7 @@ function renderTitle() {
       <div class="opt"><label>Eyes</label><div class="chips">${EYE_COLORS.map((c) => sw('eyes', c)).join('')}</div></div>
       <div class="opt"><label>Face</label><div class="chips">${[0, 1, 2, 3, 4, 5].map((f) => `<button class="chip ${L.seed % 6 === f ? 'sel' : ''}" data-face="${f}">${f + 1}</button>`).join('')}</div></div>
       <div class="row"><button class="btn pri big" id="tCreate" style="flex:1">Enter Embervale</button>${chars.length ? '<button class="btn" id="tBack">Back</button>' : ''}</div>
+      <button class="btn sm" id="tXfer2" style="width:100%;margin-top:8px">⇄ Have a hero on another device? Import it</button>
       <p class="soft" id="tErr" style="font-size:13px;min-height:18px;margin:0"></p></div></div>`;
     const draft = { name: tState.name || 'Hero', cls: tState.cls, look: L, equip: { weapon: { lvl: 1, rarity: 'white' }, top: { lvl: 1, rarity: 'white' } } };
     pvShow(heroLook(draft), $('pvSlot'));
@@ -722,6 +723,7 @@ function renderTitle() {
       chars.push(s); G.writeStore(); tState = { mode: 'list', cls: 'fighter', sel: chars.length - 1 };
       startHero(s);
     };
+    const xf2 = $('tXfer2'); if (xf2) xf2.onclick = () => transferDialog();
     const bk = $('tBack'); if (bk) bk.onclick = () => { keep(); tState.mode = 'list'; renderTitle(); };
   }
 }
