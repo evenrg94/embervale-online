@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-11 — v0.10.2: Memory fix
+- Fixed graphics memory building up every time you changed zones or swapped gear, which could slow down or crash the game on phones after a long session.
+
 ## 2026-12-11 — v0.10.1: Fix for older saves
 - Heroes from before the dungeon gates were added are no longer locked out of Mossgrave Barrow, the Forge or the Sepulcher: earlier story steps you skipped past are now counted as done.
 - Honor earned before PvP brackets now counts toward your bracket rank.

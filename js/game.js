@@ -328,7 +328,7 @@ function buildPlayerMesh() {
   const look = { ...UI.heroLook(s), promo: s.promo || 0, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
   const old = G.p?.mesh;
   const mesh = buildHumanoid(look);
-  if (old) { mesh.position.copy(old.position); mesh.rotation.y = old.rotation.y; scene.remove(old); }
+  if (old) { mesh.position.copy(old.position); mesh.rotation.y = old.rotation.y; scene.remove(old); disposeTree(old); }
   scene.add(mesh);
   const plate = nameplate(s.name, '#9fe0ff'); plate.position.y = 3.1; plate.visible = false; mesh.add(plate); // own name hidden (HUD shows it)
   if (G.p) { G.p.mesh = mesh; if (!G.p.pos) G.p.pos = mesh.position.clone(); mesh.position.copy(G.p.pos); }
@@ -631,8 +631,25 @@ G.travel = (key, at) => {
 };
 
 // ================= ZONES =================
+// Free GPU memory of meshes we drop for good. Cached/shared geometries, materials and textures are safe to dispose
+// too: three.js simply re-uploads them the next time something still using them renders.
+function disposeTree(root) {
+  if (!root) return;
+  const seen = new Set();
+  root.traverse((o) => {
+    if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); }
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of ms) {
+      if (seen.has(m)) continue; seen.add(m);
+      for (const k in m) { const v = m[k]; if (v && v.isTexture && !seen.has(v)) { seen.add(v); v.dispose(); } }
+      m.dispose();
+    }
+    if (o.skeleton?.boneTexture) o.skeleton.boneTexture.dispose();
+  });
+}
+G.disposeTree = disposeTree;
 function clearZone() {
-  G.ents.forEach((e) => { scene.remove(e.mesh); });
+  G.ents.forEach((e) => { scene.remove(e.mesh); if (e.mesh && e.mesh !== G.p?.mesh) disposeTree(e.mesh); });
   G.ents = []; G.pick = [];
   G.fx.forEach((f) => f.obj && scene.remove(f.obj)); G.fx = [];
   G.timers = []; G.target = null;
