@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import * as D from './data.js';
 import { state as G, uid, rand, randi, pick, clamp, genItem, genSetPiece, genBossJewel, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc } from './items.js';
+import * as MODELS from './models.js';
 import { buildHumanoid, animate, nameplate, marker, mat, glowSprite } from './models.js';
+import * as MON from './monsters.js';
 import { buildMonster } from './monsters.js';
 import { buildZone } from './world.js';
 import * as UI from './ui.js';
@@ -300,10 +302,10 @@ function buildPlayerMesh() {
   if (old) { mesh.position.copy(old.position); mesh.rotation.y = old.rotation.y; scene.remove(old); }
   scene.add(mesh);
   const plate = nameplate(s.name, '#9fe0ff'); plate.position.y = 3.1; mesh.add(plate);
-  if (G.p) { G.p.mesh = mesh; G.p.pos = mesh.position; }
+  if (G.p) { G.p.mesh = mesh; if (!G.p.pos) G.p.pos = mesh.position.clone(); mesh.position.copy(G.p.pos); }
   return mesh;
 }
-G.rebuildPlayer = () => { buildPlayerMesh(); G.recalc(); };
+G.rebuildPlayer = () => { buildPlayerMesh(); G.recalc(); UI.refreshPortrait?.(); };
 
 G.recalc = () => {
   const s = G.s;
@@ -311,6 +313,44 @@ G.recalc = () => {
   G.skills = skillsFor(s, G.st);
   if (G.p) { G.p.maxHp = G.st.maxHp; G.p.maxMp = G.st.maxMp; G.p.hp = Math.min(G.p.hp, G.p.maxHp); G.p.mp = Math.min(G.p.mp, G.p.maxMp); }
   UI.renderSkillBar();
+};
+
+// ================= MOUNTS =================
+const MOUNTS = [{ lvl: 5, kind: 'emberhorse', name: 'Emberhorse' }, { lvl: 15, kind: 'fluffbird', name: 'Fluffbird' }, { lvl: 25, kind: 'frostwolf', name: 'Frostwolf' }];
+G.mount = null;
+G.bestMount = () => MOUNTS.filter((m) => G.s.level >= m.lvl).pop() || null;
+G.dismount = () => {
+  if (!G.mount) return;
+  scene.remove(G.mount.root); G.mount = null;
+  document.getElementById('btnMount')?.classList.remove('on');
+};
+G.toggleMount = () => {
+  if (G.mount) { G.dismount(); return; }
+  if (!MODELS.buildMount) { G.toast('Mounts are coming soon!'); return; }
+  if (G.p.dead || G.Z.kind === 'dungeon') { G.toast('You cannot ride here.'); return; }
+  const m = G.bestMount(); if (!m) { G.toast('You can ride a mount from level 5.'); return; }
+  const root = MODELS.buildMount(m.kind, Math.min(2, Math.floor(G.s.level / 12)));
+  root.position.copy(G.p.pos); root.rotation.y = G.p.mesh.rotation.y; scene.add(root);
+  G.mount = { root, kind: m.kind };
+  G.p.auto = false; burst(G.p.pos, 0xffd27a, 14, 4, 0.6);
+  document.getElementById('btnMount')?.classList.add('on');
+};
+const _seat = new THREE.Vector3();
+function syncPlayerMesh(moving, t) {
+  const p = G.p;
+  if (G.mount) {
+    const r = G.mount.root; r.position.copy(p.pos); r.rotation.y = p.mesh.rotation.y;
+    MODELS.animateMount?.(r, { t, moving, speed01: moving ? 1 : 0 });
+    const seat = r.userData.parts?.seat;
+    if (seat) { r.updateMatrixWorld(true); seat.getWorldPosition(_seat); p.mesh.position.copy(_seat); }
+    else p.mesh.position.copy(p.pos).add(new THREE.Vector3(0, 1.2, 0));
+  } else p.mesh.position.copy(p.pos);
+}
+// Zone change with the loading screen (used by portals, fast travel, recall, respawn)
+G.travel = (key, at) => {
+  G.dismount();
+  if (UI.withLoading) { UI.withLoading(`Travelling to ${D.ZONES[key].name}…`, () => G.loadZone(key, at)); return; }
+  G.loadZone(key, at);
 };
 
 // ================= ZONES =================
@@ -324,6 +364,7 @@ function clearZone() {
 }
 G.loadZone = (key, at) => {
   const prev = G.s.zone;
+  G.dismount?.();
   clearZone();
   const Z = D.ZONES[key];
   G.s.zone = key; G.Z = Z;
@@ -357,6 +398,7 @@ G.loadZone = (key, at) => {
     G.bossKey = Z.boss.key; trySpawnBoss();
   } else G.bossKey = null;
   if (Z.rivals) for (let i = 0; i < Z.rivals; i++) spawnRival();
+  G.sunDir = null; dayT = 0;
   UI.onZone();
   G.toast(`${Z.name}<br><span style="font-size:13px;color:#cdb">Level ${Z.lvl}${Z.safe ? ' · Safe zone' : Z.pvp ? ' · PvP: rivals attack on sight' : ''}</span>`, true);
   updateMarkers();
@@ -524,7 +566,7 @@ function hurtPlayer(raw, src) {
   const ms = buffSum('manaShield');
   if (ms && dmg > 0) { const toMp = Math.min(p.mp, Math.round(dmg * ms)); p.mp -= toMp; dmg -= toMp; }
   if (dmg <= 0) return;
-  p.hp -= dmg; p.hitT = now();
+  p.hp -= dmg; p.hitT = now(); if (G.mount && dmg > p.maxHp * 0.08) G.dismount();
   floater(p.pos, '-' + dmg, 'hurt');
   if (p.hp <= 0) playerDie(src);
 }
@@ -648,7 +690,7 @@ G.respawn = () => {
   const p = G.p; p.dead = false; G.buffs = [];
   p.hp = Math.round(p.maxHp * 0.6); p.mp = Math.round(p.maxMp * 0.6);
   if (G.Z.pvp) { p.pos.set(G.Z.spawn[0], groundY(...G.Z.spawn), G.Z.spawn[1]); }
-  else G.loadZone('town', D.ZONES.town.spawn);
+  else G.travel('town', D.ZONES.town.spawn);
 };
 
 // ---- player attacks / skills ----
@@ -664,6 +706,7 @@ function enemiesNear(center, r) { return G.ents.filter((e) => hostile(e) && dist
 
 G.attackPressed = () => {
   if (G.p.dead || G.Z.safe) return;
+  G.dismount();
   if (!G.target || !hostile(G.target)) G.target = nearestHostile(25);
   if (!G.target) { G.toast('No enemies nearby'); return; }
   G.p.auto = true;
@@ -680,6 +723,7 @@ G.castSkill = (i) => {
   const p = G.p, s = G.s, sk = G.skills[i];
   if (!sk || p.dead || G.Z.safe) return;
   if (sk.locked) { G.toast(`${sk.name} unlocks at level ${sk.lvl}`); return; }
+  G.dismount();
   if ((G.cds[sk.id] || 0) > now()) return;
   if (G.gcd > now()) { G.queued = i; return; }
   if (p.mp < sk.mp) { G.toast('Not enough MP'); return; }
@@ -801,7 +845,7 @@ G.useItem = (key) => {
   const c = D.CONSUMABLES[key], p = G.p;
   if (c.mat) return;
   if (c.lvl > G.s.level) { G.toast(`Requires level ${c.lvl}`); return; }
-  if (c.recall) { if (G.s.zone === 'town') { G.toast('You are already in Thornwick.'); return; } G.removeItems('cons', key, 1); G.toast('The scroll crumbles to ash…'); G.after(0.8, () => G.loadZone('town', D.ZONES.town.spawn)); UI.bagChanged(); return; }
+  if (c.recall) { if (G.s.zone === 'town') { G.toast('You are already in Thornwick.'); return; } G.removeItems('cons', key, 1); G.toast('The scroll crumbles to ash…'); G.after(0.8, () => G.travel('town', D.ZONES.town.spawn)); UI.bagChanged(); return; }
   if (G.potCd > now()) return;
   G.potCd = now() + 1;
   G.removeItems('cons', key, 1);
@@ -829,7 +873,7 @@ function updateEnemy(e, dt, t) {
   const p = G.p;
   if (e.dead) {
     e.deadT += dt;
-    animate(e.mesh, { t, dead: true });
+    if (e.kind === 'mob' && MON.animateMonster) MON.animateMonster(e.mesh, { t, dead: true, deadT: e.deadT, moving: false, atk: 0, hit: 0 }); else animate(e.mesh, { t, dead: true });
     if (e.deadT > 2.5) e.mesh.visible = false;
     if (e.respawnAt && now() >= e.respawnAt) {
       e.dead = false; e.hp = e.maxHp; e.respawnAt = 0; e.target = null; e.returning = false; e.stun = e.root = 0;
@@ -842,7 +886,7 @@ function updateEnemy(e, dt, t) {
   e.mesh.visible = dP < 95;
   const leash = e.leash || (e.kind === 'rival' ? 45 : 36);
   let moving = false;
-  if (e.stun > 0) { e.stun -= dt; animate(e.mesh, { t, moving: false, atk: 0 }); return; }
+  if (e.stun > 0) { e.stun -= dt; (e.kind === 'mob' && MON.animateMonster ? MON.animateMonster : animate)(e.mesh, { t, moving: false, atk: 0, hit: 0, dead: false, deadT: 0 }); return; }
   if (e.root > 0) e.root -= dt;
   // aggro
   if (!e.target && !e.returning && !p.dead && e.st.aggro && dP < e.st.aggro && !G.Z.safe) e.target = 'player';
@@ -887,7 +931,7 @@ function updateEnemy(e, dt, t) {
   e.mesh.rotation.y += dy * Math.min(1, dt * 10);
   if (e.anim.atk > 0) { e.anim.atk += dt * 2.5; if (e.anim.atk >= 1) e.anim.atk = 0; }
   if (e.mesh.visible) applyLod(e.mesh);
-  if (e.mesh.visible) animate(e.mesh, { t: t + e.anim.t, moving, atk: e.anim.atk, bow: e.cls === 'archer', hit: e.hitT ? Math.max(0, 1 - (now() - e.hitT) / 0.3) : 0 });
+  if (e.mesh.visible) (e.kind === 'mob' && MON.animateMonster ? MON.animateMonster : animate)(e.mesh, { t: t + e.anim.t, moving, speed: moving ? spd : 0, atk: e.anim.atk, dead: false, deadT: 0, bow: e.cls === 'archer', hit: e.hitT ? Math.max(0, 1 - (now() - e.hitT) / 0.3) : 0 });
 }
 function bossAbilities(e, dt) {
   e.abilT -= dt * (e.hp < e.maxHp * 0.25 ? 1.4 : 1);
@@ -963,6 +1007,8 @@ function selectEnt(e) {
   hold($('potH'), () => G.usePot('h')); hold($('potM'), () => G.usePot('m'));
   hold($('btnCtx'), () => G.interact());
   $('btnRespawn').onclick = () => G.respawn();
+  const bm = $('btnMount'); if (bm) { bm._bound = 1; hold(bm, () => G.toggleMount()); }
+  G.bindMountButton = () => { const b = $('btnMount'); if (b && !b._bound) { b._bound = 1; hold(b, () => G.toggleMount()); } };
   // keyboard
   addEventListener('keydown', (ev) => {
     if (ev.target.tagName === 'INPUT') return;
@@ -974,6 +1020,7 @@ function selectEnt(e) {
     if (k >= '1' && k <= '5') G.castSkill(+k - 1);
     if (k === 'q') G.usePot('h'); if (k === 'e') G.usePot('m');
     if (k === 'f') G.interact();
+    if (k === 'r') G.toggleMount();
     if (k === 'tab') { ev.preventDefault(); const list = G.ents.filter((e) => hostile(e) && e.mesh.visible && dist2(e.pos, G.p.pos) < 30).sort((a, b) => dist2(a.pos, G.p.pos) - dist2(b.pos, G.p.pos)); if (list.length) { const i = list.indexOf(G.target); G.target = list[(i + 1) % list.length]; } }
     const map = { c: 'char', b: 'bag', i: 'bag', k: 'skills', l: 'quests', j: 'quests', m: 'map' };
     if (map[k]) UI.openPanel(map[k]);
@@ -996,8 +1043,8 @@ G.interact = () => {
     const pt = it.pt;
     if (pt.lvl && G.s.level < pt.lvl && !G._warned?.[pt.to]) { G._warned = { ...(G._warned || {}), [pt.to]: 1 }; G.toast(`⚠️ Recommended level ${pt.lvl}+. Tap again to enter anyway.`); return; }
     const Z = D.ZONES[pt.to];
-    if (G.Z.kind === 'dungeon') G.loadZone(pt.to, G.Z.exitAt);
-    else G.loadZone(pt.to, Z.kind === 'dungeon' ? null : undefined);
+    if (G.Z.kind === 'dungeon') G.travel(pt.to, G.Z.exitAt);
+    else G.travel(pt.to, Z.kind === 'dungeon' ? null : undefined);
   }
 };
 function openNpc(e) {
@@ -1009,7 +1056,16 @@ function openNpc(e) {
 
 // ================= MAIN LOOP =================
 const clock = new THREE.Clock();
-let miniT = 0, hudT = 0, saveT = 0, bossT = 0;
+let miniT = 0, hudT = 0, saveT = 0, bossT = 0, dayT = 0;
+// Day/night: one in-game day = 24 real minutes. world.setTime returns a lighting suggestion.
+G.timeOfDay = () => (G.forceTime ?? ((Date.now() / 1000 / 1440) % 1));
+function applyDayNight() {
+  if (!world?.setTime || G.Z.kind === 'dungeon') return;
+  const L = world.setTime(G.timeOfDay()); if (!L) return;
+  if (L.hemiColor != null) hemi.color.set(L.hemiColor); if (L.hemiGround != null) hemi.groundColor.set(L.hemiGround);
+  if (L.hemiIntensity != null) hemi.intensity = L.hemiIntensity; if (L.sunColor != null) sun.color.set(L.sunColor); if (L.sunIntensity != null) sun.intensity = L.sunIntensity;
+  if (L.sunDir) G.sunDir = L.sunDir.clone().normalize(); if (L.fogColor != null && scene.fog) scene.fog.color.set(L.fogColor);
+}
 function tick() {
   requestAnimationFrame(tick);
   const dt = Math.min(0.05, clock.getDelta());
@@ -1041,7 +1097,7 @@ function tick() {
     if (L > 0.12) {
       const m = Math.min(1, L); ix /= L; iy /= L;
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-      const mx = (fx * -iy + rx * ix) * st.move * m * dt, mz = (fz * -iy + rz * ix) * st.move * m * dt;
+      const spd = st.move * (G.mount ? 1.65 : 1); const mx = (fx * -iy + rx * ix) * spd * m * dt, mz = (fz * -iy + rz * ix) * spd * m * dt;
       tryMove(mx, mz); p.yaw = Math.atan2(mx, mz); moving = true; G.walkTo = null;
       if (G.queued != null) G.queued = null;
     } else {
@@ -1064,7 +1120,9 @@ function tick() {
   let dy = p.yaw - p.mesh.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
   p.mesh.rotation.y += dy * Math.min(1, dt * 14);
   if (p.anim.atk > 0) { p.anim.atk += dt * 3; if (p.anim.atk >= 1) { p.anim.atk = 0; p.anim.cast = false; } }
-  animate(p.mesh, { t, moving, atk: p.anim.atk, bow: p.anim.bow, cast: p.anim.cast, dead: p.dead, hit: p.hitT ? Math.max(0, 1 - (now() - p.hitT) / 0.3) : 0 });
+  syncPlayerMesh(moving, t);
+  { const dx = p.pos.x - (p._lx ?? p.pos.x), dz = p.pos.z - (p._lz ?? p.pos.z); const v = dt > 0 ? Math.hypot(dx, dz) / dt : 0; p._lx = p.pos.x; p._lz = p.pos.z; p.speed = (p.speed || 0) + (Math.min(v, 15) - (p.speed || 0)) * Math.min(1, dt * 10); p.turn = dy; }
+  animate(p.mesh, { t, speed: G.mount ? 0 : p.speed, turn: p.turn, moving: moving && !G.mount, mounted: !!G.mount, atk: p.anim.atk, bow: p.anim.bow, cast: p.anim.cast, dead: p.dead, hit: p.hitT ? Math.max(0, 1 - (now() - p.hitT) / 0.3) : 0 });
   // entities
   for (const e of G.ents) {
     if (e.kind === 'npc') { applyLod(e.mesh); e.anim.t += dt; animate(e.mesh, { t: e.anim.t, moving: false, atk: 0 }); if (e.mark.visible) { e.mark.rotation.y = t * 2; e.mark.position.y = 4.1 + Math.sin(t * 3) * 0.15; } continue; }
@@ -1088,7 +1146,7 @@ function tick() {
   }
   const gy = groundY(want.x, want.z) + 1; if (want.y < gy) want.y = gy;
   camera.position.lerp(want, Math.min(1, dt * 10)); camera.lookAt(tgt);
-  sun.position.set(p.pos.x + 30, p.pos.y + 40, p.pos.z + 20); sun.target.position.copy(p.pos); fill.position.set(p.pos.x - 30, p.pos.y + 25, p.pos.z - 20); fill.target.position.copy(p.pos);
+  if (G.sunDir) sun.position.copy(p.pos).addScaledVector(G.sunDir, 60); else sun.position.set(p.pos.x + 30, p.pos.y + 40, p.pos.z + 20); sun.target.position.copy(p.pos); fill.position.set(p.pos.x - 30, p.pos.y + 25, p.pos.z - 20); fill.target.position.copy(p.pos);
   // floaters
   for (let i = G.floaters.length - 1; i >= 0; i--) {
     const f = G.floaters[i]; f.t += dt; f.pos.y += dt * 1.6;
@@ -1105,6 +1163,7 @@ function tick() {
   hudT -= dt; if (hudT <= 0) { hudT = 0.1; UI.updateHud(); }
   miniT -= dt; if (miniT <= 0) { miniT = 0.2; UI.drawMini(); }
   bossT -= dt; if (bossT <= 0) { bossT = 1; updateBossSign(); }
+  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); }
   saveT += dt; if (saveT > 20) { saveT = 0; G.saveNow(); }
   draw();
 }
@@ -1124,6 +1183,7 @@ G.startGame = (s) => {
   const zone = D.ZONES[s.zone]?.kind === 'dungeon' ? D.ZONES[s.zone].exitTo : (D.ZONES[s.zone] ? s.zone : 'town');
   G.loadZone(zone, s.pos && D.ZONES[s.zone]?.kind !== 'dungeon' ? s.pos : D.ZONES[zone].spawn);
   UI.initHud();
+  G.bindMountButton?.();
   G.running = true;
   if (!s.quests.done.m1 && !s.quests.active.m1) G.after(1.5, () => G.toast('Elder Maren has a task for you. Look for the <b style="color:#ffd54f">!</b>'));
 };

@@ -489,6 +489,18 @@ const MENU_PAINT = {
   heal: (x) => { halo(x, 32, 32, 28, '#7aff9a', 0.6); SKILL_PAINT.c_heal(x); },
   travel: (x) => { for (let i = 0; i < 4; i++) { x.beginPath(); x.arc(32, 32, 6 + i * 6, i, i + 4.4); x.strokeStyle = ['#ffffff', '#e0c0ff', '#b07aff', '#7a3ad8'][i]; x.lineWidth = 4; x.stroke(); } star(x, 32, 32, 6, '#fff'); },
   anvil: (x) => { shape(x, (x) => { x.moveTo(6, 22); x.lineTo(50, 22); x.quadraticCurveTo(60, 22, 60, 16); x.lineTo(60, 30); x.lineTo(44, 32); x.lineTo(40, 42); x.lineTo(48, 52); x.lineTo(16, 52); x.lineTo(24, 42); x.lineTo(20, 32); x.quadraticCurveTo(8, 30, 6, 22); x.closePath(); }, metal(x, 0, 16, 0, 52, '#8a96a4')); star(x, 30, 14, 7, '#ffd070'); star(x, 44, 10, 3.6, '#fff'); },
+  mount: (x) => {
+    // stylised steed head in profile, gold bridle
+    shape(x, (x) => { x.moveTo(12, 62); x.bezierCurveTo(10, 40, 14, 22, 24, 14); x.lineTo(24, 4); x.lineTo(30, 11); x.lineTo(34, 5); x.lineTo(36, 13); x.bezierCurveTo(44, 18, 52, 26, 57, 36); x.quadraticCurveTo(60, 44, 52, 46); x.quadraticCurveTo(44, 46, 40, 42); x.quadraticCurveTo(36, 50, 38, 62); x.closePath(); }, rad(x, 34, 28, 2, 34, [[0, '#fff4e0'], [0.45, '#e0c09a'], [1, '#8a6040']], -4, -8));
+    shape(x, (x) => { x.moveTo(24, 12); x.quadraticCurveTo(14, 18, 12, 30); x.quadraticCurveTo(8, 44, 12, 58); x.quadraticCurveTo(16, 44, 18, 34); x.quadraticCurveTo(22, 24, 30, 16); x.closePath(); }, lin(x, 10, 10, 30, 60, [[0, '#ff8a4a'], [1, '#a02a10']]), 3);
+    line(x, [[30, 22], [52, 38]], OUT, 4); line(x, [[30, 22], [52, 38]], GOLD, 2);
+    line(x, [[46, 30], [44, 44]], OUT, 4); line(x, [[46, 30], [44, 44]], GOLD, 2);
+    x.beginPath(); circ(x, 46, 30, 2.6); ink(x, '#ffd45a', 2);
+    x.beginPath(); x.ellipse(36, 22, 2.6, 3.2, -0.3, 0, Math.PI * 2); x.fillStyle = '#1a0e08'; x.fill(); x.beginPath(); circ(x, 35.2, 21, 0.9); x.fillStyle = '#fff'; x.fill();
+    x.beginPath(); x.ellipse(53, 40, 1.6, 1.1, 0.5, 0, Math.PI * 2); x.fillStyle = '#3a2214'; x.fill();
+    hilite(x, [[18, 50], [17, 34], [22, 22]], 0.45, 1.6);
+  },
+  xp: (x) => { halo(x, 32, 32, 30, '#c79bff', 0.6); star(x, 32, 32, 26, '#e8d0ff'); x.beginPath(); circ(x, 32, 32, 11); ink(x, rad(x, 32, 32, 0, 11, [[0, '#ffffff'], [0.5, '#c79bff'], [1, '#5a2aa8']], -3, -3), 3); star(x, 29, 29, 4, '#fff'); },
   storage: (x) => { shape(x, (x) => rr(x, 8, 24, 48, 32, 3), soft(x, 8, 24, 56, 56, '#9a6a3a')); shape(x, (x) => { x.moveTo(8, 26); x.quadraticCurveTo(8, 8, 32, 8); x.quadraticCurveTo(56, 8, 56, 26); x.closePath(); }, soft(x, 0, 8, 0, 26, '#b07a42')); for (const cx of [16, 48]) { line(x, [[cx, 9], [cx, 55]], OUT, 5); line(x, [[cx, 10], [cx, 54]], '#c8d0d8', 2.6); } shape(x, (x) => rr(x, 27, 22, 10, 12, 2), metal(x, 27, 22, 37, 34, GOLD), 2.4); x.fillStyle = '#2a1a10'; x.fillRect(31, 26, 2, 5); },
 };
 export function glyphURL(name, px = 72) {

@@ -48,6 +48,7 @@ footer{position:fixed;left:0;right:0;bottom:0;padding:10px 16px calc(16px + env(
 <script type="module">
 import * as THREE from 'three';
 import * as D from './js/data.js';
+import * as MODELS from './js/models.js';
 import { buildHumanoid, animate, mat } from './js/models.js';
 import { buildMonster } from './js/monsters.js';
 {
@@ -60,13 +61,14 @@ const heroLook = (cls, tier, opts = {}) => { // tier: -1 starter, 0..2 = blue se
     shoulders: cls === 'fighter', cape: cls !== 'archer' ? { fighter: 0x8a1a1a, cleric: 0x2a5aa8, mage: 0x3a1a6a }[cls] : null, outline: true, ...opts };
 };
 const HAIR = [0xd8322a, 0xf0c850, 0x1a1420, 0x8a4ad8, 0xff8ab8, 0xd8dce8];
-const entries = { Heroes: [], Townsfolk: [], Monsters: [], Bosses: [] };
+const entries = { Heroes: [], Townsfolk: [], Mounts: [], Monsters: [], Bosses: [] };
 Object.entries(D.CLASSES).forEach(([k, C], i) => {
   entries.Heroes.push({ name: `${C.name}`, sub: 'Starter gear', make: () => buildHumanoid(heroLook(k, -1, { hair: HAIR[i], hairStyle: ['spiky', 'long', 'pony', 'spiky'][i], seed: i })) });
   D.SETS[k].forEach((S, t) => entries.Heroes.push({ name: `${C.name}`, sub: `${S.name} · Lv ${S.lvl} set${t ? ' · enhanced weapon' : ''}`, make: () => buildHumanoid(heroLook(k, t, { hair: HAIR[(i + t + 1) % 6], hairStyle: ['spiky', 'long', 'pony'][(i + t) % 3], seed: i + t })) }));
 });
 Object.entries(D.NPCS).forEach(([id, N]) => entries.Townsfolk.push({ name: N.name, sub: N.title, make: () => buildHumanoid({ top: N.look.robe, pants: 0x3a2a1a, hair: N.look.hair, beard: N.look.beard, hat: N.look.hat, hood: N.look.hood, apron: N.look.apron, robe: !N.look.armor && !N.look.short, trim: N.look.trim, shoulders: N.look.armor, armor: N.look.armor ? 'heavy' : null, cape: N.look.armor ? new THREE.Color(N.look.robe).multiplyScalar(0.6).getHex() : null, outline: true, seed: id.length, hairStyle: id.length % 2 ? 'long' : 'spiky' }) }));
 const zoneOf = {}; Object.entries(D.ZONES).forEach(([zk, z]) => { (z.spawns || []).forEach((sp) => { zoneOf[sp[0]] ||= `${z.name} · Lv ${sp[1]}–${sp[2]}`; }); (z.elites || []).forEach((e) => { zoneOf[e[0]] = `${z.name} · Elite · Lv ${e[1]}`; }); (z.mobs || []).forEach((m) => { zoneOf[m[0]] ||= `${z.name} · Lv ${m[1]}–${m[2]}`; }); if (z.boss) zoneOf[z.boss.key] = `${z.name} · Boss · Lv ${z.boss.lvl}`; });
+if (MODELS.buildMount) [['emberhorse', 'Emberhorse', 5], ['fluffbird', 'Fluffbird', 15], ['frostwolf', 'Frostwolf', 25]].forEach(([k, n, lv]) => [0, 1, 2].forEach((t) => entries.Mounts.push({ name: n, sub: `${['Plain', 'Barded', 'Armored'][t]} · unlocks at level ${lv}`, mount: true, make: () => MODELS.buildMount(k, t) })));
 Object.entries(D.MONSTERS).forEach(([k, M]) => (M.boss ? entries.Bosses : entries.Monsters).push({ name: M.name, sub: zoneOf[k] || '', make: () => buildMonster({ ...M, outline: true }) }));
 
 // --- scene ---
@@ -127,7 +129,8 @@ function loop() {
   if (auto) spin += dt * 0.5;
   ped.rotation.y += (spin - ped.rotation.y) * Math.min(1, dt * 8);
   if (model) {
-    animate(model, { t, moving: false, atk: (t % 4) > 3.2 ? ((t % 4) - 3.2) / 0.8 : 0 });
+    if (model.userData.kind === 'mount') MODELS.animateMount?.(model, { t, moving: (t % 8) > 4, speed01: 1 });
+    else animate(model, { t, moving: false, atk: (t % 4) > 3.2 ? ((t % 4) - 3.2) / 0.8 : 0 });
     const h = model.userData.h, portrait = innerWidth < innerHeight;
     const dist = (h * 1.55 + 2.4) * zoom * (portrait ? 1.45 : 1);
     cam.position.set(0, h * 0.62 + 0.6, dist); cam.lookAt(0, h * 0.48, 0);

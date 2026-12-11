@@ -21,8 +21,8 @@ let last = {};
 export function initHud() {
   const s = G.s, C = D.CLASSES[s.cls];
   $('meName').textContent = s.name;
-  const por = snapshot(heroLook(s, { bare: true }), 'head', 72, 72);
-  $('meIcon').innerHTML = `<img src="${por || crestURL(s.cls)}" alt="">`;
+  refreshPortrait();
+  if ($('btnMount')) $('btnMount').innerHTML = `${glyph('mount', 'gly')}<span class="key">R</span>`;
   $('btnAtk').innerHTML = ico({ type: 'gear', slot: 'weapon', cls: s.cls, lvl: 15, rarity: 'white' });
   const MG = { char: null, bag: 'bag', skills: 'skills', quests: 'quests', map: 'map', sys: 'sys' };
   document.querySelectorAll('[data-open]').forEach((b) => {
@@ -33,6 +33,14 @@ export function initHud() {
   $('pClose').onclick = closePanel;
   $('panel').onclick = (e) => { if (e.target.id === 'panel') closePanel(); };
   renderSkillBar(); renderTracker(); renderBuffs(); last = {};
+}
+// HUD portrait: head render of the current look (helmet included). Cached by look, so cheap when nothing changed.
+export function refreshPortrait() {
+  const s = G.s; if (!s || !$('meIcon')) return;
+  const u = snapshot(heroLook(s), 'head', 72, 72);
+  const cur = $('meIcon').querySelector('img');
+  if (cur && cur.dataset.u === u && u) return;
+  $('meIcon').innerHTML = `<img src="${u || crestURL(s.cls)}" data-u="${u ? u : ''}" alt="">`;
 }
 export function onZone() { $('zoneName').textContent = G.Z.name; renderTracker(); }
 export function updateHud() {
@@ -345,10 +353,28 @@ function pNpc() {
   if (sv.includes('honor')) tabs.push(['honor', `${gi('honor')} Honor shop`]);
   if (!panelTab || !tabs.some((t) => t[0] === panelTab)) panelTab = (sv.includes('quests') && npcHasQuestStuff(id)) ? 'quests' : tabs[0][0];
   G.npcSells = true;
-  const head = `<div class="dlg">“${esc(N.greet)}”</div><div class="row" style="margin-bottom:8px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span>${panelTab === 'honor' ? `<span class="pill" style="color:#ff9a8a">${gi('honor')} ${fmt(s.honor)} Honor</span>` : ''}${panelTab === 'enhance' ? `<span class="pill">${ii({ type: 'cons', key: 'shard' })} ${G.count('cons', 'shard')} Forge Shards</span>` : ''}</div>`;
+  const por = npcPortrait(id);
+  const head = `<div class="npcdlg"><div class="npor"><div class="nring">${por ? `<img src="${por}" alt="">` : glyph('quests')}</div><div class="nplate">${esc(N.name)}<small>${esc(N.title)}</small></div></div><div class="nsay"><p>${esc(N.greet)}</p></div></div><div class="row" style="margin-bottom:8px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span>${panelTab === 'honor' ? `<span class="pill" style="color:#ff9a8a">${gi('honor')} ${fmt(s.honor)} Honor</span>` : ''}${panelTab === 'enhance' ? `<span class="pill">${ii({ type: 'cons', key: 'shard' })} ${G.count('cons', 'shard')} Forge Shards</span>` : ''}</div>`;
   const body = ({ quests: tQuests, heal: tHeal, potions: tPotions, gear: tGear, jewels: tJewels, sell: tSell, enhance: tEnhance, storage: tStorage, travel: tTravel, honor: tHonor })[panelTab](id);
   setPanel(`${esc(N.name)} <span class="soft" style="font-size:13px;font-family:inherit">${esc(N.title)}</span>`, head + body, tabs.length > 1 ? tabs : null);
 }
+// Same look game.js uses for town NPCs (spawnNpc), framed as a head-and-shoulders bust.
+function npcLook(id) {
+  const L = D.NPCS[id].look, dk = (c) => { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255; return ((r * 0.55) << 16) | ((g * 0.55) << 8) | (b * 0.55); };
+  return { top: L.robe, pants: 0x3a2a1a, hair: L.hair, beard: L.beard, hat: L.hat, hood: L.hood, apron: L.apron, robe: !L.armor && !L.short, trim: L.trim, shoulders: L.armor, armor: L.armor ? 'heavy' : null, cape: L.armor ? dk(L.robe) : null, outline: true, seed: id.length, hairStyle: id.length % 2 ? 'long' : 'spiky' };
+}
+export function npcPortrait(id) { return D.NPCS[id] ? snapshot(npcLook(id), 'bust', 96, 108) : ''; }
+function rewardChips(q) {
+  const r = q.reward, out = [];
+  if (r.xp) out.push(`<span class="rc">${gi('xp')}<b>${fmt(r.xp)}</b> XP</span>`);
+  if (r.gold) out.push(`<span class="rc">${gi('coin')}<b>${fmt(r.gold)}</b></span>`);
+  if (r.honor) out.push(`<span class="rc">${gi('honor')}<b>${r.honor}</b> Honor</span>`);
+  if (r.item) { const it = { type: 'gear', slot: r.item.slot, cls: ['necklace', 'earring', 'ring'].includes(r.item.slot) ? null : G.s.cls, lvl: q.lvl, rarity: r.item.rarity }; out.push(`<span class="rc ri"><span class="slot r-${r.item.rarity}">${ico(it)}</span><span style="color:${D.RARITY[r.item.rarity].color}">${D.RARITY[r.item.rarity].name} ${D.SLOT_NAMES[r.item.slot] || 'Ring'}</span></span>`); }
+  if (r.pots) Object.entries(r.pots).forEach(([k, n]) => out.push(`<span class="rc ri"><span class="slot">${ico({ type: 'cons', key: k })}</span><b>×${n}</b></span>`));
+  return `<div class="qrew"><span class="rl">Rewards</span>${out.join('')}</div>`;
+}
+const objPreview = (o) => { const M = (k) => k === '*' ? 'monsters' : (D.MONSTERS[k]?.name || k); return o.t === 'kill' ? { t: `Defeat ${o.n} ${M(o.m)}`, simple: true } : o.t === 'collect' ? { t: `Collect ${o.n} ${D.QUEST_ITEMS[o.i]?.name || o.i}`, simple: true } : o.t === 'talk' ? { t: `Speak with ${D.NPCS[o.npc]?.name || o.npc}`, simple: true } : o.t === 'boss' ? { t: `Defeat ${M(o.m)}`, simple: true } : o.t === 'rival' ? { t: `Defeat ${o.n} rivals`, simple: true } : { t: '', simple: true }; };
+const objList = (id) => `<div class="qobjs">${D.QUESTS[id].obj.map((o, i) => { const t = G.s.quests.active[id] ? G.objText(id, i) : objPreview(o); return `<div class="qobj ${t.done ? 'up' : ''}">${o.t === 'collect' ? ii({ type: 'quest', key: o.i }) : t.done ? '✔' : '◇'} ${esc(t.t)}${t.simple ? '' : ` <b>${t.p}/${t.n}</b>`}</div>`; }).join('')}</div>`;
 function npcHasQuestStuff(id) { return !!G.npcQuestState(id) || Object.keys(G.s.quests.active).some((q) => D.QUESTS[q].giver === id); }
 function tQuests(id) {
   const s = G.s;
@@ -357,15 +383,15 @@ function tQuests(id) {
   const prog = Object.keys(s.quests.active).filter((q) => D.QUESTS[q].giver === id && !ready.includes(q));
   const later = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && !s.quests.active[q] && !s.quests.done[q] && !G.questAvailable(q) && (!D.QUESTS[q].pre || s.quests.done[D.QUESTS[q].pre]));
   let h = '';
-  ready.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="li" style="border-color:#6fd86a;align-items:flex-start"><div class="ic">✔</div><div class="tx"><b>${esc(Q.name)}</b><small style="font-style:italic">“${esc(Q.done)}”</small><small>Reward: ${rewardText(Q)}</small></div><button class="btn pri sm" data-act="turnin" data-id="${q}">Complete</button></div>`; });
-  avail.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="li" style="align-items:flex-start;${Q.main ? 'border-color:#e0b25a' : ''}"><div class="ic">${Q.main ? '★' : Q.repeat ? '🔁' : '❗'}</div><div class="tx"><b>${esc(Q.name)}</b> <span class="soft" style="font-size:12px">Lv ${Q.lvl}${Q.repeat ? ' · repeatable' : ''}</span><small>${esc(Q.text)}</small><small>Reward: ${rewardText(Q)}</small></div><button class="btn pri sm" data-act="accept" data-id="${q}">Accept</button></div>`; });
-  prog.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="li" style="opacity:.75"><div class="ic">⏳</div><div class="tx"><b>${esc(Q.name)}</b><small>${Q.obj.map((o, i) => { const t = G.objText(q, i); return `${esc(t.t)}${t.simple ? '' : ` ${t.p}/${t.n}`}`; }).join(' · ')}</small></div></div>`; });
+  ready.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="qcard done"><div class="seal">✔</div><div class="qhead"><span class="qmark ok">?</span><b>${esc(Q.name)}</b><span class="qlv">Complete</span></div><p class="qtext">“${esc(Q.done)}”</p>${rewardChips(Q)}<div class="qact"><button class="btn pri" data-act="turnin" data-id="${q}">Complete quest</button></div></div>`; });
+  avail.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="qcard ${Q.main ? 'main' : ''}"><div class="qhead"><span class="qmark">${Q.repeat ? '↻' : '!'}</span><b>${esc(Q.name)}</b><span class="qlv">Lv ${Q.lvl}${Q.main ? ' · Main story' : Q.repeat ? ' · Repeatable' : ''}</span></div><p class="qtext">${esc(Q.text)}</p>${objList(q)}${rewardChips(Q)}<div class="qact"><button class="btn pri" data-act="accept" data-id="${q}">Accept quest</button></div></div>`; });
+  prog.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="qcard prog"><div class="qhead"><span class="qmark wait">…</span><b>${esc(Q.name)}</b><span class="qlv">In progress</span></div>${objList(q)}</div>`; });
   later.slice(0, 2).forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="li" style="opacity:.45"><div class="ic">🔒</div><div class="tx"><b>${esc(Q.name)}</b><small>Come back at level ${Q.lvl}.</small></div></div>`; });
   return `<div class="list">${h || '<p class="soft">Nothing for you right now.</p>'}</div>`;
 }
 function tHeal() {
   const p = G.p;
-  return `<div class="li"><div class="ic round">${glyph('heal')}</div><div class="tx"><b>Restore health and mana</b><small>${fmt(p.hp)}/${fmt(p.maxHp)} HP · ${fmt(p.mp)}/${fmt(p.maxMp)} MP · Free for Thornwick's defenders.</small></div><button class="btn pri sm" data-act="heal">Heal</button></div>`;
+  return `<div class="list"><div class="li"><div class="ic round">${glyph('heal')}</div><div class="tx"><b>Restore health and mana</b><small>${fmt(p.hp)}/${fmt(p.maxHp)} HP · ${fmt(p.mp)}/${fmt(p.maxMp)} MP · Free for Thornwick's defenders.</small></div><button class="btn pri sm" data-act="heal">Heal</button></div></div>`;
 }
 function tPotions() {
   const s = G.s;
@@ -486,7 +512,7 @@ function act(a, d) {
     }
     case 'bag2store': { const it = bagIt(); if (!it) return; if (it.type === 'quest') { G.toast('Quest items stay in your bag.'); return; } const j = s.storage.findIndex((b) => !b); if (j < 0) { G.toast('Storage is full.'); return; } s.storage[j] = it; s.bag[+d.i] = null; renderPanel(); return; }
     case 'store2bag': { const it = s.storage[+d.i]; if (!it) return; const j = s.bag.findIndex((b) => !b); if (j < 0) { G.toast('Your bag is full!'); return; } s.bag[j] = it; s.storage[+d.i] = null; renderPanel(); return; }
-    case 'travel': { const cost = Math.max(5, s.level * 4); if (s.gold < cost) return; s.gold -= cost; closePanel(); G.loadZone(d.z, D.ZONES[d.z].spawn); return; }
+    case 'travel': { const cost = Math.max(5, s.level * 4); if (s.gold < cost) return; s.gold -= cost; closePanel(); (G.travel || G.loadZone)(d.z, D.ZONES[d.z].spawn); return; }
     case 'sortbag': {
       const order = { gear: 0, cons: 1, quest: 2 }, r = { blue: 0, green: 1, white: 2 };
       const items = s.bag.filter(Boolean).sort((a, b) => order[a.type] - order[b.type] || (r[a.rarity] ?? 3) - (r[b.rarity] ?? 3) || (b.lvl || 0) - (a.lvl || 0) || String(a.key || a.slot).localeCompare(b.key || b.slot));
@@ -524,6 +550,8 @@ export function heroLook(s, opts = {}) {
     shoulders: s.cls === 'fighter' && !!e.top, armor: C.armor, outline: true,
     seed: L.seed ?? h, hair: L.hair ?? HAIR_FALLBACK[h % HAIR_FALLBACK.length], hairStyle: L.hairStyle ?? ['spiky', 'spiky', 'long', 'pony'][hashName((s.name || 'Hero') + 'x') % 4],
     eyes: L.eyes, gender: L.gender,
+    // per-piece gear info so models can style each slot by its level/material (0 Rusted/hide .. 4 Emberforged)
+    gear: Object.fromEntries(['weapon', 'helmet', 'top', 'pants', 'boots'].map((k) => [k, e[k] ? { tier: D.tierOf(e[k].lvl), lvl: e[k].lvl, rarity: e[k].rarity, set: e[k].set ? e[k].setTier : -1, plus: e[k].plus || 0 } : null])),
     cape: e.top && s.cls !== 'archer' ? { fighter: 0x8a1a1a, cleric: 0x2a5aa8, mage: 0x3a1a6a }[s.cls] : null,
   };
 }
@@ -535,6 +563,17 @@ function lightRig(scene) {
 }
 // Renders a look into a dataURL through the game's own renderer (render target + readback), so no extra WebGL context.
 const snapCache = new Map(); let snapScene = null;
+// Free a model built by buildHumanoid: its baked geometries and per-build face material/texture.
+// (Cached shared materials are left alone; a shared geometry that gets disposed is simply re-uploaded on next use.)
+function disposeMesh(root) {
+  if (!root) return;
+  const face = root.userData?.parts?.face;
+  root.traverse((o) => {
+    if (o.geometry && !o.geometry.userData?.keep) o.geometry.dispose();
+    if (o.material && o.material.map && o.material.map === face) { o.material.dispose(); face.dispose(); }
+  });
+  root.removeFromParent();
+}
 const S2L = (() => { const t = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) { const c = i / 255; t[i] = Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)); } return t; })();
 export function snapshot(look, mode, w, h) {
   const r = G.renderer; if (!r) return '';
@@ -546,9 +585,9 @@ export function snapshot(look, mode, w, h) {
     const mesh = buildHumanoid(look); snapScene.add(mesh);
     animate(mesh, { t: 0.4 }); mesh.updateMatrixWorld(true);
     const W = w * 2, H = h * 2, cam = new THREE.PerspectiveCamera(mode === 'head' ? 20 : 26, W / H, 0.05, 50);
-    if (mode === 'head') {
-      const hd = mesh.userData.parts.head || mesh, tg = hd.localToWorld(new THREE.Vector3(0, -0.02, 0.08));
-      cam.position.copy(hd.localToWorld(new THREE.Vector3(0.24, 0.06, 2.0))); cam.up.set(0, 1, 0); cam.lookAt(tg);
+    if (mode === 'head' || mode === 'bust') {
+      const b = mode === 'bust', hd = mesh.userData.parts.head || mesh, tg = hd.localToWorld(new THREE.Vector3(0, b ? -0.42 : -0.02, 0.08));
+      cam.position.copy(hd.localToWorld(new THREE.Vector3(b ? 0.5 : 0.24, b ? -0.2 : 0.06, b ? 3.3 : 2.0))); cam.up.set(0, 1, 0); cam.lookAt(tg);
     } else {
       mesh.rotation.y = -0.45; mesh.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(mesh), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
@@ -561,11 +600,11 @@ export function snapshot(look, mode, w, h) {
     r.setRenderTarget(rt); r.setClearColor(0x000000, 0); r.clear(); r.render(snapScene, cam);
     const buf = new Uint8Array(W * H * 4); r.readRenderTargetPixels(rt, 0, 0, W, H, buf);
     r.setRenderTarget(prev); r.setClearColor(cc, ca); r.shadowMap.enabled = sm; rt.dispose();
-    snapScene.remove(mesh);
+    disposeMesh(mesh);
     const big = document.createElement('canvas'); big.width = W; big.height = H; const bx = big.getContext('2d'), id = bx.createImageData(W, H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const si = ((H - 1 - y) * W + x) * 4, di = (y * W + x) * 4; id.data[di] = S2L[buf[si]]; id.data[di + 1] = S2L[buf[si + 1]]; id.data[di + 2] = S2L[buf[si + 2]]; id.data[di + 3] = buf[si + 3]; }
     bx.putImageData(id, 0, 0);
-    const out = document.createElement('canvas'); out.width = w * (mode === 'head' ? 1 : 1.5); out.height = h * (mode === 'head' ? 1 : 1.5);
+    const k = mode === 'full' ? 1.5 : 1, out = document.createElement('canvas'); out.width = w * k; out.height = h * k;
     const ox = out.getContext('2d'); ox.imageSmoothingQuality = 'high'; ox.drawImage(big, 0, 0, out.width, out.height);
     url = out.toDataURL();
   } catch (err) { console.warn('snapshot failed', err); url = ''; }
@@ -611,12 +650,13 @@ function pvShow(look, slot) {
   const pv = pvEnsure();
   if (slot && pv.canvas.parentNode !== slot) slot.prepend(pv.canvas);
   const key = JSON.stringify(look); if (key === pv.key) return; pv.key = key;
-  if (pv.mesh) pv.scene.remove(pv.mesh);
+  if (pv.mesh) { disposeMesh(pv.mesh); pv.mesh = null; }
   try { pv.mesh = buildHumanoid(look); pv.scene.add(pv.mesh); } catch (e) { console.warn('preview failed', e); pv.mesh = null; }
 }
 export function disposePreview() {
   if (!PV) return;
   cancelAnimationFrame(PV.raf);
+  disposeMesh(PV.mesh);
   try { PV.renderer.dispose(); PV.renderer.forceContextLoss(); } catch {}
   PV.canvas.remove(); PV = null;
 }
@@ -683,3 +723,49 @@ function renderTitle() {
     const bk = $('tBack'); if (bk) bk.onclick = () => { keep(); tState.mode = 'list'; renderTitle(); };
   }
 }
+
+// ================= LOADING SCREEN =================
+const TIPS = [
+  'Tap the attack button once and you keep swinging at your target.',
+  'Wear all three pieces of a blue set to unlock a powerful set skill.',
+  'Forge Shards drop more often in dungeons. Torvald turns them into +levels.',
+  'Failing an enhancement at +7 or higher drops the item back one level.',
+  'Dungeon bosses return 15 to 20 minutes after they fall.',
+  'NPCs with a gold ! have work for you. A green ? means a quest is ready.',
+  'Healer Lissa restores your health and mana for free.',
+  'Odo the Wayfinder can send you back to any place you have discovered.',
+  'Rivals on the Warfront attack on sight. Defeat them for Honor.',
+  'Pinch to zoom the camera, swipe the right side to look around.',
+  'Hearthstone Scrolls bring you straight home to Thornwick.',
+  'Green Fine gear rolls extra stats. Blue jewels come from bosses.',
+];
+let ldShownAt = 0, ldHideT = 0;
+export function showLoading(text) {
+  const el = $('loading'); if (!el) return;
+  clearTimeout(ldHideT);
+  if ($('ldText')) $('ldText').textContent = text || 'Loading…';
+  if ($('ldTip')) $('ldTip').textContent = 'Tip: ' + TIPS[Math.floor(Math.random() * TIPS.length)];
+  el.classList.remove('hidden', 'out', 'done'); el.classList.add('zone');
+  const bar = el.querySelector('.ldbar u'); if (bar) { bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = ''; }
+  ldShownAt = performance.now();
+}
+export function hideLoading() {
+  const el = $('loading'); if (!el) return;
+  const wait = Math.max(0, 450 - (performance.now() - ldShownAt));
+  ldHideT = setTimeout(() => { el.classList.add('done'); ldHideT = setTimeout(() => { el.classList.add('out'); ldHideT = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('out', 'done', 'zone'); }, 320); }, 160); }, wait);
+}
+// Shows the loading screen, lets it paint, runs fn (e.g. a synchronous G.loadZone), then fades it out.
+export function withLoading(text, fn) {
+  showLoading(text);
+  return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => { try { res(fn()); } finally { hideLoading(); } })));
+}
+
+// Tag big toasts so level-ups / quest completions get their own banner art.
+(() => {
+  const t = document.getElementById('toasts'); if (!t || typeof MutationObserver === 'undefined') return;
+  new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => {
+    if (!n.classList?.contains('big')) return;
+    const tx = n.textContent || '';
+    if (/^Level \d+!/.test(tx)) n.classList.add('lvl'); else if (/^Quest complete/.test(tx)) n.classList.add('qdone');
+  }))).observe(t, { childList: true });
+})();

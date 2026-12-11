@@ -315,8 +315,9 @@ function imp(ctx) {
   P(body, Q.sph(0.26, 16, 12), belly, 0, 0.8, 0.13, 0, 0, 0, 1, 1.15, 0.85);
   for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; const g = grp(body, Math.sin(a) * 0.31, 0.62, Math.cos(a) * 0.28, 0, a, 0); P(g, Q.sph(0.12, 8, 6), i % 2 ? leaf : leafD, 0, -0.08, 0.03, 0.3, 0, 0, 0.75, 1.4, 0.3); }
   // tail with leaf tip
-  P(body, tubeGeo('imptail', [[0, 0.66, -0.26], [0, 0.48, -0.55], [0, 0.58, -0.82], [0, 0.86, -0.9]], 0.03, 14, 5), skin);
-  P(body, Q.sph(0.1, 8, 6), leaf, 0, 0.96, -0.9, 0, 0, 0, 0.8, 1.3, 0.35);
+  { const tp = pv(body, 0, 0.66, -0.26, 'tail'), tb = grp(tp, 0, -0.66, 0.26);
+  P(tb, tubeGeo('imptail', [[0, 0.66, -0.26], [0, 0.48, -0.55], [0, 0.58, -0.82], [0, 0.86, -0.9]], 0.03, 14, 5), skin);
+  P(tb, Q.sph(0.1, 8, 6), leaf, 0, 0.96, -0.9, 0, 0, 0, 0.8, 1.3, 0.35); }
   // head
   const H = parts.head = pv(body, 0, 1.12, 0.02);
   P(H, Q.sph(0.43, 22, 16), skin, 0, 0.38, 0);
@@ -1107,8 +1108,9 @@ BUILD.quad = (ctx) => {
     if (boar) P(l, Q.cyl(0.09, 0.1, 0.12, 8), hoof, 0, -0.74, 0.03); else { P(l, Q.rbox(0.15, 0.08, 0.2, 0.035), furD, 0, -0.76, 0.06); claws(l, 0, -0.78, 0.15, 3, ivory, 0.014, 0.05, 0.035, 1.9); }
     parts.legs.push(l);
   }
-  if (boar) P(body, tubeGeo('boartail', [[0, 1.1, -0.82], [0, 1.0, -0.98], [0.05, 0.85, -1.0]], 0.035, 8, 5, 0.6), furD);
-  else { const tg = tubeGeo('wolftail', [[0, 1.12, -0.82], [0, 1.08, -1.15], [0, 0.85, -1.4]], 0.12, 10, 7, 0.75); P(body, tg, fur); if (magma) { for (let i = 0; i < 4; i++) N(P(body, Q.cone(0.07, 0.3, 5), glowM, (i - 1.5) * 0.04, 0.78, -1.42, Math.PI + 0.6 + i * 0.15, 0, (i - 1.5) * 0.3)); sparks(body, 8, [0.3, 0.6, 0.3, 0, 0.7, -1.45], g, 0.14 * S, 43, 0.8); } else P(body, Q.sph(0.08, 8, 6), furL, 0, 0.82, -1.42); }
+  const tp = pv(body, 0, 1.1, -0.82, 'tail'), tb = grp(tp, 0, -1.1, 0.82);
+  if (boar) P(tb, tubeGeo('boartail', [[0, 1.1, -0.82], [0, 1.0, -0.98], [0.05, 0.85, -1.0]], 0.035, 8, 5, 0.6), furD);
+  else { const tg = tubeGeo('wolftail', [[0, 1.12, -0.82], [0, 1.08, -1.15], [0, 0.85, -1.4]], 0.12, 10, 7, 0.75); P(tb, tg, fur); if (magma) { for (let i = 0; i < 4; i++) N(P(tb, Q.cone(0.07, 0.3, 5), glowM, (i - 1.5) * 0.04, 0.78, -1.42, Math.PI + 0.6 + i * 0.15, 0, (i - 1.5) * 0.3)); sparks(tb, 8, [0.3, 0.6, 0.3, 0, 0.7, -1.45], g, 0.14 * S, 43, 0.8); } else P(tb, Q.sph(0.08, 8, 6), furL, 0, 0.82, -1.42); }
   if (magma) sparks(body, 10, [1, 0.8, 1.6, 0, 1.1, 0], g, 0.12 * S, 44, 0.3);
   return 1.75;
 };
@@ -1226,9 +1228,10 @@ BUILD.drake = (ctx) => {
   parts.wingL = pv(body, -0.32, 1.38, 0.12); parts.wingR = pv(body, 0.32, 1.38, 0.12);
   for (const [w, s] of [[parts.wingL, -1], [parts.wingR, 1]]) batWing(grp(w, 0, 0, 0, 0, s * 0.15, s * 0.3), s, 1.35, mem, c);
   for (const [x, z] of [[-0.28, 0.4], [0.28, 0.4], [-0.28, -0.4], [0.28, -0.4]]) { const l = pv(body, x, 0.72, z); P(l, Q.cap(0.11, 0.24, 10), sc, 0, -0.22, 0); P(l, Q.cap(0.08, 0.14, 8), c, 0, -0.48, 0.03); P(l, Q.rbox(0.17, 0.08, 0.2, 0.03), cD, 0, -0.62, 0.05); claws(l, 0, -0.64, 0.15, 3, claw, 0.016, 0.06, 0.05, 1.9); parts.legs.push(l); }
-  P(body, tubeGeo('dtail', [[0, 1.0, -0.6], [0, 0.85, -1.0], [0, 0.6, -1.35], [0.15, 0.45, -1.7]], 0.2, 14, 8, 0.85), sc);
-  if (isIce) for (let i = 0; i < 3; i++) P(body, Q.cone(0.07, 0.36, 4), spineM, 0.16 + (i - 1) * 0.06, 0.48, -1.78, -1.9 + (i - 1) * 0.4, 0, 0);
-  else { P(body, Q.cone(0.14, 0.3, 4), spineM, 0.16, 0.44, -1.78, -1.8, 0, 0, 1, 1, 0.35); N(P(body, Q.cone(0.08, 0.3, 6), glowM, 0.16, 0.5, -1.92, -1.6, 0, 0)); }
+  const tp = pv(body, 0, 1.0, -0.6, 'tail'), tb = grp(tp, 0, -1.0, 0.6);
+  P(tb, tubeGeo('dtail', [[0, 1.0, -0.6], [0, 0.85, -1.0], [0, 0.6, -1.35], [0.15, 0.45, -1.7]], 0.2, 14, 8, 0.85), sc);
+  if (isIce) for (let i = 0; i < 3; i++) P(tb, Q.cone(0.07, 0.36, 4), spineM, 0.16 + (i - 1) * 0.06, 0.48, -1.78, -1.9 + (i - 1) * 0.4, 0, 0);
+  else { P(tb, Q.cone(0.14, 0.3, 4), spineM, 0.16, 0.44, -1.78, -1.8, 0, 0, 1, 1, 0.35); N(P(tb, Q.cone(0.08, 0.3, 6), glowM, 0.16, 0.5, -1.92, -1.6, 0, 0)); }
   if (isIce) sparks(body, 10, [1.6, 1.0, 2.0, 0, 0.6, 0], 0xd8f8ff, 0.1 * S, 62, 0.3);
   return 2.0;
 };
@@ -1252,34 +1255,39 @@ function pick(def) {
     default: return BUILD[def.model] || BUILD.blob;
   }
 }
+const STYLE = new Map([[hollowfrost, 'hollowfrost'], [skeleton, 'skeleton'], [bandit, 'bandit'], [frostKnight, 'knight'], [gnoll, 'gnoll'], [imp, 'imp'], [thrall, 'thrall'], [vulkra, 'vulkra'], [golem, 'golem'], [grimmoss, 'grimmoss'], [sapling, 'sapling'], [spider, 'spider'], [troll, 'troll'], [snowmaul, 'snowmaul']]);
 const tplCache = new Map();
 function build(def) {
   const root = new THREE.Group(), body = new THREE.Group(); body.userData.isBody = true; root.add(body);
   const parts = { legs: [] };
   const ctx = { def, body, parts, S: def.scale || 1 };
-  const h = pick(def)(ctx);
+  const fn = pick(def), h = fn(ctx);
+  const n = (def.name || '').toLowerCase();
+  const style = def.model === 'flyer' ? (def.wings ? 'harpy' : /wisp/.test(n) ? 'wisp' : (/rime|wraith/.test(n) || def.ranged) ? 'wraith' : 'shade')
+    : def.model === 'quad' ? (def.tusks ? 'boar' : 'wolf') : (STYLE.get(fn) || def.model);
   parts.legs.forEach((l, i) => { l.userData.pivot = true; l.userData.part = 'leg#' + i; });
   for (const k of ['head', 'armL', 'armR', 'legL', 'legR', 'wingL', 'wingR']) if (parts[k]) { parts[k].userData.pivot = true; parts[k].userData.part = k; }
   const inverses = skinBuild(body, def.outline !== false);
   body.scale.setScalar(def.scale || 1);
   const flags = {}; if (parts.float) flags.float = true; if (parts.humanoid || parts.legL) flags.humanoid = true;
-  return { root, kind: def.model, height: h * (def.scale || 1), flags, inverses };
+  return { root, kind: def.model, height: h * (def.scale || 1), flags, inverses, style, boss: !!def.boss, ranged: !!def.ranged, S: def.scale || 1 };
 }
 function instantiate(t) {
-  const root = t.root.clone(true), parts = { legs: [], ...t.flags }, bones = [], spins = [], detail = []; let body = null, main = null;
+  const root = t.root.clone(true), parts = { legs: [], ...t.flags }, bones = [], spins = [], detail = [], fx = []; let body = null, main = null;
   root.traverse((o) => {
     const u = o.userData;
     if (u.isBody) body = o;
     if (u.boneIndex >= 0) { bones[u.boneIndex] = o; if (u.spin) spins.push([o, u.spin]); }
     if (u.part) { if (u.part.startsWith('leg#')) parts.legs[+u.part.slice(4)] = o; else parts[u.part] = o; }
     if (u.lodDetail) detail.push(o);
+    if (o.isPoints) fx.push(o);
     if (u.main) main = o;
     if (o.isPoints && u.spin) o.onBeforeRender = () => { o.rotation.y = performance.now() * 0.001 * u.spin; };
   });
   const skel = new THREE.Skeleton(bones, t.inverses);
   root.traverse((o) => { if (o.isSkinnedMesh) { o.bind(skel, o.bindMatrix); o.raycast = noRay; } });
   if (main) main.onBeforeRender = () => { const tt = performance.now() * 0.001; U.uTime.value = tt; for (const [b, sp] of spins) b.rotation.y = tt * sp; };
-  root.userData = { parts, kind: t.kind, height: t.height, body, lod: { detail } };
+  root.userData = { parts, kind: t.kind, height: t.height, body, lod: { detail }, style: t.style, boss: t.boss, ranged: t.ranged, baseScale: t.S, fx };
   return root;
 }
 export function buildMonster(def) {
@@ -1287,4 +1295,189 @@ export function buildMonster(def) {
   let t = tplCache.get(key);
   if (!t) { t = build(def); tplCache.set(key, t); }
   return instantiate(t);
+}
+
+// ---------- ANIMATION: per-type personality ----------
+// st = {t, moving, atk (0..1 swing progress), hit (0..1 flinch), dead, deadT}. Pure math on existing bones; no allocation.
+const PI = Math.PI, sin = Math.sin, cos = Math.cos, abs = Math.abs, clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x), ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const BONE_KEYS = ['head', 'armL', 'armR', 'legL', 'legR', 'wingL', 'wingR', 'tail'];
+const GOLEMS = { golem: 1, vulkra: 1 }, TREES = { sapling: 1, grimmoss: 1 }, HEAVY = { golem: 1, vulkra: 1, troll: 1, snowmaul: 1, grimmoss: 1, sapling: 1 };
+const GHOSTS = { wisp: 1, wraith: 1, shade: 1 };
+function resetPose(P, B, S) {
+  B.position.set(0, 0, 0); B.rotation.set(0, 0, 0); B.scale.setScalar(S);
+  for (let i = 0; i < BONE_KEYS.length; i++) { const o = P[BONE_KEYS[i]]; if (o) { o.rotation.set(0, 0, 0); o.scale.setScalar(1); } }
+  for (let i = 0; i < P.legs.length; i++) P.legs[i].rotation.set(0, 0, 0);
+}
+function deathPose(u, P, B, S, d) {
+  const sty = u.style;
+  if (GHOSTS[sty]) { const k = ease(d / 1.0); B.scale.setScalar(S * Math.max(0.001, 1 - k)); B.position.y = 0.4 + k * 1.2; B.rotation.y = k * 4; return; }
+  if (sty === 'shroom' || sty === 'blob') { const k = ease(d / 0.5); B.scale.set(S * (1 + 0.35 * k), S * (1 - 0.75 * k), S * (1 + 0.35 * k)); if (P.head) P.head.rotation.z = k * 0.3; return; }
+  if (sty === 'spider') { const k = ease(d / 0.7); B.rotation.z = k * PI; B.position.y = sin(k * PI) * 0.6 + k * 1.1; for (let i = 0; i < P.legs.length; i++) P.legs[i].rotation.x = (i ? -1 : 1) * 0.5 * k; if (P.head) P.head.rotation.x = 0.4 * k; return; }
+  if (GOLEMS[sty]) { // crumble: knees buckle, slump forward, then sink into the ground
+    const k = ease(d / 0.9), sink = clamp01((d - 0.9) / 1.4);
+    B.rotation.x = 0.55 * k; B.scale.set(S * (1 + 0.1 * k), S * (1 - 0.3 * k - 0.25 * sink), S * (1 + 0.1 * k)); B.position.y = -0.4 * sink * S;
+    if (P.armL) { P.armL.rotation.x = -0.9 * k; P.armR.rotation.x = -0.9 * k; P.armL.rotation.z = -0.4 * k; P.armR.rotation.z = 0.4 * k; }
+    if (P.legL) { P.legL.rotation.x = -0.7 * k; P.legR.rotation.x = -0.5 * k; } if (P.head) P.head.rotation.x = 0.6 * k; return;
+  }
+  if (TREES[sty]) { const k = clamp01(d / 1.15); const f = k * k; B.rotation.x = f * PI * 0.48; B.rotation.z = sin(d * 18) * 0.03 * (1 - k); if (P.armL) { P.armL.rotation.x = -1.2 * f; P.armR.rotation.x = -1.0 * f; } return; }
+  if (sty === 'harpy') { const k = ease(d / 0.6); B.position.y = 0.4 * (1 - k); B.rotation.z = k * PI / 2; if (P.wingL) { P.wingL.rotation.z = 0.9 * k; P.wingR.rotation.z = -0.9 * k; } return; }
+  const k = ease(d / 0.8);
+  if (P.legL) { // bipeds topple backwards, arms flung out
+    B.rotation.x = -k * PI / 2 * 0.96; B.position.y = 0.05 * sin(k * PI);
+    if (P.armL) { P.armL.rotation.z = -1.1 * k; P.armR.rotation.z = 1.1 * k; P.armL.rotation.x = -0.6 * k; P.armR.rotation.x = -0.6 * k; }
+    P.legL.rotation.x = -0.35 * k; P.legR.rotation.x = 0.1 * k; if (P.head) P.head.rotation.x = -0.35 * k;
+    return;
+  }
+  // quadrupeds, turtle, drake: roll onto the side, legs go limp
+  B.rotation.z = k * PI / 2; B.position.y = 0.1 * sin(k * PI);
+  for (let i = 0; i < P.legs.length; i++) P.legs[i].rotation.x = (i % 2 ? 0.35 : -0.35) * k;
+  if (P.head) P.head.rotation.x = 0.5 * k; if (P.tail) P.tail.rotation.x = 0.4 * k;
+  if (P.wingL) { P.wingL.rotation.z = -0.5 * k; P.wingR.rotation.z = 0.5 * k; }
+}
+export function animateMonster(root, st) {
+  const u = root.userData, P = u.parts, B = u.body, S = u.baseScale || 1, sty = u.style, t = st.t;
+  resetPose(P, B, S);
+  if (u.fx) for (let i = 0; i < u.fx.length; i++) u.fx[i].scale.setScalar(1);
+  if (st.dead) { deathPose(u, P, B, S, st.deadT ?? 1); return; }
+  const mv = !!st.moving, p = st.atk || 0, h = st.hit || 0, boss = u.boss;
+  // attack phases: anticipation (wu rises 0->1 over A), strike (k1 fast 0->1), recovery (k2)
+  const A = boss ? 0.5 : 0.32, wu = p > 0 ? (p < A ? ease(p / A) : 0) : 0, f = p > A ? (p - A) / (1 - A) : 0;
+  const k1 = p > A ? ease(f / 0.28) : 0, k2 = p > A ? ease((f - 0.45) / 0.55) : 0, sk = k1 * (1 - k2), hold = p > A ? 1 - k1 : wu; // hold = amount still in wind-up pose
+  const flare = u.ranged ? sk : 0;
+  if (flare && u.fx) for (let i = 0; i < u.fx.length; i++) u.fx[i].scale.setScalar(1 + 1.6 * flare);
+  const sw = mv ? sin(t * (HEAVY[sty] ? 6.5 : 10)) : 0;
+  switch (sty) {
+    // ---------------- field critters ----------------
+    case 'shroom': {
+      const hop = mv ? abs(sin(t * 7)) * 0.22 : Math.max(0, sin(t * 3.2)) * 0.12, land = mv ? 1 - abs(sin(t * 7)) : 1 - Math.max(0, sin(t * 3.2));
+      B.position.y = hop; B.scale.set(S * (1 + 0.08 * land * land), S * (1 - 0.1 * land * land), S * (1 + 0.08 * land * land));
+      if (P.head) { P.head.rotation.z = sin(t * 2.4) * 0.08; P.head.rotation.x = -0.25 * hold + 0.55 * sk; P.head.scale.setScalar(1 + 0.12 * sk); }
+      B.rotation.x = 0.35 * sk - 0.15 * hold;
+      if (P.armL) { P.armL.rotation.z = -0.3 - sin(t * 3.2) * 0.2 - 0.8 * hold; P.armR.rotation.z = 0.3 + sin(t * 3.2) * 0.2 + 0.8 * hold; }
+      for (let i = 0; i < P.legs.length; i++) P.legs[i].rotation.x = mv ? sin(t * 14 + i * PI) * 0.5 : 0;
+      break;
+    }
+    case 'turtle': {
+      if (P.head) { P.head.rotation.x = sin(t * 2.1) * 0.12 - 0.35 * hold + 0.5 * sk; P.head.rotation.y = sin(t * 0.6) * 0.35 * (1 - sk); }
+      B.position.z = 0.25 * sk; B.position.y = sin(t * 2.1) * 0.01;
+      for (let i = 0; i < P.legs.length; i++) P.legs[i].rotation.x = mv ? sin(t * 6 + (i % 2) * PI + (i > 1 ? 1 : 0)) * 0.45 : 0;
+      break;
+    }
+    case 'blob': {
+      const sq = mv ? sin(t * 8) : sin(t * 3);
+      if (P.head) { P.head.scale.set(1 + 0.05 * sq, 1 - 0.07 * sq, 1 + (mv ? 0.12 : 0.04) * sq); P.head.rotation.x = -0.35 * hold + 0.25 * sk; }
+      B.position.z = 0.35 * sk - 0.1 * hold; B.position.y = 0.12 * hold * (1 - sk);
+      break;
+    }
+    case 'boar': case 'wolf': {
+      const wolf = sty === 'wolf', sniff = sin(t * 0.7) > 0.55 ? sin(t * 13) * 0.05 : 0;
+      for (let i = 0; i < P.legs.length; i++) P.legs[i].rotation.x = mv ? sin(t * 12 + (i % 2) * PI + (i > 1 ? 1 : 0)) * 0.6 : 0;
+      B.position.y = mv ? abs(sin(t * 12)) * 0.05 : sin(t * 2) * 0.012;
+      if (P.head) { P.head.rotation.x = (mv ? 0 : sin(t * 1.3) * 0.05 + sniff) + (wolf ? -0.35 * hold + 0.35 * sk : 0.4 * hold - 0.85 * sk); P.head.rotation.y = mv ? 0 : sin(t * 0.45) * 0.3 * (1 - hold); }
+      if (P.tail) { P.tail.rotation.y = sin(t * (wolf ? 6 : 10)) * (wolf ? 0.35 : 0.5); P.tail.rotation.x = wolf ? -0.1 + 0.3 * hold : 0; }
+      if (wolf) { B.rotation.x = -0.25 * hold + 0.12 * sk; if (P.legs[0]) { P.legs[0].rotation.x -= 0.7 * hold; P.legs[1].rotation.x -= 0.7 * hold; } B.position.z = 0.45 * sk; }
+      else { B.rotation.x = 0.12 * hold - 0.1 * sk; B.position.z = -0.15 * hold + 0.6 * sk; }
+      break;
+    }
+    case 'spider': {
+      const sk8 = mv ? sin(t * 18) * 0.45 : sin(t * 7) * 0.05 * (sin(t * 1.3) > 0.3 ? 1 : 0.2);
+      if (P.legs[0]) { P.legs[0].rotation.x = sk8; P.legs[1].rotation.x = -sk8; }
+      B.position.y = mv ? abs(sin(t * 18)) * 0.03 : sin(t * 5) * 0.012;
+      B.rotation.x = -0.5 * hold + 0.18 * sk; B.position.z = 0.45 * sk; B.position.y += 0.2 * hold;
+      if (P.head) { P.head.rotation.y = sin(t * 3.3) * 0.06; P.head.rotation.x = 0.45 * sk - 0.2 * hold; }
+      break;
+    }
+    // ---------------- flyers ----------------
+    case 'harpy': {
+      B.position.y = 0.4 + sin(t * 2.5) * 0.15 - 0.25 * sk + 0.15 * hold;
+      const fl = sin(t * (mv ? 14 : 7)) * 0.6;
+      if (P.wingL) { P.wingL.rotation.z = fl + 0.9 * hold; P.wingR.rotation.z = -fl - 0.9 * hold; }
+      B.rotation.x = 0.5 * sk - 0.25 * hold; B.position.z = 0.55 * sk;
+      if (P.head) P.head.rotation.z = sin(t * 1.7) * 0.12;
+      break;
+    }
+    case 'wisp': {
+      B.position.y = 0.4 + sin(t * 2.2) * 0.18; B.rotation.z = sin(t * 1.6) * 0.08;
+      if (P.head) { const s2 = sin(t * 4.5) * 0.05; P.head.scale.set(1 + s2 + 0.3 * flare, 1 - s2 + 0.3 * flare, 1 + s2 + 0.3 * flare); P.head.rotation.x = -0.3 * hold + 0.25 * sk; P.head.rotation.y = sin(t * 0.8) * 0.4; }
+      break;
+    }
+    case 'wraith': case 'shade': {
+      B.position.y = 0.4 + sin(t * 2.0) * 0.14 + 0.15 * hold; B.rotation.z = sin(t * 1.1) * 0.04;
+      const sway = sin(t * 1.6) * 0.12;
+      if (P.armL) {
+        if (sty === 'wraith') { const c = Math.max(hold, sk); P.armL.rotation.x = sway - 1.5 * c; P.armR.rotation.x = -sway - 1.5 * c; P.armL.rotation.z = -0.25 - 0.4 * hold; P.armR.rotation.z = 0.25 + 0.4 * hold; }
+        else { P.armL.rotation.x = -0.5 + sway; P.armR.rotation.x = -0.3 - sway - 1.4 * hold + 0.6 * sk; P.armR.rotation.y = -1.0 * hold + 1.6 * sk; B.rotation.y = 0.5 * hold - 0.7 * sk; }
+      }
+      if (P.head) { P.head.rotation.x = -0.3 * hold + 0.2 * sk + sin(t * 0.9) * 0.05; P.head.rotation.y = sin(t * 0.5) * 0.3 * (1 - hold); }
+      break;
+    }
+    // ---------------- drakes ----------------
+    case 'drake': {
+      const br = sin(t * 2.2);
+      B.scale.set(S * (1 + 0.025 * br), S * (1 + 0.02 * br), S);
+      B.position.y = mv ? abs(sin(t * 11)) * 0.04 : 0.02 * br;
+      for (let i = 0; i < P.legs.length; i++) P.legs[i].rotation.x = mv ? sin(t * 11 + (i % 2) * PI + (i > 1 ? 1 : 0)) * 0.55 : 0;
+      if (P.wingL) { const w = (mv ? sin(t * 12) * 0.5 : 0.15 + sin(t * 2.2) * 0.12) + 0.6 * hold - 0.2 * sk; P.wingL.rotation.z = w; P.wingR.rotation.z = -w; }
+      if (P.head) { P.head.rotation.x = sin(t * 1.1) * 0.06 - 0.45 * hold + 0.4 * sk; P.head.rotation.y = sin(t * 0.55) * 0.3 * (1 - hold); }
+      if (P.tail) { P.tail.rotation.y = sin(t * 1.8) * 0.3 + (u.ranged ? 0 : 1.2 * sk); P.tail.rotation.x = 0.1 * sin(t * 1.3); }
+      B.rotation.x = -0.18 * hold + 0.1 * sk;
+      break;
+    }
+    // ---------------- bipeds / brutes ----------------
+    default: {
+      const heavy = HEAVY[sty], amp = heavy ? 0.42 : 0.7;
+      if (P.legL) { P.legL.rotation.x = sw * amp; P.legR.rotation.x = -sw * amp; }
+      if (P.armL) { P.armL.rotation.x = -sw * amp * 0.7; P.armR.rotation.x = sw * amp * 0.7; }
+      B.position.y = mv ? abs(sw) * (heavy ? 0.1 : 0.06) : 0;
+      if (mv && heavy) B.rotation.z = sw * 0.05;
+      const br = sin(t * (heavy ? 1.3 : 2));
+      // idle stances
+      if (!mv) switch (sty) {
+        case 'imp': B.position.y = abs(sin(t * 4)) * 0.07; if (P.head) P.head.rotation.z = sin(t * 1.5) * 0.15; P.armL.rotation.z = -0.2 - abs(sin(t * 4)) * 0.2; P.armR.rotation.x = -0.4; if (P.tail) P.tail.rotation.y = sin(t * 3) * 0.5; break;
+        case 'bandit': B.position.y = -0.04 + br * 0.01; P.armR.rotation.x = -0.55; P.armL.rotation.x = -0.4; P.armR.rotation.z = 0.15; P.armL.rotation.z = -0.15; P.legL.rotation.x = 0.25; P.legR.rotation.x = -0.15; if (P.head) P.head.rotation.y = sin(t * 0.7) * 0.45; break;
+        case 'skeleton': if (P.head) { P.head.rotation.z = sin(t * 9) * 0.04 + sin(t * 0.8) * 0.12; P.head.rotation.x = sin(t * 13) * 0.02; } B.rotation.z = sin(t * 1.1) * 0.03; P.armL.rotation.x = sin(t * 7) * 0.04; break;
+        case 'gnoll': if (P.head) P.head.rotation.x = sin(t * 5) * 0.06; P.armL.rotation.x = sin(t * 1.2) * 0.15; P.armR.rotation.x = -sin(t * 1.2) * 0.15; B.position.y = sin(t * 5) * 0.012; break;
+        case 'thrall': B.scale.set(S * (1 + 0.025 * br), S * (1 - 0.01 * br), S * (1 + 0.02 * br)); P.armL.rotation.z = -0.1; P.armR.rotation.z = 0.1; if (P.head) P.head.rotation.x = 0.1 + br * 0.04; break;
+        case 'knight': P.armR.rotation.x = -0.35 + br * 0.03; P.armL.rotation.x = -0.25; if (P.head) P.head.rotation.y = sin(t * 0.4) * 0.25; break;
+        case 'golem': case 'vulkra': B.rotation.z = sin(t * 1.1) * 0.035; P.armL.rotation.x = sin(t * 1.1) * 0.1; P.armR.rotation.x = -sin(t * 1.1) * 0.1; if (P.head) P.head.rotation.y = sin(t * 0.5) * 0.25; if (sty === 'vulkra') { B.scale.set(S * (1 + 0.02 * br), S * (1 + 0.015 * br), S * (1 + 0.02 * br)); P.armR.rotation.x -= 0.15; } break;
+        case 'sapling': case 'grimmoss': B.rotation.z = sin(t * 0.8) * 0.045; B.rotation.x = sin(t * 0.55) * 0.025; if (P.head) { P.head.rotation.z = sin(t * 0.8 + 1) * 0.08; P.head.rotation.y = sin(t * 0.35) * 0.2; } P.armL.rotation.x = sin(t * 0.9) * 0.12; P.armR.rotation.x = sin(t * 0.9 + 2) * 0.12; P.armL.rotation.z = -0.08; P.armR.rotation.z = 0.08; break;
+        case 'troll': B.rotation.x = 0.06; P.armL.rotation.x = sin(t * 1.4) * 0.18; P.armR.rotation.x = sin(t * 1.4 + 1.5) * 0.18; if (P.head) P.head.rotation.y = sin(t * 0.6) * 0.35; break;
+        case 'snowmaul': { const beat = sin(t * 0.5) > 0.85; P.armL.rotation.x = beat ? -1.3 + abs(sin(t * 10)) * 0.4 : sin(t * 1.3) * 0.1; P.armR.rotation.x = beat ? -1.3 + abs(sin(t * 10 + 1.6)) * 0.4 : -sin(t * 1.3) * 0.1; P.armL.rotation.z = beat ? 0.6 : 0; P.armR.rotation.z = beat ? -0.6 : 0; if (P.head) P.head.rotation.x = beat ? -0.3 : br * 0.05; break; }
+        case 'hollowfrost': B.position.y = 0.12 + sin(t * 1.4) * 0.07; P.armL.rotation.x = -0.75 + sin(t * 1.4) * 0.1; P.armL.rotation.z = -0.25; P.armR.rotation.x = -0.2 + br * 0.04; if (P.head) { P.head.rotation.y = sin(t * 0.35) * 0.35; P.head.rotation.x = sin(t * 0.7) * 0.05; } P.legL.rotation.x = 0.08; P.legR.rotation.x = -0.08; break;
+      }
+      if (P.wingL) { const fl = sin(t * 16) * 0.35; P.wingL.rotation.z = fl; P.wingR.rotation.z = -fl; }
+      // attacks
+      if (p > 0) {
+        if (GOLEMS[sty] || sty === 'snowmaul' || sty === 'grimmoss') { // two-arm overhead slam
+          const a = -2.7 * hold + 0.4 * sk; P.armL.rotation.x = a; P.armR.rotation.x = a; P.armL.rotation.z = -0.2 * hold; P.armR.rotation.z = 0.2 * hold;
+          B.rotation.x = -0.18 * hold + 0.28 * sk; B.position.y += 0.08 * hold - 0.06 * sk; if (P.head) P.head.rotation.x = -0.3 * hold + 0.3 * sk;
+        } else if (sty === 'gnoll') { // lunging claw swipe
+          P.armR.rotation.x = -1.3 * (hold + sk); P.armR.rotation.z = 1.0 * hold - 0.6 * sk; P.armR.rotation.y = 1.2 * sk; P.armL.rotation.x = -0.6 * hold;
+          B.position.z = 0.4 * sk; B.rotation.y = 0.4 * hold - 0.5 * sk; B.rotation.x = 0.15 * sk; if (P.head) P.head.rotation.x = 0.3 * sk;
+        } else if (sty === 'bandit') { // double stab
+          const s1 = sin(clamp01(f * 2) * PI), s2 = sin(clamp01(f * 2 - 1) * PI);
+          P.armR.rotation.x = -0.6 - 0.8 * hold - 0.9 * s1; P.armL.rotation.x = -0.5 - 0.5 * hold - 0.9 * s2; B.position.z = 0.25 * (s1 + s2); B.rotation.y = 0.3 * s1 - 0.3 * s2;
+        } else if (sty === 'imp') { // hopping trident poke
+          P.armR.rotation.x = -0.4 + 0.7 * hold - 1.2 * sk; B.position.z = 0.3 * sk; B.position.y += 0.2 * sin(clamp01(f) * PI); B.rotation.x = 0.2 * sk;
+        } else if (sty === 'troll') { // club swing
+          P.armR.rotation.x = -2.6 * hold + 0.5 * sk; P.armR.rotation.z = 0.4 * hold; B.rotation.y = 0.35 * hold - 0.4 * sk; B.rotation.x = 0.06 - 0.1 * hold + 0.25 * sk;
+        } else if (sty === 'hollowfrost') { // huge wind-up, then a ground-shaking cleave
+          P.armR.rotation.x = -2.9 * hold + 0.7 * sk; P.armR.rotation.z = 0.5 * hold; P.armL.rotation.x = -1.4 * hold - 0.4 * sk; P.armL.rotation.z = -0.6 * hold;
+          B.rotation.x = -0.22 * hold + 0.35 * sk; B.rotation.y = 0.35 * hold - 0.2 * sk; B.position.y = 0.12 + 0.35 * hold - 0.15 * sk; if (P.head) P.head.rotation.x = -0.35 * hold + 0.25 * sk;
+        } else { // overhead chop (skeleton, knight, thrall, sapling)
+          P.armR.rotation.x = -2.5 * hold + 0.5 * sk; P.armR.rotation.z = 0.25 * hold; if (P.armL) P.armL.rotation.x = -0.3 * hold;
+          B.rotation.x = -0.12 * hold + 0.2 * sk; B.rotation.y = 0.2 * hold - 0.15 * sk; if (P.head) P.head.rotation.x = -0.15 * hold + 0.15 * sk;
+        }
+        if (boss) B.position.y += 0.0; // (bosses already exaggerated above)
+      }
+    }
+  }
+  // hit flinch: recoil away from the blow, head snaps back, limbs jolt
+  if (h > 0) {
+    const j = h * h;
+    B.rotation.x -= 0.22 * j; B.position.z -= 0.12 * j; B.scale.y *= 1 - 0.05 * j;
+    if (P.head) P.head.rotation.x -= 0.35 * j;
+    if (P.armL) { P.armL.rotation.z -= 0.35 * j; P.armR.rotation.z += 0.35 * j; }
+    if (P.wingL) { P.wingL.rotation.z += 0.5 * j; P.wingR.rotation.z -= 0.5 * j; }
+  }
 }
