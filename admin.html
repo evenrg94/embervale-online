@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#120c08">
+<title>Embervale Online · Admin</title>
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Nunito+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#120c08;--card:#1f1610;--card2:#170f0a;--line:#4a3826;--line2:#2e2219;--gold:#e0b25a;--gold2:#f5d58a;--ink:#f3e9d8;--soft:#b9a78e;--good:#6fd86a;--bad:#ff7a6a;--warn:#ffb84a;--blue:#4fa3ff;--green:#5fd068;--white:#e6e1d6;
+ --goldg:linear-gradient(180deg,#fff3c4 0%,#e6b860 28%,#8a5a1e 52%,#d8a850 74%,#fff0b0 100%)}
+*{box-sizing:border-box}
+html,body{margin:0;background:radial-gradient(1000px 500px at 50% -10%,#4a220c 0%,transparent 70%),var(--bg);background-attachment:fixed;color:var(--ink);font:15px/1.45 "Nunito Sans",system-ui,-apple-system,Segoe UI,sans-serif;min-height:100%}
+main{max-width:1200px;margin:0 auto;padding:12px 14px 40px}
+h1,h2,h3{font-family:Cinzel,Georgia,serif;letter-spacing:.02em;margin:0}
+h1{font-size:24px;font-weight:800;background:linear-gradient(#fff6d0,#f0c060 45%,#b8722a 70%,#ffe0a0);-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{font-size:18px;color:var(--gold2);margin:0 0 10px}
+h3{font-size:14px;color:var(--gold);margin:14px 0 6px;letter-spacing:.05em}
+a{color:var(--gold2)}
+.soft{color:var(--soft)}.small{font-size:13px}.tiny{font-size:12px}.good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+.card{position:relative;background:linear-gradient(#251a12,#1a120c) padding-box,var(--goldg) border-box;border:1.5px solid transparent;border-radius:12px;padding:14px;margin:12px 0;box-shadow:0 4px 18px #0008}
+.card.flat{background:var(--card2);border:1px solid var(--line2);box-shadow:none}
+input,select,textarea,button{font:inherit;color:inherit}
+input,select,textarea{min-height:42px;padding:8px 11px;border:1.5px solid var(--line);border-radius:9px;background:#0f0a07;color:var(--ink);width:100%}
+textarea{min-height:90px;resize:vertical}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px #e0b25a33}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:7px 14px;border-radius:9px;border:1px solid transparent;cursor:pointer;text-decoration:none;
+ background:linear-gradient(#45321f,#2a1c12) padding-box,linear-gradient(#a8783a,#4a3018) border-box;font-weight:800;font-size:14px;color:var(--ink);white-space:nowrap;box-shadow:0 2px 0 #0008,inset 0 1px 0 #ffffff1c}
+button.pri{background:linear-gradient(#ffd98a,#d0902e 55%,#a8661c) padding-box,linear-gradient(#fff4c8,#8a5a1e) border-box;color:#2a1608}
+button.danger{color:#ffb0a8}
+button.sm,.btn.sm{min-height:32px;padding:3px 10px;font-size:13px}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1 1 200px;min-width:0}
+.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0 10px;border-bottom:1px solid var(--line2)}
+.badge{display:inline-block;font-size:11px;font-weight:800;border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:2px;color:var(--soft);white-space:nowrap}
+.badge.owner{border-color:var(--gold);color:var(--gold2)}.badge.mod{border-color:var(--good);color:var(--good)}.badge.warn{border-color:var(--warn);color:var(--warn)}
+.badge.open{border-color:var(--bad);color:var(--bad)}.badge.triaged{border-color:var(--warn);color:var(--warn)}.badge.fixed{border-color:var(--good);color:var(--good)}
+nav.tabs{display:flex;gap:4px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none;position:sticky;top:0;z-index:5;background:linear-gradient(var(--bg) 80%,transparent)}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs button{background:#1b130d;border:1px solid var(--line2);box-shadow:none;color:var(--soft);font-family:Cinzel,serif;font-size:14px;letter-spacing:.03em}
+nav.tabs button[aria-selected=true]{background:linear-gradient(#4a3018,#24160c) padding-box,var(--goldg) border-box;border-color:transparent;color:var(--gold2)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.kpi{background:var(--card2);border:1px solid var(--line2);border-radius:10px;padding:10px 12px}
+.kpi b{display:block;font:800 24px Cinzel,Georgia,serif;color:var(--gold2)}
+.kpi span{font-size:13px;color:var(--soft)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:12px}
+.grid2>.card{margin:0}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:14px;align-items:start}
+@media(max-width:860px){.cols,.grid2{grid-template-columns:minmax(0,1fr)}}
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line2);text-align:left;font-size:14px;vertical-align:top}
+th{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);font-weight:800;white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.sel td{background:#e0b25a14}
+.plist{display:grid;gap:6px;max-height:70vh;overflow:auto;padding-right:2px}
+.pl{display:grid;justify-content:stretch;justify-items:start;gap:3px;text-align:left;width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line2);background:var(--card2);cursor:pointer;color:inherit;font-weight:400;box-shadow:none;white-space:normal}
+.pl.on{border-color:var(--gold);background:#2a1d12}
+.chips{display:flex;gap:4px;flex-wrap:wrap}.chip{font-size:12px;background:#2a1f17;border-radius:7px;padding:1px 7px;color:var(--ink)}
+.hbar{display:grid;grid-template-columns:minmax(90px,34%) 1fr auto;gap:8px;align-items:center;margin:5px 0;font-size:13px}
+.hbar .lab{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hbar .tr{height:12px;background:#0f0a07;border-radius:4px;overflow:hidden}
+.hbar .tr i{display:block;height:100%;background:var(--gold);border-radius:0 4px 4px 0;min-width:2px}
+.hbar .v{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:700;min-width:3ch;text-align:right}
+svg.colchart{width:100%;height:auto;display:block}
+svg.colchart text{fill:var(--soft);font:11px "Nunito Sans",system-ui,sans-serif}
+svg.colchart rect.bar{fill:var(--gold)}
+svg.colchart rect.bar:hover{fill:var(--gold2)}
+svg.colchart line{stroke:#ffffff14}
+pre{white-space:pre-wrap;word-break:break-word;background:#0f0a07;border:1px solid var(--line2);border-radius:9px;padding:10px;font:12px/1.45 ui-monospace,Consolas,monospace;max-height:420px;overflow:auto;margin:0}
+.temp{font:700 22px ui-monospace,Consolas,monospace;letter-spacing:1px;background:#0f0a07;border:1px dashed var(--gold);border-radius:10px;padding:10px;user-select:all;word-break:break-all;color:var(--gold2)}
+.msg{padding:8px 12px;border-radius:9px;margin:8px 0;font-size:14px}
+.msg.ok{background:#16381a88;border:1px solid #4a9a4a}.msg.err{background:#4a120c88;border:1px solid #c0503a}
+.login{max-width:420px;margin:8vh auto 0}
+.login .logo{text-align:center;margin-bottom:8px}
+.login .logo h1{font-size:40px}
+.empty{color:var(--soft);font-size:14px;padding:6px 0}
+.rar{font-weight:800}
+.knob{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line2)}
+.knob input{max-width:130px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--soft)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body><main id="app"><p class="soft">Loading the admin portal…</p></main>
+<script type="module">
+const SB_URL = 'https://weqhkwrqthnkaodjbzuf.supabase.co', SB_KEY = 'sb_publishable_sJWJHfcvHKBAuiwCDpc-aQ_GnGj1H3y';
+const GAME_URL = new URL('./', location.href).href;
+const app = document.getElementById('app');
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (v) => (v == null || v === '' || isNaN(+v) ? '–' : (+v).toLocaleString());
+const when = (d) => { if (!d) return 'never'; const t = new Date(d), m = (Date.now() - t) / 6e4; return m < 1.5 ? 'just now' : m < 60 ? Math.round(m) + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : m < 43200 ? Math.round(m / 1440) + ' days ago' : t.toLocaleDateString(); };
+const full = (d) => (d ? new Date(d).toLocaleString() : '–');
+const dur = (s) => (s == null || isNaN(+s) ? '–' : (s = Math.round(+s), s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`));
+const mins = (m) => (m == null ? '–' : m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
+
+// Names from the game's data (optional: falls back to raw keys).
+let D = {};
+try { D = await import('./js/data.js'); } catch (e) { console.warn('data.js not loaded', e); }
+const CLS = (k) => D.CLASSES?.[k]?.name || k || '–';
+const ZONE = (k) => D.ZONES?.[k]?.name || k || '–';
+const MON = (k) => D.MONSTERS?.[k]?.name || k || '–';
+const RAR = (k) => D.RARITY?.[k] || { name: k, color: '#e6e1d6' };
+const SLOT = (k) => D.SLOT_NAMES?.[k] || (k ? k[0].toUpperCase() + k.slice(1) : '–');
+
+let sb;
+try {
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  sb = createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
+} catch (e) { app.innerHTML = `<div class="card login"><h2>Can't reach Supabase</h2><p class="soft">${esc(e.message || e)}</p></div>`; throw e; }
+
+const S = { me: null, tab: (location.hash.slice(1) || 'players'), days: 7, q: '', anon: false, players: null, sel: null, P: null, hist: null, histChar: null, temp: '', pmsg: null,
+  stats: null, drops: null, combat: null, bugs: null, bugF: 'open', bugSel: null, knobs: null, kmsg: null, err: '' };
+const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['bugs', 'Bugs'], ['tuning', 'Tuning']];
+const KNOWN_KNOBS = {
+  xpMult: ['XP multiplier', 'All XP gained. 1 = normal, 2 = double XP event.', 0, 10, 0.05],
+  goldMult: ['Gold multiplier', 'Gold from monsters, quests and sales.', 0, 10, 0.05],
+  dropMult: ['Drop multiplier', 'Item drop chances (gear, set pieces, boss jewels).', 0, 10, 0.05],
+  bossRespawnMult: ['Boss respawn multiplier', 'Boss respawn timers. 0.5 = bosses return twice as fast.', 0.1, 5, 0.05],
+};
+
+async function rpc(name, args) {
+  const { data, error } = await sb.rpc(name, args || {});
+  if (error) { const m = error.message || String(error); throw new Error(/does not exist|schema cache/.test(m) ? `${m} (run supabase/schema_v2.sql in the SQL editor)` : m); }
+  return data;
+}
+
+// ---------------------------------------------------------------- login
+function loginView(err, info) {
+  app.innerHTML = `<div class="login"><div class="logo"><h1>Embervale</h1><div class="soft small" style="letter-spacing:.2em;text-transform:uppercase;font-family:Cinzel,serif">Admin portal</div></div>
+   <form class="card" id="lf" novalidate><h2>Staff sign in</h2><p class="soft small" style="margin-top:0">Use your game account. Only the owner and mods can see data here.</p>
+   ${err ? `<div class="msg err" role="alert">${esc(err)}</div>` : ''}${info ? `<div class="msg ok" role="status">${esc(info)}</div>` : ''}
+   <label class="small soft" for="le">Email</label><input id="le" type="email" autocomplete="email" required>
+   <div style="height:8px"></div><label class="small soft" for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>
+   <div style="height:12px"></div><button class="pri" id="lb" style="width:100%">Sign in</button>
+   <div class="row" style="justify-content:space-between;margin-top:10px"><button type="button" class="sm" id="lfg">Forgot password?</button><a class="small" href="${GAME_URL}">Back to the game</a></div></form></div>`;
+  $('lf').onsubmit = async (e) => {
+    e.preventDefault(); $('lb').disabled = true;
+    const { error } = await sb.auth.signInWithPassword({ email: $('le').value.trim(), password: $('lp').value });
+    if (error) return loginView(/invalid login/i.test(error.message) ? 'Wrong email or password.' : error.message);
+    boot();
+  };
+  $('lfg').onclick = async () => {
+    const em = $('le').value.trim(); if (!em) return loginView('Enter your email first, then press "Forgot password?".');
+    const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: GAME_URL + '#reset' });
+    loginView(error ? error.message : '', error ? '' : 'If that email has an account, a reset link is on its way. It opens the game, where you choose a new password.');
+  };
+}
+
+async function boot() {
+  const { data } = await sb.auth.getSession();
+  if (!data.session || data.session.user?.is_anonymous) return loginView();
+  try { S.me = await rpc('whoami'); } catch (e) { S.me = null; S.err = e.message; }
+  if (!S.me || !['owner', 'mod'].includes(S.me.role)) {
+    app.innerHTML = `<div class="login card"><h2>Not a staff account</h2><p class="soft">${esc(data.session.user.email)} is signed in, but it isn't the owner or a mod.${S.err ? `<br><span class="bad">${esc(S.err)}</span>` : ''}</p><div class="row"><button id="so">Sign out</button><a class="btn" href="${GAME_URL}">Back to the game</a></div></div>`;
+    $('so').onclick = async () => { await sb.auth.signOut(); loginView(); };
+    return;
+  }
+  render(); loadTab();
+}
+
+// ---------------------------------------------------------------- charts (single hue, hover tooltips via <title>)
+function colChart(rows, key, { h = 150, fmt = num, label = '' } = {}) {
+  if (!rows?.length) return '<p class="empty">No data in this period.</p>';
+  const W = Math.max(320, rows.length * 34), pad = 26, bw = (W - pad) / rows.length, max = Math.max(1, ...rows.map((r) => +r[key] || 0));
+  const gl = [0.5, 1].map((f) => `<line x1="${pad}" x2="${W}" y1="${10 + (h - 30) * (1 - f)}" y2="${10 + (h - 30) * (1 - f)}"/><text x="0" y="${14 + (h - 30) * (1 - f)}">${fmt(Math.round(max * f))}</text>`).join('');
+  const step = Math.ceil(rows.length / 10);
+  const bars = rows.map((r, i) => { const v = +r[key] || 0, bh = Math.max(v ? 2 : 0, (h - 30) * v / max), x = pad + i * bw + bw * 0.15, w = Math.max(2, bw * 0.7);
+    return `<g><title>${esc(r.d)}: ${fmt(v)} ${esc(label)}</title><rect x="${pad + i * bw}" y="0" width="${bw}" height="${h}" fill="transparent"/><rect class="bar" x="${x}" y="${10 + (h - 30) - bh}" width="${w}" height="${bh}" rx="3"/>${i % step === 0 ? `<text x="${x + w / 2}" y="${h - 4}" text-anchor="middle">${esc(String(r.d).slice(5))}</text>` : ''}</g>`; }).join('');
+  return `<div class="tw"><svg class="colchart" viewBox="0 0 ${W} ${h}" role="img" aria-label="${esc(label)} per day">${gl}<line x1="${pad}" x2="${W}" y1="${h - 20}" y2="${h - 20}"/>${bars}</svg></div>`;
+}
+function hbars(rows, lab, val, { color, title } = {}) {
+  if (!rows?.length) return '<p class="empty">No data in this period.</p>';
+  const max = Math.max(1, ...rows.map((r) => +val(r) || 0));
+  return rows.map((r) => `<div class="hbar" title="${esc(title ? title(r) : '')}"><span class="lab">${lab(r)}</span><span class="tr"><i style="width:${(100 * (+val(r) || 0)) / max}%;${color ? `background:${color(r)}` : ''}"></i></span><span class="v">${num(val(r))}</span></div>`).join('');
+}
+const tbl = (rows, cols, empty = 'Nothing yet.') => `<div class="tw"><table><thead><tr>${cols.map((c) => `<th class="${c[2] || ''}">${c[0]}</th>`).join('')}</tr></thead><tbody>${rows?.length ? rows.map((r) => `<tr>${cols.map((c) => `<td class="${c[2] || ''}">${c[1](r)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${cols.length}" class="empty">${empty}</td></tr>`}</tbody></table></div>`;
+const heroCell = (r) => `${esc(r.char_name || '–')}${r.level ? ` <span class="soft tiny">L${r.level}${r.cls ? ' ' + esc(CLS(r.cls)) : ''}</span>` : ''}`;
+
+// ---------------------------------------------------------------- shell
+function render() {
+  const role = S.me.role;
+  const days = ['stats', 'drops', 'combat'].includes(S.tab) ? `<label class="sr" for="rng">Period</label><select id="rng" style="width:auto">${[1, 7, 30, 90].map((d) => `<option value="${d}" ${d === S.days ? 'selected' : ''}>Last ${d === 1 ? '24 hours' : d + ' days'}</option>`).join('')}</select><button id="rf" class="sm">Refresh</button>` : '';
+  app.innerHTML = `<div class="top"><div class="grow"><h1>Embervale Admin</h1><div class="soft small">${esc(S.me.email)}<span class="badge ${role}">${role}</span></div></div><div class="row">${days}<a class="btn sm" href="${GAME_URL}">Game</a><button class="sm" id="so">Sign out</button></div></div>
+   <nav class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" aria-selected="${S.tab === k}" data-tab="${k}">${n}</button>`).join('')}</nav>
+   ${S.err ? `<div class="msg err" role="alert">${esc(S.err)}</div>` : ''}
+   <section id="tabBody">${body()}</section>`;
+  $('so').onclick = async () => { await sb.auth.signOut(); loginView(); };
+  app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; S.err = ''; history.replaceState(null, '', '#' + S.tab); render(); loadTab(); }));
+  if ($('rng')) $('rng').onchange = (e) => { S.days = +e.target.value; S.stats = S.drops = S.combat = null; render(); loadTab(); };
+  if ($('rf')) $('rf').onclick = () => { S.stats = S.drops = S.combat = null; render(); loadTab(); };
+  bind();
+}
+function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, bugs: bugsH, tuning: tuningH })[S.tab]?.() || ''; }
+function bind() { ({ players: playersB, bugs: bugsB, tuning: tuningB })[S.tab]?.(); }
+async function loadTab() {
+  try {
+    if (S.tab === 'players' && !S.players) S.players = await rpc('admin_players', { p_search: S.q, p_anon: S.anon });
+    if (S.tab === 'stats' && !S.stats) S.stats = await rpc('admin_stats', { p_days: S.days });
+    if (S.tab === 'drops' && !S.drops) S.drops = await rpc('admin_drops', { p_days: S.days });
+    if (S.tab === 'combat' && !S.combat) S.combat = await rpc('admin_combat', { p_days: S.days });
+    if (S.tab === 'bugs' && !S.bugs) S.bugs = await rpc('admin_bugs', { p_status: S.bugF === 'all' ? null : S.bugF });
+    if (S.tab === 'tuning' && !S.knobs) { const { data, error } = await sb.from('game_knobs').select('key,value,description,updated_at'); if (error) throw error; S.knobs = data || []; }
+  } catch (e) { S.err = e.message || String(e); }
+  render();
+}
+const loading = '<p class="soft">Loading…</p>';
+
+// ---------------------------------------------------------------- Players
+function playersH() {
+  const L = S.players;
+  const list = !L ? loading : L.length ? L.map((p) => `<button class="pl ${p.user_id === S.sel ? 'on' : ''}" data-u="${esc(p.user_id)}">
+      <div><b>${esc(p.email || '(anonymous)')}</b>${p.role !== 'player' ? `<span class="badge ${p.role}">${p.role}</span>` : ''}${p.must_reset ? '<span class="badge warn">temp password</span>' : ''}${p.confirmed === false ? '<span class="badge">unconfirmed</span>' : ''}</div>
+      <div class="soft tiny">Last sign-in ${when(p.last_sign_in)}${p.last_seen ? ` · seen ${when(p.last_seen)}` : ''}</div>
+      <div class="chips">${(p.heroes || []).map((c) => `<span class="chip">${esc(c.name)} · L${c.level} ${esc(CLS(c.cls))}</span>`).join('') || '<span class="soft tiny">No heroes in the cloud</span>'}</div></button>`).join('') : '<p class="empty">No players match.</p>';
+  return `<div class="cols"><div>
+     <div class="card flat"><label class="small soft" for="qs">Search email, name or hero</label><input id="qs" type="search" value="${esc(S.q)}" placeholder="e.g. aria" autocomplete="off">
+     <label class="row small soft" style="margin-top:8px;gap:6px"><input type="checkbox" id="qa" ${S.anon ? 'checked' : ''} style="width:18px;min-height:18px"> Include old anonymous accounts</label>
+     <div class="soft tiny" style="margin-top:6px">${L ? `${L.length} account${L.length === 1 ? '' : 's'}${L.length >= 300 ? ' (first 300)' : ''}` : ''}</div></div>
+     <div class="plist">${list}</div></div>
+   <div>${S.sel ? playerDetail() : '<div class="card"><p class="soft" style="margin:0">Pick a player to see their heroes, recent activity and save history, give a temporary password, or restore an older save.</p></div>'}</div></div>`;
+}
+function playerDetail() {
+  const p = S.P; if (!p) return `<div class="card">${loading}</div>`;
+  const me = S.me.role, canReset = me === 'owner' || p.role === 'player';
+  return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(p.email || '(anonymous)')}${p.role !== 'player' ? `<span class="badge ${p.role}">${p.role}</span>` : ''}</h2><button class="sm" id="pr">Refresh</button></div>
+    <div class="tw"><table style="margin-top:8px"><tbody>
+     <tr><th>Account created</th><td>${full(p.created_at)}</td></tr><tr><th>Last sign-in</th><td>${full(p.last_sign_in)}</td></tr><tr><th>Last seen in game</th><td>${full(p.last_seen)}</td></tr>
+     <tr><th>Email confirmed</th><td>${p.confirmed ? `yes <span class="soft tiny">${full(p.confirmed_at)}</span>` : '<span class="warn">no</span>'}</td></tr>
+     <tr><th>Bug reports</th><td>${num(p.bugs)}</td></tr><tr><th>Player ID</th><td class="tiny" style="word-break:break-all">${esc(p.user_id)}</td></tr></tbody></table></div>
+    ${me === 'owner' && p.role !== 'owner' && p.email ? `<div class="row" style="margin-top:10px">${p.role === 'mod' ? '<button id="rmMod" class="danger">Remove mod</button>' : '<button id="mkMod">Make mod</button>'}<span class="soft tiny">Mods can use this portal. Only the owner can add or remove mods or reset a mod's password.</span></div>` : ''}
+    ${S.pmsg ? `<div class="msg ${S.pmsg.ok ? 'ok' : 'err'}">${esc(S.pmsg.text)}</div>` : ''}</div>
+   <div class="card"><h2>Heroes</h2>${tbl(p.characters, [
+      ['Hero', (c) => `<b>${esc(c.name)}</b><div class="soft tiny">${esc(c.id)}</div>`], ['Class', (c) => esc(CLS(c.cls))], ['Lv', (c) => c.level, 'n'], ['Zone', (c) => esc(ZONE(c.zone))],
+      ['Gold', (c) => num(c.gold), 'n'], ['Kills', (c) => num(c.kills), 'n'], ['Deaths', (c) => num(c.deaths), 'n'], ['Played', (c) => mins(c.playtime_min), 'n'], ['Saved', (c) => `<span title="${esc(full(c.updated_at))}">${when(c.updated_at)}</span>`],
+      ['', (c) => `<div class="row" style="gap:4px;min-width:110px"><button class="sm" data-hist="${esc(c.id)}" data-name="${esc(c.name)}">History</button><button class="sm" data-dl="${esc(c.id)}" data-name="${esc(c.name)}">Download</button></div>`]], 'No heroes saved to the cloud yet.')}
+    ${p.deleted?.length ? `<h3>Deleted heroes</h3>${tbl(p.deleted, [['Hero', (c) => `${esc(c.name)} <span class="soft tiny">L${c.level} ${esc(CLS(c.cls))}</span>`], ['Last copy', (c) => full(c.saved_at)], ['', (c) => `<button class="sm" data-hist="${esc(c.id)}" data-name="${esc(c.name)}">History / restore</button>`]])}` : ''}</div>
+   ${S.histChar ? histH() : ''}
+   <div class="card"><h2>Temporary password</h2><p class="soft small" style="margin-top:0">Makes a new random password, signs them out everywhere and confirms their email. When they sign in with it, the game asks them to choose their own.</p>
+    ${!canReset ? '<p class="soft">Only the owner can reset a mod or the owner.</p>' : S.temp ? `<p class="small">Temporary password for ${esc(p.email)}:</p><div class="temp" id="tp">${esc(S.temp)}</div><div class="row" style="margin-top:8px"><button id="cp" class="sm">Copy</button><span class="soft tiny">Send it to them privately. It won't be shown again.</span></div>` : '<button class="pri" id="tpw">Make a temporary password</button>'}</div>
+   <div class="card"><h2>Recent activity</h2>${tbl(p.events, [['When', (e) => `<span title="${esc(full(e.at))}">${when(e.at)}</span>`], ['Event', (e) => `<b>${esc(e.type)}</b>`], ['Hero', heroCell], ['Zone', (e) => esc(ZONE(e.zone))], ['Details', (e) => `<span class="tiny soft">${esc(evDetail(e))}</span>`]], 'No events yet.')}</div>
+   ${p.actions?.length ? `<div class="card"><h2>Staff actions</h2>${tbl(p.actions, [['When', (a) => when(a.at)], ['Action', (a) => esc(a.action)], ['By', (a) => esc(a.by || '–')], ['Hero', (a) => esc(a.char || '')]])}</div>` : ''}`;
+}
+function evDetail(e) {
+  const d = e.data || {};
+  if (e.type === 'drop') return `${RAR(d.rarity).name} ${SLOT(d.slot)}: ${d.name || ''}${d.jewel ? ' (boss jewel)' : ''}`;
+  if (e.type === 'death') return `by ${d.by || '?'}${d.pvp ? ' (PvP)' : ''}`;
+  if (e.type === 'kill') return MON(d.mob) + (d.boss ? ' (boss)' : '');
+  if (e.type === 'boss') return `${MON(d.boss)} in ${dur(d.secs)}`;
+  if (e.type === 'levelup') return `reached level ${d.level ?? e.level}`;
+  const s = JSON.stringify(d); return s === '{}' ? '' : s.slice(0, 120);
+}
+function histH() {
+  const H = S.hist;
+  return `<div class="card" id="histCard"><div class="row"><h2 class="grow" style="margin:0">Save history · ${esc(S.histName)}</h2><button class="sm" id="hx">Close</button></div>
+   <p class="soft small">A copy is kept every 10 minutes of play (and on level-ups, deletes and restores), last 20. Restoring keeps the current save in history first. Ask the player to quit to the hero screen before you restore: the game loads the restored save the next time they open it.</p>
+   ${!H ? loading : tbl(H, [['Saved', (h) => `${full(h.saved_at)} <span class="soft tiny">${when(h.saved_at)}</span>`], ['Lv', (h) => h.level, 'n'], ['Gold', (h) => num(h.gold), 'n'], ['Zone', (h) => esc(ZONE(h.zone))], ['Why', (h) => (h.reason === 'auto' ? '<span class="soft">auto</span>' : `<span class="warn">${esc(h.reason)}</span>`)], ['Size', (h) => `${h.kb} KB`, 'n'],
+      ['', (h) => `<div class="row" style="gap:4px;flex-wrap:nowrap"><button class="sm" data-hdl="${h.id}">Download</button><button class="sm pri" data-rs="${h.id}">Restore</button></div>`]], 'No copies yet.')}</div>`;
+}
+function download(name, data) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+async function pick(u) {
+  S.sel = u; S.P = null; S.hist = null; S.histChar = null; S.temp = ''; S.pmsg = null; render();
+  try { S.P = await rpc('admin_player', { p_user: u }); } catch (e) { S.err = e.message; }
+  render();
+}
+let qT;
+function playersB() {
+  const qs = $('qs');
+  if (qs) qs.oninput = () => { clearTimeout(qT); qT = setTimeout(async () => { S.q = qs.value.trim(); try { S.players = await rpc('admin_players', { p_search: S.q, p_anon: S.anon }); } catch (e) { S.err = e.message; } const pos = qs.selectionStart; render(); const n = $('qs'); n.focus(); n.setSelectionRange(pos, pos); }, 300); };
+  if ($('qa')) $('qa').onchange = (e) => { S.anon = e.target.checked; S.players = null; render(); loadTab(); };
+  app.querySelectorAll('[data-u]').forEach((b) => (b.onclick = () => pick(b.dataset.u)));
+  const p = S.P; if (!p) return;
+  if ($('pr')) $('pr').onclick = () => pick(p.user_id);
+  app.querySelectorAll('[data-hist]').forEach((b) => (b.onclick = async () => {
+    S.histChar = b.dataset.hist; S.histName = b.dataset.name; S.hist = null; render(); $('histCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    try { S.hist = await rpc('admin_history', { p_char: S.histChar }); } catch (e) { S.err = e.message; } render();
+  }));
+  if ($('hx')) $('hx').onclick = () => { S.histChar = null; render(); };
+  app.querySelectorAll('[data-dl]').forEach((b) => (b.onclick = async () => { try { const d = await rpc('admin_get_save', { p_char: b.dataset.dl, p_version: null }); if (!d) return alert('Nothing saved.'); download(`embervale-${b.dataset.name}-current.json`, d); } catch (e) { alert(e.message); } }));
+  app.querySelectorAll('[data-hdl]').forEach((b) => (b.onclick = async () => { try { const d = await rpc('admin_get_save', { p_char: S.histChar, p_version: +b.dataset.hdl }); download(`embervale-${S.histName}-v${b.dataset.hdl}.json`, d); } catch (e) { alert(e.message); } }));
+  app.querySelectorAll('[data-rs]').forEach((b) => (b.onclick = async () => {
+    if (!confirm(`Restore ${S.histName} to this copy? The current save is kept in history.`)) return;
+    b.disabled = true;
+    try { await rpc('admin_restore', { p_char: S.histChar, p_version: +b.dataset.rs }); S.pmsg = { ok: true, text: `Restored ${S.histName}. It loads the next time the player opens the game.` }; S.hist = await rpc('admin_history', { p_char: S.histChar }); S.P = await rpc('admin_player', { p_user: p.user_id }); }
+    catch (e) { S.pmsg = { ok: false, text: e.message }; }
+    render();
+  }));
+  if ($('tpw')) $('tpw').onclick = async () => {
+    if (!confirm(`Give ${p.email} a temporary password? They'll be signed out on every device.`)) return;
+    $('tpw').disabled = true;
+    try { S.temp = await rpc('admin_set_temp_password', { p_user: p.user_id }); S.pmsg = { ok: true, text: 'Done. They are signed out and must choose a new password after signing in with this one.' }; }
+    catch (e) { S.pmsg = { ok: false, text: e.message }; }
+    render();
+  };
+  if ($('cp')) $('cp').onclick = async () => { try { await navigator.clipboard.writeText(S.temp); $('cp').textContent = 'Copied'; } catch { const r = document.createRange(); r.selectNodeContents($('tp')); getSelection().removeAllRanges(); getSelection().addRange(r); } };
+  if ($('mkMod')) $('mkMod').onclick = async () => { if (!confirm(`Make ${p.email} a mod?`)) return; try { await rpc('owner_add_mod', { p_email: p.email }); S.pmsg = { ok: true, text: `${p.email} is now a mod.` }; S.players = null; await pick(p.user_id); loadTab(); } catch (e) { S.pmsg = { ok: false, text: e.message }; render(); } };
+  if ($('rmMod')) $('rmMod').onclick = async () => { if (!confirm(`Remove ${p.email} as a mod?`)) return; try { await rpc('owner_remove_mod', { p_user: p.user_id }); S.pmsg = { ok: true, text: `${p.email} is no longer a mod.` }; S.players = null; await pick(p.user_id); loadTab(); } catch (e) { S.pmsg = { ok: false, text: e.message }; render(); } };
+}
+
+// ---------------------------------------------------------------- Live stats
+function statsH() {
+  const s = S.stats; if (!s) return loading;
+  const P = s.players || {}, per = S.days === 1 ? 'in 24 h' : `in ${S.days} days`;
+  return `<div class="kpis" style="margin-top:12px">
+     <div class="kpi"><b>${num(P.total)}</b><span>players</span></div><div class="kpi"><b>${num(P.new)}</b><span>new ${per}</span></div>
+     <div class="kpi"><b>${num(P.active)}</b><span>active ${per}</span></div><div class="kpi"><b>${num(P.active_today)}</b><span>active today</span></div>
+     <div class="kpi"><b>${num(P.heroes)}</b><span>heroes</span></div><div class="kpi"><b>${num(s.kills)}</b><span>kills ${per}</span></div>
+     <div class="kpi"><b>${num(s.deaths)}</b><span>deaths ${per}</span></div><div class="kpi"><b>${num(s.levelups)}</b><span>level-ups ${per}</span></div></div>
+   <div class="grid2" style="margin-top:12px">
+     <div class="card"><h2>Active players per day</h2>${colChart(s.days, 'active', { label: 'players' })}</div>
+     <div class="card"><h2>New players per day</h2>${colChart(s.days, 'new', { label: 'new players' })}</div>
+     <div class="card"><h2>Kills per day</h2>${colChart(s.days, 'kills', { label: 'kills' })}</div>
+     <div class="card"><h2>Deaths per day</h2>${colChart(s.days, 'deaths', { label: 'deaths' })}</div>
+     <div class="card"><h2>Level-ups per day</h2>${colChart(s.days, 'levelups', { label: 'level-ups' })}</div>
+     <div class="card"><h2>Hero levels</h2>${hbars(s.levels, (r) => `Lv ${r.band}–${r.band + 4}`, (r) => r.n)}</div>
+     <div class="card"><h2>Classes</h2>${hbars(s.classes, (r) => esc(CLS(r.cls)), (r) => r.n)}</div>
+     <div class="card"><h2>Top heroes</h2>${tbl(s.top, [['Hero', (r) => esc(r.name)], ['Class', (r) => esc(CLS(r.cls))], ['Lv', (r) => r.level, 'n']])}</div>
+     <div class="card"><h2>Deaths by zone</h2>${hbars(s.deaths_zone, (r) => esc(ZONE(r.zone)), (r) => r.n)}</div>
+     <div class="card"><h2>Deaths by killer</h2>${hbars(s.deaths_by, (r) => esc(r.by), (r) => r.n)}</div></div>`;
+}
+
+// ---------------------------------------------------------------- Drops
+function dropsH() {
+  const d = S.drops; if (!d) return loading;
+  const R = d.rarity || {}, order = ['white', 'green', 'blue', ...Object.keys(R).filter((k) => !['white', 'green', 'blue'].includes(k))];
+  return `<div class="kpis" style="margin-top:12px"><div class="kpi"><b>${num(d.total)}</b><span>items dropped</span></div>
+     ${order.filter((k) => R[k] != null).map((k) => `<div class="kpi"><b>${num(R[k])}</b><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${RAR(k).color};margin-right:5px"></i>${esc(RAR(k).name)}${d.total ? ` · ${((100 * R[k]) / d.total).toFixed(1)}%` : ''}</span></div>`).join('')}</div>
+   <div class="grid2" style="margin-top:12px">
+     <div class="card"><h2>Drops per day</h2>${colChart(d.days, 'n', { label: 'drops' })}</div>
+     <div class="card"><h2>Set & jewel drops per day</h2>${colChart(d.days, 'blue', { label: 'blue drops' })}</div>
+     <div class="card"><h2>By slot</h2>${tbl(d.slots, [['Slot', (r) => esc(SLOT(r.slot))], ['Drops', (r) => num(r.n), 'n'], ['Blue', (r) => num(r.blue), 'n'], ['Share', (r) => `${d.total ? ((100 * r.n) / d.total).toFixed(1) : 0}%`, 'n']])}</div>
+     <div class="card"><h2>By zone</h2>${tbl(d.zones, [['Zone', (r) => esc(ZONE(r.zone))], ['Drops', (r) => num(r.n), 'n'], ['Blue', (r) => num(r.blue), 'n']])}</div>
+     ${d.sets?.length ? `<div class="card"><h2>Set pieces by set</h2>${hbars(d.sets, (r) => esc(r.set), (r) => r.n)}</div>` : ''}</div>
+   <div class="card"><h2>Set pieces & boss jewels</h2>${tbl(d.notable, [['When', (r) => `<span title="${esc(full(r.at))}">${when(r.at)}</span>`], ['Item', (r) => `<span class="rar" style="color:${RAR(r.rarity).color}">${esc(r.name || '?')}</span> <span class="soft tiny">${esc(SLOT(r.slot))}${r.jewel ? ' · boss jewel' : r.set ? ' · set' : ''}</span>`],
+      ['Hero', heroCell], ['Player', (r) => (r.user_id ? `<a href="#players" data-goto="${esc(r.user_id)}">${esc(r.email || r.user_id.slice(0, 8))}</a>` : '–')], ['Where', (r) => `${esc(ZONE(r.zone))}${r.boss ? ` <span class="soft tiny">(${esc(MON(r.boss))})</span>` : ''}`]], 'No set pieces or jewels dropped in this period.')}</div>`;
+}
+
+// ---------------------------------------------------------------- Combat
+function combatH() {
+  const c = S.combat; if (!c) return loading;
+  const pv = c.pvp || {};
+  return `<div class="kpis" style="margin-top:12px"><div class="kpi"><b>${num((c.bosses || []).reduce((a, b) => a + (+b.kills || 0), 0))}</b><span>boss kills</span></div>
+     <div class="kpi"><b>${num((c.deaths_zone || []).reduce((a, b) => a + (+b.n || 0), 0))}</b><span>player deaths</span></div>
+     <div class="kpi"><b>${num(pv.wins)}</b><span>PvP wins</span></div><div class="kpi"><b>${num(pv.deaths)}</b><span>PvP deaths</span></div></div>
+   <div class="card"><h2>Bosses</h2>${tbl(c.bosses, [['Boss', (r) => `<b>${esc(MON(r.boss))}</b>`], ['Kills', (r) => num(r.kills), 'n'], ['Players', (r) => num(r.players), 'n'], ['Avg clear', (r) => dur(r.avg_secs), 'n'], ['Best clear', (r) => dur(r.best_secs), 'n'], ['Last kill', (r) => when(r.last)]], 'No bosses killed in this period.')}</div>
+   <div class="grid2">
+     <div class="card"><h2>Death hotspots</h2>${hbars(c.deaths_zone, (r) => esc(ZONE(r.zone)), (r) => r.n, { title: (r) => `${r.players} players, avg level ${r.avg_level}` })}</div>
+     <div class="card"><h2>Deadliest monsters</h2>${tbl(c.deadliest, [['Monster', (r) => esc(r.by)], ['Zone', (r) => esc(ZONE(r.zone))], ['Kills', (r) => num(r.n), 'n'], ['Avg victim lv', (r) => r.avg_level ?? '–', 'n']])}</div>
+     <div class="card"><h2>Kills per day</h2>${colChart(c.days, 'kills', { label: 'kills' })}</div>
+     <div class="card"><h2>Boss kills per day</h2>${colChart(c.days, 'bosses', { label: 'boss kills' })}</div></div>
+   <div class="card"><h2>Recent boss kills</h2>${tbl(c.boss_recent, [['When', (r) => when(r.at)], ['Boss', (r) => esc(MON(r.boss))], ['Clear time', (r) => dur(r.secs), 'n'], ['Hero', heroCell], ['Player', (r) => esc(r.email || '–')]], 'None yet.')}</div>
+   <div class="grid2"><div class="card"><h2>PvP leaders</h2>${tbl(pv.top, [['Hero', heroCell], ['Wins', (r) => num(r.wins), 'n']], 'No PvP yet.')}</div>
+     <div class="card"><h2>Recent PvP</h2>${tbl(pv.recent, [['When', (r) => when(r.at)], ['Hero', heroCell], ['Result', (r) => (r.type === 'pvp' ? '<b class="good">won</b>' : '<b class="bad">died</b>')], ['vs', (r) => esc(r.data?.rival || r.data?.by || '')]], 'No PvP yet.')}</div></div>`;
+}
+
+// ---------------------------------------------------------------- Bugs
+const BUGST = ['open', 'triaged', 'fixed', 'wontfix'];
+function bugsH() {
+  const B = S.bugs, sel = B && B.find((b) => b.id === S.bugSel);
+  return `<div class="row" style="margin:12px 0">${['all', ...BUGST].map((k) => `<button class="sm ${S.bugF === k ? 'pri' : ''}" data-bf="${k}">${k === 'wontfix' ? "won't fix" : k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div>
+   <div class="cols"><div class="plist">${!B ? loading : B.length ? B.map((b) => `<button class="pl ${b.id === S.bugSel ? 'on' : ''}" data-bug="${b.id}"><div><b>#${b.id}</b><span class="badge ${b.status}">${b.status}</span> <span class="soft tiny">${when(b.at)}</span></div><div class="small">${esc(b.text.slice(0, 140))}${b.text.length > 140 ? '…' : ''}</div><div class="soft tiny">${esc(b.email || 'unknown')}${b.context?.zone ? ' · ' + esc(ZONE(b.context.zone)) : ''}</div></button>`).join('') : '<p class="empty">No bug reports here.</p>'}</div>
+   <div>${sel ? `<div class="card"><h2>Bug #${sel.id} <span class="badge ${sel.status}">${sel.status}</span></h2>
+      <p class="soft small" style="margin-top:0">${full(sel.at)} · ${esc(sel.email || 'unknown player')}${sel.context?.ver ? ' · client ' + esc(sel.context.ver) : ''}</p>
+      <div style="white-space:pre-wrap;background:#0f0a07;border:1px solid var(--line2);border-radius:9px;padding:10px">${esc(sel.text)}</div>
+      ${sel.context?.errors?.length ? `<h3>Recent errors</h3><pre>${esc(sel.context.errors.map((e) => `${e.t || ''} ${e.m}`).join('\n'))}</pre>` : ''}
+      <h3>Context</h3><pre>${esc(JSON.stringify(sel.context, null, 2))}</pre>
+      <h3>Triage</h3><div class="row"><label class="sr" for="bs">Status</label><select id="bs" style="width:auto">${BUGST.map((k) => `<option value="${k}" ${sel.status === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
+      <div style="height:8px"></div><label class="small soft" for="bn">Notes (staff only)</label><textarea id="bn">${esc(sel.admin_note || '')}</textarea>
+      <div class="row" style="margin-top:8px"><button class="pri" id="bsv">Save</button>${sel.updated_at ? `<span class="soft tiny">Updated ${when(sel.updated_at)}${sel.updated_by ? ' by ' + esc(sel.updated_by) : ''}</span>` : ''}</div></div>`
+     : '<div class="card"><p class="soft" style="margin:0">Pick a report to see its details and context.</p></div>'}</div></div>`;
+}
+function bugsB() {
+  app.querySelectorAll('[data-bf]').forEach((b) => (b.onclick = () => { S.bugF = b.dataset.bf; S.bugs = null; S.bugSel = null; render(); loadTab(); }));
+  app.querySelectorAll('[data-bug]').forEach((b) => (b.onclick = () => { S.bugSel = +b.dataset.bug; render(); }));
+  if ($('bsv')) $('bsv').onclick = async () => {
+    $('bsv').disabled = true;
+    try { await rpc('admin_update_bug', { p_id: S.bugSel, p_status: $('bs').value, p_note: $('bn').value }); const b = S.bugs.find((x) => x.id === S.bugSel); b.status = $('bs').value; b.admin_note = $('bn').value; b.updated_at = new Date().toISOString(); b.updated_by = S.me.email; }
+    catch (e) { S.err = e.message; }
+    render();
+  };
+}
+
+// ---------------------------------------------------------------- Tuning
+function tuningH() {
+  const K = S.knobs; if (!K) return loading;
+  const byKey = Object.fromEntries(K.map((k) => [k.key, k]));
+  const keys = [...Object.keys(KNOWN_KNOBS), ...K.map((k) => k.key).filter((k) => !KNOWN_KNOBS[k])];
+  return `<div class="card"><h2>Live tuning</h2><p class="soft small" style="margin-top:0">Numbers the game reads when it starts and every 10 minutes after. 1 = normal. Changes reach every player without an update. Blank / Reset = default.</p>
+   ${S.kmsg ? `<div class="msg ${S.kmsg.ok ? 'ok' : 'err'}">${esc(S.kmsg.text)}</div>` : ''}
+   ${keys.map((k) => { const kn = KNOWN_KNOBS[k], cur = byKey[k];
+      return `<div class="knob"><div><b>${esc(kn ? kn[0] : k)}</b> <span class="soft tiny">${esc(k)}</span><div class="soft small">${esc(kn ? kn[1] : cur?.description || '')}</div>${cur ? `<div class="soft tiny">Now ${cur.value}${cur.updated_at ? ` · changed ${when(cur.updated_at)}` : ''}</div>` : '<div class="soft tiny">Not set (default 1)</div>'}</div>
+        <div class="row" style="flex-wrap:nowrap"><label class="sr" for="k-${esc(k)}">${esc(k)}</label><input type="number" id="k-${esc(k)}" step="${kn ? kn[4] : 'any'}" min="${kn ? kn[2] : 0}" max="${kn ? kn[3] : 1000}" value="${cur ? cur.value : ''}" placeholder="1"><button class="sm pri" data-ks="${esc(k)}">Save</button>${cur ? `<button class="sm" data-kr="${esc(k)}">Reset</button>` : ''}</div></div>`; }).join('')}
+   <h3>Add a knob</h3><p class="soft tiny" style="margin-top:0">Only useful if the game reads it (ask the developer for the name).</p>
+   <div class="row"><input id="nk" placeholder="name, e.g. eliteHpMult" style="max-width:220px"><input id="nv" type="number" step="any" placeholder="value" style="max-width:120px"><button class="sm" id="nks">Add</button></div></div>`;
+}
+function tuningB() {
+  const save = async (k, v) => {
+    try { await rpc('set_knob', { p_key: k, p_value: v, p_desc: KNOWN_KNOBS[k]?.[1] || null }); S.kmsg = { ok: true, text: v == null ? `${k} reset to default.` : `${k} = ${v}. Players pick it up within 10 minutes.` }; S.knobs = null; await loadTab(); }
+    catch (e) { S.kmsg = { ok: false, text: e.message }; render(); }
+  };
+  app.querySelectorAll('[data-ks]').forEach((b) => (b.onclick = () => { const k = b.dataset.ks, raw = $('k-' + k).value.trim(), v = raw === '' ? null : +raw; if (v != null && (!isFinite(v) || v < 0)) { S.kmsg = { ok: false, text: 'Enter a number of 0 or more.' }; return render(); } b.disabled = true; save(k, v); }));
+  app.querySelectorAll('[data-kr]').forEach((b) => (b.onclick = () => { if (confirm(`Reset ${b.dataset.kr} to its default?`)) save(b.dataset.kr, null); }));
+  if ($('nks')) $('nks').onclick = () => { const k = $('nk').value.trim(), v = +$('nv').value; if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k) || $('nv').value === '' || !isFinite(v)) { S.kmsg = { ok: false, text: 'Give a name (letters, digits, _) and a number.' }; return render(); } save(k, v); };
+}
+
+// cross-links (e.g. from Drops to a player)
+app.addEventListener('click', (e) => { const a = e.target.closest('[data-goto]'); if (!a) return; e.preventDefault(); S.tab = 'players'; history.replaceState(null, '', '#players'); render(); loadTab().then(() => pick(a.dataset.goto)); });
+if (!TABS.some(([k]) => k === S.tab)) S.tab = 'players';
+boot();
+</script>
+</body>
+</html>

@@ -25,11 +25,12 @@ Email links (confirm sign-up, reset password) only go to URLs on this list. Othe
 ## 3. Authentication → Sign In / Providers
 - **Email**: turn it on. Keep **Confirm email** on (the game shows a "check your email" screen and logs the player in when they open the link).
 - **Minimum password length**: 8 (the game also asks for 8).
-- **Allow anonymous sign-ins**: turn it **off**. The game no longer uses it. Old anonymous users and their rows can stay; they do no harm, and the admin portal hides them unless you tick "Include old anonymous accounts".
+- **Allow anonymous sign-ins**: leave it **on** for now. The game no longer makes new guests, but players from the earlier build (including the owner's "Bane") still have a guest session. **Create account** upgrades that session in place (same user id, so the heroes stay). Turn it off only after those players have moved over. The admin portal hides guest accounts unless you tick "Include old anonymous accounts".
 - Leave **Secure password change** off. If you turn it on, "Change password" in the game will fail for sessions older than 24 hours.
 
 ## 4. Emails (Authentication → Emails)
 - The built-in Supabase mailer only sends about **2 emails per hour** for the whole project, and only for testing. Before real players arrive, set up **SMTP Settings** (for example Resend, Brevo, Postmark or SendGrid; most have a free tier). Then raise the email rate limit under **Authentication → Rate Limits**.
+- Guest upgrades use the **Change email address** template (the link returns with `type=email_change`, and the game then asks for a password). Make sure that template is enabled and says something like "Confirm your Embervale account".
 - Optional: edit the **Confirm signup** and **Reset password** templates (subject "Embervale Online: confirm your email" and so on). Keep `{{ .ConfirmationURL }}` in the link.
 
 ## 5. The owner account

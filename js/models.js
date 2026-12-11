@@ -331,13 +331,21 @@ function crestTex(base, trim, crest, tier = 1) {
   });
 }
 // Hair: dark roots, glossy "angel ring" highlight band, fine strand lines
-function hairTex(base) {
-  return paint(`hair${base}`, 64, 128, (x, w, h) => {
-    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(base, 1.08)); g.addColorStop(0.55, css(base, 0.98)); g.addColorStop(1, css(base, 0.66)); x.fillStyle = g; x.fillRect(0, 0, w, h);
+function hairTex(base) { // strand locks: u = around the lock, v = root (top) -> tip. No cross bands: sheen runs along the lock.
+  return paint(`hair2${base}`, 64, 128, (x, w, h) => {
+    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(base, 0.92)); g.addColorStop(0.5, css(base, 1.04)); g.addColorStop(1, css(base, 0.9)); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    const sh = x.createLinearGradient(0, 0, w, 0); sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.2, 'rgba(255,255,255,0.22)'); sh.addColorStop(0.35, 'rgba(255,255,255,0)'); sh.addColorStop(0.6, 'rgba(0,0,0,0.12)'); sh.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = sh; x.fillRect(0, 0, w, h);
     const r = rng(base % 997 + 1);
-    for (let i = 0; i < 24; i++) { x.strokeStyle = r() < 0.5 ? rgba(base, 0.18, 0.6) : rgba(base, 0.18, 1.4); x.lineWidth = 1; const sx = r() * w; x.beginPath(); x.moveTo(sx, 0); x.lineTo(sx, h); x.stroke(); }
-    const b = x.createLinearGradient(0, h * 0.2, 0, h * 0.44); b.addColorStop(0, 'rgba(255,255,255,0)'); b.addColorStop(0.45, 'rgba(255,255,255,0.42)'); b.addColorStop(0.6, 'rgba(255,255,255,0.3)'); b.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = b; x.fillRect(0, h * 0.2, w, h * 0.24);
+    for (let i = 0; i < 16; i++) { x.strokeStyle = r() < 0.5 ? rgba(base, 0.22, 0.6) : rgba(base, 0.2, 1.35); x.lineWidth = 1; const sx = r() * w; x.beginPath(); x.moveTo(sx, 0); x.lineTo(sx, h); x.stroke(); }
+  });
+}
+function hairCapTex(base) { // scalp cap: crown at the top of the canvas, meridian strands, a soft broken "angel ring"
+  return paint(`hcap${base}`, 128, 128, (x, w, h) => {
+    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(base, 1.06)); g.addColorStop(1, css(base, 0.78)); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    const r = rng(base % 991 + 9);
+    for (let i = 0; i < 40; i++) { x.strokeStyle = r() < 0.5 ? rgba(base, 0.3, 0.62) : rgba(base, 0.25, 1.35); x.lineWidth = 1 + r(); const sx = r() * w; x.beginPath(); x.moveTo(sx, 0); x.lineTo(sx + (r() - 0.5) * 6, h); x.stroke(); }
+    for (let i = 0; i < 10; i++) { const cx = (i + 0.5) * w / 10, cy = h * (0.42 + (i % 2) * 0.05); const rg = x.createRadialGradient(cx, cy, 0, cx, cy, 9); rg.addColorStop(0, 'rgba(255,255,255,0.3)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = rg; x.beginPath(); x.ellipse(cx, cy, 7, 5, 0, 0, 7); x.fill(); }
   });
 }
 // Priest's stole: two wide faces at u=0 and u=0.5, gold edges, repeating holy motif along v
@@ -659,14 +667,25 @@ function headgear(type, color, trim, tier = 1, K, H, mOverride = null, plain = f
 
 // ---------- HAIR ----------
 const HAIRSTYLES = ['spiky', 'long', 'pony', 'twin', 'messy', 'braid', 'bob'];
-function buildHair(K, H, parts, hs, hairM, covered, tieM) {
+function buildHair(K, H, parts, hs, hairM, covered, tieM, capM = hairM) {
   const A = (m, geo, p, r, s, no) => K.add(H, m, geo, p, r, s, no);
   const lock = (pts, r0, r1, flat = 0.55, par = H) => K.add(par, hairM, strandGeo(pts, r0, r1, flat, 7, 9), undefined, undefined, 1, 'thin');
   const lockN = (pts, r0, r1, flat = 0.55) => K.add(H, hairM, strandGeo(pts, r0, r1, flat, 7, 9), undefined, undefined, 1, true); // bangs: no ink, keeps the face clean
-  if (!covered) {
-    A(hairM, C.sph(0.318, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), [0, 0.03, -0.02]);
-    A(hairM, C.sph(0.305, 22, 12, Math.PI * 0.85, Math.PI * 1.3, Math.PI * 0.4, Math.PI * 0.32), [0, 0, -0.035], [0, 0, 0], [1.04, 1, 1.02]);
-  } else A(hairM, C.sph(0.3, 22, 12, Math.PI * 0.85, Math.PI * 1.3, Math.PI * 0.42, Math.PI * 0.3), [0, 0, -0.04], [0, 0, 0], [1.05, 1, 1.03]);
+  // scalp cap hugs the skull (same chin-shaped head, only a hair's thickness larger)
+  if (!covered) A(capM, headGeo(0.303, 0, Math.PI * 2, 0, Math.PI * 0.5, 26, 10), [0, 0.03, -0.012]); // front hairline stays above the eyes
+  A(capM, headGeo(0.298, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, covered ? Math.PI * 0.38 : Math.PI * 0.3, covered ? Math.PI * 0.36 : Math.PI * 0.44, 18, 8), [0, 0.0, -0.008]); // under-layer behind the locks (no skin gaps)
+  // back of the head: two staggered rows of flat locks following the skull, pointed tips at the nape (no smooth dome)
+  const P = (th, a, r) => [r * Math.sin(th) * Math.sin(a), r * Math.cos(th), r * Math.sin(th) * Math.cos(a)];
+  const nape = { spiky: 1.95, messy: 2.0, pony: 1.9, twin: 2.05, long: 2.1, braid: 2.05, bob: 2.15 }[hs] ?? 2.0;
+  for (let row = 0; row < 2; row++) {
+    const n = row ? 10 : 11, step = row ? 0.3 : 0.28, r0 = 0.305 + row * 0.02;
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI + (i - (n - 1) / 2) * step, side = Math.abs(i - (n - 1) / 2) / ((n - 1) / 2);
+      const t0 = covered ? 1.05 : row ? 0.55 : 0.75, t1 = (row ? nape - 0.3 : nape + 0.2) - side * 0.35 - (i % 2) * 0.08;
+      const kink = (row ? -1 : 1) * (i % 2 ? 0.06 : -0.05);
+      lock([P(t0, a, r0 - 0.01), P((t0 + t1) / 2, a + kink * 0.5, r0), P(t1 - 0.12, a + kink, r0 + 0.004), P(t1, a + kink * 1.6, r0 + 0.035)], row ? 0.11 : 0.12, 0.014, 0.33);
+    }
+  }
   // bangs: swept, layered locks over the forehead (shorter under helmets)
   const bl = covered ? 0.75 : 1;
   const bangs = hs === 'messy' || hs === 'spiky' ? [[-0.2, -0.6], [-0.1, 0.25], [0, -0.3], [0.1, 0.35], [0.2, -0.2]] : hs === 'bob' ? [[-0.22, 0.1], [-0.11, 0.05], [0, 0], [0.11, -0.05], [0.22, -0.1]] : [[-0.2, 0.25], [-0.1, 0.15], [0.02, -0.1], [0.12, -0.2], [0.21, -0.3]];
@@ -683,13 +702,13 @@ function buildHair(K, H, parts, hs, hairM, covered, tieM) {
   }
   const back = (pts, r0, r1, flat = 0.55, par = H) => lock(pts, r0, r1, flat, par);
   if (hs === 'spiky' && !covered) {
-    [[0, 0.24, -0.02, 0.26, 0.5, -0.12], [0.16, 0.22, -0.02, 0.4, 0.42, -0.15], [-0.16, 0.22, -0.02, -0.4, 0.42, -0.15], [0.26, 0.1, -0.08, 0.5, 0.18, -0.2], [-0.26, 0.1, -0.08, -0.5, 0.18, -0.2], [0, 0.14, -0.24, 0.0, 0.3, -0.56], [0.15, 0.04, -0.26, 0.3, 0.08, -0.52], [-0.15, 0.04, -0.26, -0.3, 0.08, -0.52], [0.06, 0.28, 0.1, 0.12, 0.56, 0.05]]
-      .forEach(([x0, y0, z0, x1, y1, z1]) => lock([[x0 * 0.7, y0 * 0.7, z0 * 0.7], [x0, y0, z0], [(x0 + x1) / 2, (y0 + y1) / 2 + 0.03, (z0 + z1) / 2], [x1, y1, z1]], 0.1, 0.01, 0.8));
+    // tufts rooted on the scalp, sweeping up and back; tips stay close to the head outline
+    [[0.15, 0.0, 0.5, 0.25], [0.3, 0.9, 0.62, 1.15], [0.3, -0.9, 0.62, -1.15], [0.45, 2.2, 0.95, 2.4], [0.45, -2.2, 0.95, -2.4], [0.5, Math.PI, 1.05, Math.PI], [0.75, 2.75, 1.3, 2.75], [0.75, -2.75, 1.3, -2.75], [0.2, 0.5, 0.35, 0.7]]
+      .forEach(([ta, a0, tb, a1], i) => { const rT = i === 8 ? 0.4 : 0.4 + (i % 3) * 0.02; lock([P(ta, a0, 0.27), P((ta + tb) / 2, (a0 + a1) / 2, 0.33), P(tb, a1, rT)], 0.085, 0.012, 0.55); });
   }
   if (hs === 'messy') {
     const tufts = covered ? [] : [[0.05, 0.3, 0.02, -0.4], [-0.14, 0.28, -0.05, 0.6], [0.18, 0.26, -0.06, -0.8], [0, 0.22, -0.22, 0.2], [-0.2, 0.15, -0.18, 1.2], [0.22, 0.12, -0.18, -1.3]];
-    tufts.forEach(([x, y, z, rz]) => lock([[x * 0.8, y * 0.85, z], [x, y, z], [x - Math.sin(rz) * 0.12, y + 0.08, z - 0.06], [x - Math.sin(rz) * 0.2, y + 0.06, z - 0.12]], 0.08, 0.01, 0.7));
-    for (let i = -2; i <= 2; i++) lock([[i * 0.08, 0.0, -0.27], [i * 0.1, -0.1, -0.31], [i * 0.14, -0.2, -0.33 + Math.abs(i) * 0.03], [i * 0.17 + 0.03, -0.27, -0.36]], 0.07, 0.015, 0.6);
+    tufts.forEach(([x, y, z, rz]) => lock([[x * 0.8, y * 0.85, z], [x, y, z], [x - Math.sin(rz) * 0.07, y + 0.04, z - 0.04], [x - Math.sin(rz) * 0.11, y + 0.02, z - 0.08]], 0.075, 0.012, 0.6));
   }
   if (hs === 'long') {
     for (let i = -3; i <= 3; i++) { const a = i * 0.36; back([[Math.sin(a) * 0.22, 0.2, -Math.cos(a) * 0.22], [Math.sin(a) * 0.32, -0.02, -Math.cos(a) * 0.3], [Math.sin(a) * 0.33, -0.35, -Math.cos(a) * 0.3], [Math.sin(a) * 0.3 + 0.02, -0.72 + Math.abs(i) * 0.05, -Math.cos(a) * 0.26]], 0.12, 0.04, 0.4); }
@@ -1415,7 +1434,7 @@ export function buildHumanoid(look) {
     if (npc && role) hs = { elder: 'long', smith: 'messy', quartermaster: 'messy', healer: 'braid', jeweler: 'twin', keeper: 'bob', traveler: 'long', farmer: 'messy', ranger: 'pony', seer: 'long' }[role] || (role === 'guard' ? ['spiky', 'messy', 'pony'][seed % 3] : HAIRSTYLES[(Math.abs((look.hair ?? 0) ^ (topC >> 3)) + seed) % HAIRSTYLES.length]);
     const covered = !!((look.head && !(look.gear && !look.gear.helmet)) || look.hood || look.hat);
     const tieM = mat(tier >= 2 ? trimC : [0xd02a2a, 0xffffff, 0x2a6ad8, 0xffc0d8][seed % 4]);
-    buildHair(K, H, parts, HAIRSTYLES.includes(hs) ? hs : 'spiky', hairM, covered, tieM);
+    buildHair(K, H, parts, HAIRSTYLES.includes(hs) ? hs : 'spiky', hairM, covered, tieM, tmat(hairCapTex(hairC)));
     if (look.beard) { // full beard from sideburns along the jaw, moustache, longer for elders
       const L = role === 'elder' ? 0.78 : 0.52;
       for (const s of [-1, 1]) {
@@ -1468,7 +1487,12 @@ export function buildHumanoid(look) {
   }
   if (wkind === 'sword') { // kite shield with painted crest
     const sh = new THREE.Group(), wt = look.weaponTier ?? weaponTier(look.weaponColor);
-    const sg = shapeGeo('kite', (q) => { q.moveTo(0, 0.42); q.quadraticCurveTo(0.34, 0.4, 0.32, 0.05); q.quadraticCurveTo(0.28, -0.28, 0, -0.48); q.quadraticCurveTo(-0.28, -0.28, -0.32, 0.05); q.quadraticCurveTo(-0.34, 0.4, 0, 0.42); }, 0.04, 0.025, 16);
+    const kite = (q) => { q.moveTo(0, 0.42); q.quadraticCurveTo(0.34, 0.4, 0.32, 0.05); q.quadraticCurveTo(0.28, -0.28, 0, -0.48); q.quadraticCurveTo(-0.28, -0.28, -0.32, 0.05); q.quadraticCurveTo(-0.34, 0.4, 0, 0.42); };
+    const bent = (key, d, b, k) => cached(key, () => { const g = shapeGeo(key + 'f', kite, d, b, 16).clone(), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) - k * (x / 0.34) ** 2); } g.computeVertexNormals(); return g; }); // convex face
+    const sg = bent('kiteC', 0.06, 0.03, 0.11);
+    K.add(sh, mat(0x5a3a22), bent('kiteB', 0.03, 0.0, 0.11), [0, 0, -0.045], [0, 0, 0], [0.93, 0.93, 1]); // wooden back boards
+    for (const y of [0.14, -0.12]) K.add(sh, darkLeather, C.cyl(0.018, 0.018, 0.4, 6), [0, y, -0.075], [0, 0, Math.PI / 2]); // arm straps
+    K.add(sh, darkLeather, C.cap(0.025, 0.1, 6), [0, 0.01, -0.1]); // grip
     const shC = look.shield ?? darken(topC, 0.85);
     K.add(sh, tmat(shieldTex(shC, trimC, Math.max(tier, wt >= 3 ? 2 : 0)), { metal: true, metalness: 0.35, rough: 0.45 }), sg);
     K.add(sh, gold, C.tor(0.1, 0.018, 5, 18), [0, 0.0, 0.05]);

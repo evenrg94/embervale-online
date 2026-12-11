@@ -2,6 +2,7 @@
 import * as D from './data.js';
 import { state as G, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick } from './items.js';
 import { Net } from './net.js';
+import * as AUTH from './auth.js';
 import * as THREE from 'three';
 import { buildHumanoid, animate } from './models.js';
 import { itemIconHtml, skillIconHtml, slotGhostURL, crestURL, glyph, glyphURL, installTextures } from './icons.js';
@@ -9,8 +10,11 @@ installTextures();
 const ico = (it, cls) => itemIconHtml(it, itemIcon(it), cls);   // painted icon, emoji fallback
 const gi = (name) => glyph(name, 'gi');                          // small inline glyph
 const ii = (it) => itemIconHtml(it, itemIcon(it), 'gi');         // small inline item icon
-const skillOf = (id) => { for (const L of Object.values(D.SKILLS)) { const f = L.find((x) => x.id === id); if (f) return f; } return Object.values(D.SET_SKILLS).find((x) => x.id === id); };
+const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entries(D.SKILL_TREES || D.SKILLS)) { const f = L.find((x) => x.id === id); if (f) return { ...f, cls: c }; } return Object.values(D.SET_SKILLS).find((x) => x.id === id); };
+const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
+const forMe = (q) => !G.questForMe || G.questForMe(q);
 
+export const VERSION = 'v0.9.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -21,6 +25,7 @@ let last = {};
 export function initHud() {
   const s = G.s, C = D.CLASSES[s.cls];
   $('meName').textContent = s.name;
+  const xp = $('xpPromo'); if (xp) xp.onclick = () => { const q = nextPromoQuest(); if (q) G.autoWalkQuest?.(q); else openPanel('quests'); };
   refreshPortrait();
   if ($('btnMount')) $('btnMount').innerHTML = `${glyph('mount', 'gly')}<span class="key">R</span>`;
   $('btnAtk').innerHTML = ico({ type: 'gear', slot: 'weapon', cls: s.cls, lvl: 15, rarity: 'white' });
@@ -32,8 +37,18 @@ export function initHud() {
   });
   $('pClose').onclick = closePanel;
   $('panel').onclick = (e) => { if (e.target.id === 'panel') closePanel(); };
+  const bt = $('btnTarget');
+  if (bt) { bt.innerHTML = glyph('target', 'gly'); bt.classList.toggle('hidden', !G.cycleTarget); bt.onclick = (ev) => { ev.stopPropagation(); G.cycleTarget?.(1); }; }
+  $('target').onclick = () => G.cycleTarget?.(1);
+  const pg = $('btnPage'); if (pg) pg.onclick = (ev) => { ev.stopPropagation(); setHotbarPage(hbPage ? 0 : 1); };
+  const aw = $('awBanner'); if (aw) aw.onclick = () => { G.cancelAutoWalk?.(); aw.classList.add('hidden'); };
+  G.onStatsChanged = statsChanged;
+  ptsSeen = { st: s.statPoints || 0, sk: s.skillPoints || 0 };
   renderSkillBar(); renderTracker(); renderBuffs(); last = {};
 }
+// called by game.js (G.onStatsChanged) whenever level / points / allocation / skills change
+function statsChanged() { last = {}; if (panelKind === 'char' || panelKind === 'skills') renderPanel(); renderSkillBar(); }
+let ptsSeen = { st: 0, sk: 0 };
 // HUD portrait: head render of the current look (helmet included). Cached by look, so cheap when nothing changed.
 export function refreshPortrait() {
   const s = G.s; if (!s || !$('meIcon')) return;
@@ -45,13 +60,16 @@ export function refreshPortrait() {
 export function onZone() { $('zoneName').textContent = G.Z.name; renderTracker(); }
 export function updateHud() {
   const p = G.p, s = G.s; if (!p) return;
-  const set = (id, prop, v) => { if (last[id + prop] !== v) { last[id + prop] = v; if (prop === 'w') $(id).style.width = v; else $(id).textContent = v; } };
+  const set = (id, prop, v) => { if (last[id + prop] !== v) { last[id + prop] = v; const el = $(id); if (!el) return; if (prop === 'w') el.style.width = v; else if (prop === 'c') el.classList.toggle('hidden', !v); else el.textContent = v; } };
   set('hpU', 'w', (p.hp / p.maxHp * 100).toFixed(1) + '%'); set('hpT', 't', `${fmt(p.hp)} / ${fmt(p.maxHp)}`);
   set('mpU', 'w', (p.mp / p.maxMp * 100).toFixed(1) + '%'); set('mpT', 't', `${fmt(p.mp)} / ${fmt(p.maxMp)}`);
-  set('meLv', 't', s.level);
+  set('meLv', 't', s.level); set('meName', 't', s.name); set('meCls', 't', cTitle(s));
+  const capped = !!(G.xpCapped?.() || (G.promoRequired?.() && s.xp >= D.xpToNext(s.level) - 1));
+  set('xpPromo', 'c', capped);
+  if (capped) { const P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)]; set('xpPromoT', 't', `Promotion required — visit ${D.NPCS[P?.trainer]?.name || 'your trainer'}`); }
   const need = D.xpToNext(s.level);
   set('xpU', 'w', s.level >= D.LEVEL_CAP ? '100%' : (s.xp / need * 100).toFixed(2) + '%');
-  set('xptext', 't', s.level >= D.LEVEL_CAP ? 'MAX LEVEL' : `Lv ${s.level} · ${fmt(s.xp)} / ${fmt(need)} XP (${(s.xp / need * 100).toFixed(1)}%)`);
+  set('xptext', 't', capped ? '' : s.level >= D.LEVEL_CAP ? 'MAX LEVEL' : `Lv ${s.level} · ${fmt(s.xp)} / ${fmt(need)} XP (${(s.xp / need * 100).toFixed(1)}%)`);
   // target
   const t = G.target;
   if (t && !t.dead) {
@@ -59,7 +77,12 @@ export function updateHud() {
     set('tgName', 't', `${t.name} · Lv ${t.lvl}`);
     set('tgU', 'w', (t.hp / t.maxHp * 100).toFixed(1) + '%'); set('tgT', 't', `${fmt(Math.max(0, t.hp))} / ${fmt(t.maxHp)}`);
   } else $('target').classList.add('hidden');
-  // skills cooldown
+  // unspent points, auto-walk banner, target debuffs
+  set('cdot', 'c', (s.statPoints || 0) > 0); set('sdot', 'c', (s.skillPoints || 0) > 0);
+  ptsSeen = { st: s.statPoints || 0, sk: s.skillPoints || 0 };
+  const aw = G.autoWalkState?.();
+  set('awBanner', 'c', !!aw?.active); if (aw?.active) set('awText', 't', `Auto-walking to ${aw.label || 'destination'}…`);
+  if (t && !t.dead) { const db = debuffHtml(t); if (last.db !== db) { last.db = db; $('tgDebuffs').innerHTML = db; } }
   const now = performance.now() / 1000;
   G.skills.forEach((sk, i) => {
     const el = $('sk' + i); if (!el) return;
@@ -74,15 +97,41 @@ export function updateHud() {
   const pc = (pre) => [1, 2, 3, 4].reduce((n, i) => n + G.count('cons', pre + i), 0);
   set('potHq', 't', pc('hp')); set('potMq', 't', pc('mp'));
 }
+let hbPage = 0;
+function setHotbarPage(p) { hbPage = p; $('actions').classList.toggle('pg2', !!p); const b = $('btnPage'); if (b) b.querySelector('b').textContent = p + 1; }
 export function renderSkillBar() {
   if (!G.skills) return;
-  for (let i = 0; i < 5; i++) {
-    const el = $('sk' + i), sk = G.skills[i];
-    if (!sk) { el.classList.add('hidden'); continue; }
+  const hb = Array.isArray(G.s?.hotbar) && G.skills.length >= 9; // new 8-slot hotbar + set skill (slot 8)
+  $('actions').classList.toggle('hb', hb);
+  $('btnPage')?.classList.toggle('hidden', !hb);
+  for (let i = 0; i < 9; i++) {
+    const el = $('sk' + i); if (!el) continue;
+    const sk = (hb || i < 5) ? G.skills[i] : null;
+    el.onclick = null;
+    if (!sk || (sk.empty && (!hb || i === 8))) { el.classList.add('hidden'); el.innerHTML = '<span class="cd"></span><span class="cdt"></span><span class="key"></span>'; continue; }
     el.classList.remove('hidden');
-    el.classList.toggle('lock', sk.locked);
-    el.innerHTML = `${skillIconHtml(sk)}${sk.locked ? `<i class="lk">${glyph('lock')}</i>` : ''}<span class="cd"></span><span class="cdt"></span><span class="key">${sk.locked ? 'Lv' + sk.lvl : i + 1}</span>`;
+    const key = hb ? (i < 8 ? i + 1 : 9) : i + 1;
+    if (sk.empty) {
+      el.classList.add('empty'); el.classList.remove('lock');
+      el.innerHTML = `<span class="cd"></span><span class="cdt"></span><span class="key">${key}</span>`;
+      el.setAttribute('aria-label', 'Empty skill slot ' + key);
+      el.onclick = () => openPanel('skills');
+      continue;
+    }
+    el.classList.remove('empty');
+    el.classList.toggle('lock', !!sk.locked);
+    el.innerHTML = `${skillIconHtml(sk)}${sk.locked ? `<i class="lk">${glyph('lock')}</i>` : ''}<span class="cd"></span><span class="cdt"></span><span class="key">${sk.locked && sk.lvl ? 'Lv' + sk.lvl : key}</span>`;
     el.setAttribute('aria-label', sk.name);
+  }
+  if (hb) {
+    // phones show only one small '+' (first empty slot on the visible page); page flip only when page 2 is in use or page 1 is full
+    const page = (p) => [0, 1, 2, 3].map((k) => G.skills[p * 4 + k]);
+    const p2used = page(1).some((x) => x && !x.empty), p1full = page(0).every((x) => x && !x.empty);
+    $('btnPage')?.classList.toggle('hidden', !(p2used || p1full));
+    if (!p2used && !p1full && hbPage) hbPage = 0;
+    for (let i = 0; i < 8; i++) $('sk' + i)?.classList.remove('firstempty');
+    for (const p of [0, 1]) { const k = page(p).findIndex((x) => !x || x.empty); if (k >= 0) $('sk' + (p * 4 + k))?.classList.add('firstempty'); }
+    setHotbarPage(hbPage);
   }
   const best = (pre) => { for (let i = 4; i >= 1; i--) if (G.count('cons', pre + i)) return pre + i; return pre + 1; };
   const ph = best('hp'), pm = best('mp');
@@ -92,15 +141,35 @@ export function renderSkillBar() {
 export function renderBuffs() { $('buffs').innerHTML = G.buffs.map((b) => `<i title="${esc(b.name)}">${skillOf(b.id) ? skillIconHtml(skillOf(b.id), '') : b.icon}</i>`).join(''); }
 export function renderTracker() {
   const s = G.s; if (!s) return;
-  const ids = Object.keys(s.quests.active).sort((a, b) => (D.QUESTS[b].main ? 1 : 0) - (D.QUESTS[a].main ? 1 : 0)).slice(0, 3);
+  const narrow = matchMedia('(max-width:600px), (max-height:430px)').matches;
+  const all = Object.keys(s.quests.active).filter(forMe).sort((a, b) => (D.QUESTS[b].main ? 1 : 0) - (D.QUESTS[a].main ? 1 : 0)), ids = all.slice(0, narrow ? 2 : 3);
   const el = $('tracker');
   if (!ids.length) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
-  el.innerHTML = ids.map((id) => {
+  const col = localStorage.getItem('ev_trk_col') === '1';
+  el.classList.toggle('col', col);
+  el.innerHTML = `<div class="th" data-th="1">Quests <span>${all.length}</span><i>${col ? '▸' : '▾'}</i></div>` + (col ? '' : ids.map((id) => {
     const q = D.QUESTS[id], ready = G.questReady(id);
-    return `<div class="q"><b>${q.main ? '★ ' : ''}${esc(q.name)}</b>${ready ? `<div class="ok">✔ Return to ${esc(D.NPCS[G.questTurnInNpc(id)].name)}</div>` : q.obj.map((o, i) => { const t = G.objText(id, i); return `<div class="${t.done ? 'ok' : ''}">${o.t === 'collect' ? ii({ type: 'quest', key: o.i }) : '·'} ${esc(t.t)}${t.simple ? '' : ` ${t.p}/${t.n}`}</div>`; }).join('')}</div>`;
-  }).join('');
+    return `<div class="q"><b>${q.main ? '★ ' : ''}${esc(q.name)}${G.autoWalkQuest ? `<button class="qgo" data-go="${id}">🧭 Go</button>` : ''}</b>${ready ? `<div class="ok">✔ Return to ${esc(D.NPCS[G.questTurnInNpc(id)].name)}</div>` : q.obj.map((o, i) => { const t = G.objText(id, i); return `<div class="${t.done ? 'ok' : ''}">${o.t === 'collect' ? ii({ type: 'quest', key: o.i }) : '·'} ${esc(t.t)}${t.simple ? '' : ` ${t.p}/${t.n}`}</div>`; }).join('')}</div>`;
+  }).join('') + (all.length > ids.length ? `<div class="more">+${all.length - ids.length} more…</div>` : ''));
   el.onclick = () => openPanel('quests');
+  el.querySelector('[data-th]').onclick = (ev) => { ev.stopPropagation(); localStorage.setItem('ev_trk_col', col ? '0' : '1'); renderTracker(); };
+  el.querySelectorAll('[data-go]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); G.autoWalkQuest?.(b.dataset.go); }; });
+}
+const DEBUFF_WORD = { slow: 'Slowed', root: 'Rooted', stun: 'Stunned', poison: 'Poisoned', burn: 'Burning', bleed: 'Bleeding', weak: 'Weakened', weaken: 'Weakened', armor: 'Armor Break', armorbreak: 'Armor Break', silence: 'Silenced', freeze: 'Frozen', taunt: 'Taunted' };
+const DEBUFF_EL = { slow: 'frost chill', root: 'root earth', stun: 'stun bash', poison: 'poison', burn: 'fire burn', bleed: 'bleed slash', weak: 'curse weaken', weaken: 'curse weaken', armor: 'sunder', armorbreak: 'sunder', silence: 'silence curse', freeze: 'ice freeze', taunt: 'taunt' };
+const KIND_WORD = { single: 'Single target', cone: 'Cone attack', aoeSelf: 'Area around you', aoeTarget: 'Area at target', line: 'Line attack', chain: 'Chain', buff: 'Buff', heal: 'Heal', shield: 'Shield', dash: 'Movement', taunt: 'Taunt', mana: 'Mana', passive: 'Passive', debuff: 'Debuff', dot: 'Damage over time' };
+// target debuffs: accepts an array or an id->obj map of {id|key, name, icon, until|t, stacks}
+function debuffHtml(t) {
+  let L = t.debuffs; if (!L) return '';
+  if (!Array.isArray(L)) L = Object.entries(L).map(([k, v]) => ({ id: k, ...(typeof v === 'object' ? v : { until: v }) }));
+  const now = performance.now() / 1000;
+  return L.filter((d) => d && (d.until == null || d.until > now)).slice(0, 6).map((d) => {
+    const ty = String(d.type || d.kind || d.key || d.id || d.name || 'debuff').toLowerCase();
+    const sk = skillOf(d.src || d.skill) || { id: 'db_' + ty, name: DEBUFF_WORD[ty] || ty, kind: 'debuff', element: DEBUFF_EL[ty] || ty };
+    const left = d.until != null ? Math.ceil(d.until - now) : '';
+    return `<i title="${esc(d.name || sk.name || '')}">${skillIconHtml(sk, '')}${d.stacks > 1 ? `<b>${d.stacks}</b>` : left !== '' && left < 100 ? `<b>${left}</b>` : ''}</i>`;
+  }).join('');
 }
 export function bagChanged() { if (panelKind === 'bag') renderPanel(); if (panelKind === 'npc') renderPanel(); }
 
@@ -153,7 +222,7 @@ function setPanel(title, html, tabs) {
 }
 function renderPanel() {
   if (!panelKind) return;
-  if (sub) return renderItemView();
+  if (sub) return sub.promo ? renderPromotion() : renderItemView();
   const body = $('pBody'), sc = body.scrollTop;
   ({ char: pChar, bag: pBag, skills: pSkills, quests: pQuests, map: pMap, sys: pSys, npc: pNpc })[panelKind]();
   body.scrollTop = sc;
@@ -171,7 +240,7 @@ function pChar() {
   const row = (l, v) => `<div class="stat"><span>${l}</span><b>${v}</b></div>`;
   const gs = (k) => st.gearStats[k] ? ` <span class="up" style="font-size:11px">(+${st.gearStats[k]})</span>` : '';
   const fig = snapshot(heroLook(s), 'full', 150, 280);
-  setPanel(`<img class="gi" src="${crestURL(s.cls, 72)}" alt=""> ${esc(s.name)} · Lv ${s.level} ${C.name}`, `
+  setPanel(`<img class="gi" src="${crestURL(s.cls, 72)}" alt=""> ${esc(s.name)} · Lv ${s.level} ${esc(cTitle(s))}`, `
   <div class="two">
     <div>
       <div class="doll"><div class="col">${eq('weapon')}${eq('helmet')}${eq('top')}${eq('pants')}${eq('boots')}</div>
@@ -181,19 +250,71 @@ function pChar() {
       ${Object.entries(st.sets.counts).map(([k, n]) => { const S = D.SETS[s.cls].find((x) => x.key === k); if (!S) return ''; return setBox(S, n); }).join('')}
     </div>
     <div>
-      <div class="sect">Attributes</div>
-      ${D.STATS.map((k) => row(D.STAT_NAMES[k], st[k] + gs(k))).join('')}
+      ${G.allocStat ? statAlloc() : `<div class="sect">Attributes</div>${D.STATS.map((k) => row(D.STAT_NAMES[k], st[k] + gs(k))).join('')}`}
       <div class="sect">Combat</div>
       ${row('Max HP', fmt(st.maxHp))}${row('Max MP', fmt(st.maxMp))}
       ${row('Attack power', fmt(st.atk))}${row('Skill power', fmt(st.spell))}
       ${row('Defense', fmt(st.def))}${row('Critical chance', pct(st.crit))}${row('Critical damage', pct(st.critDmg))}
-      ${row('Attack speed', st.atkSpd.toFixed(2) + 's')}${row('Dodge', pct(st.dodge))}
+      ${row('Attack speed', st.atkSpd.toFixed(2) + 's')}${st.hit != null ? row('Hit chance', pct(st.hit)) : ''}${row(st.hit != null ? 'Evasion' : 'Dodge', pct(st.dodge))}${st.heal ? row('Healing power', fmt(st.heal)) : ''}
       ${st.dmgPct ? row('Bonus damage', pct(st.dmgPct)) : ''}${st.dr ? row('Damage reduction', pct(st.dr)) : ''}
       ${row('HP regen', st.hpRegen.toFixed(1) + '/s')}${row('MP regen', st.mpRegen.toFixed(1) + '/s')}
       ${st.buff.move ? row('Move speed', '+' + pct(st.buff.move)) : ''}${st.xpPct ? row('XP bonus', '+' + pct(st.xpPct)) : ''}${st.goldPct ? row('Gold bonus', '+' + pct(st.goldPct)) : ''}
-      <p class="soft" style="font-size:12px">Stats grow automatically each level. Gear adds the rest.</p>
+      <p class="soft" style="font-size:12px">${G.allocStat ? 'Each level grants stat points to spend. Gear adds the rest.' : 'Stats grow automatically each level. Gear adds the rest.'}</p>
     </div>
   </div>`);
+}
+// ---- promotion ----
+let promoW = 'sword_shield';
+function nextPromoQuest() {
+  const s = G.s, P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)]; if (!P || P.locked) return null;
+  const chain = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].cls === s.cls && D.QUESTS[q].promo);
+  const act = chain.find((q) => s.quests.active[q]); if (act) return act;
+  return chain.find((q) => !s.quests.done[q] && G.questAvailable?.(q)) || P.questId;
+}
+function showPromotion(id) { const s = G.s; promoW = s.equip.weapon?.wtype || s.wstyle || 'sword_shield'; sub = { promo: id }; renderPromotion(); }
+function renderPromotion() {
+  const s = G.s, id = sub.promo, P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)] || {}, Q = D.QUESTS[id];
+  const bonus = Object.entries(P.bonus || {}).map(([k, v]) => `<span class="rc"><b>+${v}</b> ${D.STAT_NAMES[k]}</span>`).join('');
+  const buffs = Object.entries(P.buffs || {}).map(([k, v]) => `<span class="rc"><b>+${v}${D.BUFFS[k]?.[3] ?? ''}</b> ${D.BUFFS[k]?.[0] || k}</span>`).join('');
+  const promoSkills = (D.SKILL_TREES?.[s.cls] || []).filter((d) => d.promo);
+  const W = s.cls === 'fighter' && D.WEAPON_TYPES ? `<div class="sect">Choose your weapon style</div><div class="wpick">${Object.entries(D.WEAPON_TYPES).map(([k, w]) => `<button class="wopt ${promoW === k ? 'on' : ''}" data-act="promopick" data-w="${k}"><span class="wi">${ico({ type: 'gear', slot: 'weapon', cls: 'fighter', lvl: 26, rarity: 'green', wtype: k })}</span><b>${esc(w.name)}</b><small>${esc(w.desc || '')}</small></button>`).join('')}</div>` : '';
+  $('pTabs').classList.add('hidden'); $('pTitle').innerHTML = `${gi('honor')} Promotion`;
+  $('pBody').innerHTML = `<div class="promo"><div class="prc"><img src="${crestURL(s.cls)}" alt=""><i></i></div>
+    <div class="prt"><small>${esc(D.CLASSES[s.cls].name)} → </small>${esc(P.name || 'Promotion')}</div>
+    <p class="prd">${esc(P.desc || '')}</p>
+    ${Q?.done ? `<div class="dlg">“${esc(Q.done)}”</div>` : ''}
+    <div class="qrew" style="border:0;justify-content:center">${bonus}${buffs}</div>
+    ${promoSkills.length ? `<div class="sect">New skills unlocked</div><div class="prsk">${promoSkills.map((d) => `<span>${skillIconHtml({ ...d, cls: s.cls }, 'gi')} ${esc(d.name)}</span>`).join('')}</div>` : ''}
+    ${W}
+    <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promook">Become a ${esc(P.name || 'champion')}</button><button class="btn" data-act="back">Not yet</button></div></div>`;
+  $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
+}
+
+// ---- stat allocation (draft → preview → confirm) ----
+let statDraft = {};
+const draftUsed = () => Object.values(statDraft).reduce((a, b) => a + b, 0);
+const STAT_ORDER = ['str', 'end', 'dex', 'spr', 'int'];
+const STAT_HINT = { str: 'Physical attack damage (Fighter, Cleric, Archer)', end: 'HP and defense', dex: 'Aim and evasion', spr: 'MP and critical rate', int: 'Magic damage (Mage only)' };
+function statAlloc() {
+  const s = G.s, st = G.st, free = (s.statPoints || 0) - draftUsed(), used = draftUsed();
+  const alloc = { ...(s.alloc || {}) }; for (const [k, n] of Object.entries(statDraft)) alloc[k] = (alloc[k] || 0) + n;
+  let pv = st; if (used) { try { pv = computeStats({ ...s, alloc, statPoints: free }); } catch (e) { pv = st; } }
+  const order = STAT_ORDER.filter((k) => D.STATS.includes(k));
+  const rows = order.map((k) => {
+    const dn = statDraft[k] || 0, desc = String(D.STAT_DESC?.[k] || STAT_HINT[k]).replace(/^\s*[A-Za-z]+\s*:\s*/, '').replace(/^./, (c) => c.toUpperCase());
+    return `<div class="sta ${(s.cls !== 'mage' && k === 'int') || (s.cls === 'mage' && k === 'str') ? 'dim' : ''}"><div class="stn"><b>${D.STAT_NAMES[k]}</b><small>${esc(desc)}</small></div>
+      <div class="stv"><b>${pv[k]}</b>${dn ? `<em>+${dn}</em>` : ''}<small>${st.base?.[k] != null ? `${st.base[k]} base` : ''}${st.gearStats?.[k] ? ` · +${st.gearStats[k]} gear` : ''}${s.alloc?.[k] ? ` · +${s.alloc[k]} spent` : ''}</small></div>
+      <div class="stb">${dn ? `<button class="sbtn m" data-act="stsub" data-k="${k}">−</button>` : ''}<button class="sbtn" data-act="stadd" data-k="${k}" data-n="1" ${free > 0 ? '' : 'disabled'}>+1</button><button class="sbtn" data-act="stadd" data-k="${k}" data-n="5" ${free > 0 ? '' : 'disabled'}>+5</button></div></div>`;
+  }).join('');
+  const D2 = [['atk', 'Attack', fmt], ['spell', s.cls === 'mage' ? 'Magic power' : 'Skill power', fmt], ['maxHp', 'HP', fmt], ['maxMp', 'MP', fmt], ['def', 'Defense', fmt], ['hit', 'Aim (hit %)', pct], ['dodge', 'Evasion', pct], ['crit', 'Crit', pct]].filter(([k]) => st[k] != null);
+  const prev = `<div class="stprev">${D2.map(([k, l, f]) => { const a = st[k], b = pv[k], dd = Math.round((b - a) * 10) / 10; return `<div><span>${l}</span><b>${f(b)}</b>${dd ? `<em class="${dd > 0 ? 'up' : 'down'}">${dd > 0 ? '+' : ''}${k === 'hit' || k === 'dodge' || k === 'crit' ? dd + '%' : fmt(dd)}</em>` : ''}</div>`; }).join('')}</div>`;
+  const cost = G.resetStatsCost?.() || 0, spent = Object.values(s.alloc || {}).reduce((a, b) => a + b, 0);
+  return `<div class="sect">Attributes <span class="pill ptsb ${free > 0 ? 'has' : ''}" style="margin-left:4px">${free} point${free === 1 ? '' : 's'}</span></div>
+    ${rows}
+    <div class="sect" style="font-size:12px">${used ? 'Preview' : 'Derived stats'}</div>${prev}
+    <div class="row" style="margin-top:8px">${used ? `<button class="btn pri sm" data-act="stok">Confirm (${used})</button><button class="btn sm" data-act="stcancel">Cancel</button>` : ''}
+      ${!used && free > 0 && G.allocRecommended ? '<button class="btn sm" data-act="stauto">Auto-assign</button>' : ''}
+      ${spent && G.resetStats ? `<button class="btn sm bad" data-act="streset">Reset · ${fmt(cost)}g</button>` : ''}</div>`;
 }
 function setBox(S, n) {
   const fb = (o) => Object.entries(o).map(([k, v]) => `${D.BUFFS[k][0]} +${v}${D.BUFFS[k][3]}`).join(', ');
@@ -213,7 +334,76 @@ function pBag() {
 }
 
 // ---- skills ----
+let skSel = null, skBranch = null;
 function pSkills() {
+  if (!D.SKILL_TREES || !G.skillInfo) return pSkillsOld();
+  const s = G.s, cls = s.cls, tree = D.SKILL_TREES[cls] || [], branches = D.SKILL_BRANCHES?.[cls] || [{ key: undefined, name: 'Skills', color: '#e0b25a' }];
+  if (!skBranch || !branches.some((b) => b.key === skBranch)) skBranch = branches[0].key;
+  if (skSel && !tree.some((d) => d.id === skSel)) skSel = null;
+  const rank = (id) => s.skills?.[id] || 0;
+  const col = (c) => typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : (c || '#e0b25a');
+  const node = (d) => {
+    const r = rank(d.id), can = G.canLearn(d.id) || {}, max = d.maxRank || 5;
+    const st = r >= max ? 'max' : r > 0 ? (can.ok ? 'up' : 'have') : can.ok ? 'can' : 'lock';
+    const pips = Array.from({ length: max }, (_, i) => `<i class="${i < r ? 'on' : ''}"></i>`).join('');
+    return `<button class="sknode ${st} ${skSel === d.id ? 'sel' : ''} ${d.passive || d.kind === 'passive' ? 'pas' : ''}" data-act="sksel" data-id="${d.id}" data-node="${d.id}"><span class="skic">${skillIconHtml({ ...d, cls })}${st === 'lock' ? `<em>${glyph('lock', 'gly')}</em>` : ''}${st === 'can' || st === 'up' ? '<u>+</u>' : ''}</span><span class="pips">${pips}</span><span class="nm">${esc(d.name)}</span></button>`;
+  };
+  const colHtml = (b) => {
+    const list = tree.filter((d) => b.key === undefined || d.branch === b.key), tiers = [...new Set(list.map((d) => d.tier || 1))].sort((x, y) => x - y);
+    return `<div class="brcol ${b.key === skBranch ? 'on' : ''}" data-br="${b.key}" style="--bc:${col(b.color)}"><div class="brh">${esc(b.name)}<small>${list.reduce((n, d) => n + rank(d.id), 0)} pts</small></div><svg class="brlines"></svg>
+      ${tiers.map((t) => { const tl = list.filter((d) => (d.tier || 1) === t); return `<div class="tier"><span class="tl">Lv ${Math.min(...tl.map((d) => d.reqLvl || d.lvl || 1))}</span>${tl.map(node).join('')}</div>`; }).join('')}</div>`;
+  };
+  // detail card
+  let det = '';
+  if (skSel) {
+    const d = tree.find((x) => x.id === skSel), r = rank(skSel), info = G.skillInfo(skSel, Math.max(1, r)) || d, can = G.canLearn(skSel) || {};
+    const max = info.maxRank || d.maxRank || 5, passive = info.passive || d.kind === 'passive';
+    const inBar = (s.hotbar || []).indexOf(skSel);
+    const reqs = (d.req || []).map((id) => tree.find((x) => x.id === id)).filter(Boolean);
+    const stat = [info.mp ? `${info.mp} MP` : '', info.cd ? `${info.cd}s cooldown` : '', info.range ? `${info.range}m range` : '', info.radius ? `${info.radius}m radius` : ''].filter(Boolean).join(' · ');
+    det = `<div class="skdet" style="--bc:${col((branches.find((b) => b.key === d.branch) || {}).color)}">
+      <div class="skdh"><span class="skic big">${skillIconHtml({ ...d, cls })}</span><div><b>${esc(info.name)}</b><small>${passive ? 'Passive' : esc(KIND_WORD[info.kind] || info.kind || '')} · Rank ${r}/${max}${d.reqLvl ? ` · Requires level ${d.reqLvl}` : ''}</small>${stat && !passive ? `<small>${stat}</small>` : ''}</div><button class="x2" data-act="skclose" aria-label="Close">✕</button></div>
+      ${r ? `<div class="skr"><span>Rank ${r}</span>${esc(info.desc || '')}</div>` : `<div class="skr"><span>Rank 1</span>${esc(info.desc || d.desc || '')}</div>`}
+      ${r && r < max && info.next ? `<div class="skr nx"><span>Rank ${r + 1}</span>${esc(info.next)}</div>` : ''}
+      ${reqs.length ? `<div class="skreq">Requires: ${reqs.map((q) => `<b class="${rank(q.id) ? 'up' : 'down'}">${esc(q.name)}</b>`).join(', ')}</div>` : ''}
+      <div class="row" style="margin-top:8px">
+        <button class="btn pri" data-act="sklearn" data-id="${skSel}" ${can.ok ? '' : 'disabled'}>${r ? (r >= max ? 'Max rank' : `Rank up → ${r + 1}`) : 'Learn'}${can.ok ? ` · 1 ${gi('xp')}` : ''}</button>
+        ${!can.ok && can.reason && r < max ? `<span class="soft" style="font-size:12px">${esc(can.reason)}</span>` : ''}
+      </div>
+      ${!passive && r ? `<div class="hbpick"><span class="rl">Hotbar</span>${Array.from({ length: 8 }, (_, i) => { const id = s.hotbar?.[i], o = id && (tree.find((x) => x.id === id)); return `<button class="hbs ${i === inBar ? 'on' : ''}" data-act="skbar" data-slot="${i}" data-id="${skSel}" aria-label="Slot ${i + 1}">${o ? skillIconHtml({ ...o, cls }, '') : ''}<b>${i + 1}</b></button>`; }).join('')}${inBar >= 0 ? `<button class="btn sm" data-act="skbar" data-slot="${inBar}" data-id="">Remove</button>` : ''}</div>` : passive ? '<p class="soft" style="font-size:12px;margin:6px 0 0">Passive skills work automatically once learned.</p>' : ''}
+    </div>`;
+  }
+  const set = G.skills?.[8], sets = D.SET_SKILLS[cls];
+  setPanel(`${gi('skills')} Skills`, `
+    <div class="row" style="margin-bottom:8px"><span class="pill ptsb ${s.skillPoints ? 'has' : ''}">${gi('xp')} ${s.skillPoints || 0} skill point${s.skillPoints === 1 ? '' : 's'}</span><span class="soft" style="font-size:12px">Tap a skill to learn it or put it on your hotbar.</span></div>
+    ${det}
+    <div class="brtabs">${branches.map((b) => `<button class="brt ${b.key === skBranch ? 'on' : ''}" data-act="skbr" data-br="${b.key}" style="--bc:${col(b.color)}">${esc(b.name)}</button>`).join('')}</div>
+    <div class="tree n${branches.length}">${branches.map(colHtml).join('')}</div>
+    <div class="li" style="margin-top:10px;border-color:#4fa3ff88;${set && !set.empty ? '' : 'opacity:.7'}"><div class="ic round">${skillIconHtml(sets)}</div><div class="tx"><b style="color:#4fa3ff">${esc(sets.name)} · Set skill${set?.rank ? ` rank ${set.rank}` : ''}</b><small>${esc(sets.desc)}</small><small>${set && !set.empty ? 'Active: on hotkey 9 / the blue button.' : `Wear all 3 pieces (top, pants, boots) of a blue ${D.CLASSES[cls].name} set to unlock.`}</small></div></div>`);
+  requestAnimationFrame(drawSkillLines);
+}
+function drawSkillLines() {
+  if (panelKind !== 'skills') return;
+  const tree = D.SKILL_TREES?.[G.s.cls] || [];
+  document.querySelectorAll('#pBody .brcol').forEach((colEl) => {
+    const svg = colEl.querySelector('.brlines'); if (!svg) return;
+    const cr = colEl.getBoundingClientRect(); svg.setAttribute('viewBox', `0 0 ${cr.width} ${cr.height}`);
+    let h = '';
+    colEl.querySelectorAll('[data-node]').forEach((n) => {
+      const d = tree.find((x) => x.id === n.dataset.node); if (!d?.req) return;
+      const a = n.querySelector('.skic').getBoundingClientRect();
+      d.req.forEach((rid) => {
+        const m = colEl.querySelector(`[data-node="${rid}"] .skic`); if (!m) return;
+        const b = m.getBoundingClientRect(), on = (G.s.skills?.[rid] || 0) > 0;
+        const x1 = b.left + b.width / 2 - cr.left, y1 = b.bottom - cr.top, x2 = a.left + a.width / 2 - cr.left, y2 = a.top - cr.top;
+        h += `<path d="M${x1} ${y1} C${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}" class="${on ? 'on' : ''}"/>`;
+      });
+    });
+    svg.innerHTML = h;
+  });
+}
+function pSkillsOld() {
+
   const s = G.s;
   const sets = D.SET_SKILLS[s.cls];
   setPanel(`${gi('skills')} Skills`, `<div class="list">${G.skills.map((sk, i) => `<div class="li" style="${sk.locked ? 'opacity:.5' : ''}${sk.rank ? ';border-color:#4fa3ff' : ''}"><div class="ic round">${skillIconHtml(sk)}</div><div class="tx"><b>${esc(sk.name)}${sk.rank ? ` <span style="color:#4fa3ff">· Set rank ${sk.rank}</span>` : ''}</b><small>${esc(sk.desc)}</small><small>${sk.mp} MP · ${sk.cd}s cooldown${sk.locked ? ` · <b style="color:#ffd84a">Unlocks at level ${sk.lvl}</b>` : ''}</small></div><span class="pill">${i + 1}</span></div>`).join('')}
@@ -223,7 +413,7 @@ function pSkills() {
 
 // ---- quests ----
 function pQuests() {
-  const s = G.s, ids = Object.keys(s.quests.active);
+  const s = G.s, ids = Object.keys(s.quests.active).filter(forMe);
   const doneMain = Object.keys(D.QUESTS).filter((id) => D.QUESTS[id].main && s.quests.done[id]).length;
   const totalMain = Object.keys(D.QUESTS).filter((id) => D.QUESTS[id].main).length;
   setPanel(`${gi('quests')} Quest Log`, `
@@ -233,7 +423,7 @@ function pQuests() {
       return `<div class="li" style="align-items:flex-start;${q.main ? 'border-color:#e0b25a' : ''}"><div class="ic round">${q.main ? `<img class="gly" src="${crestURL(G.s.cls, 72)}" alt="">` : glyph(q.repeat ? 'coin' : 'quests')}</div><div class="tx"><b style="${q.main ? 'color:#f5d58a' : ''}">${esc(q.name)}</b> <span class="soft" style="font-size:12px">Lv ${q.lvl}${q.main ? ' · Main story' : ''}</span><small>${esc(q.text)}</small>
       ${q.obj.map((o, i) => { const t = G.objText(id, i); return `<div class="qobj ${t.done ? 'up' : ''}">${o.t === 'collect' ? ii({ type: 'quest', key: o.i }) : t.done ? '✔' : '○'} ${esc(t.t)}${t.simple ? '' : ` ${t.p}/${t.n}`}</div>`; }).join('')}
       ${ready ? `<div class="up" style="font-size:13px;font-weight:800">Return to ${esc(D.NPCS[G.questTurnInNpc(id)].name)} (${esc(z.name)})</div>` : ''}
-      <small>Reward: ${rewardText(q)}</small></div>${q.main ? '' : `<button class="btn sm bad" data-act="abandon" data-id="${id}">✕</button>`}</div>`; }).join('')}</div>`);
+      <small>Reward: ${rewardText(q)}</small></div><div style="display:flex;flex-direction:column;gap:6px;flex:none">${G.autoWalkQuest ? `<button class="btn sm" data-act="autowalk" data-id="${id}">🧭 Go</button>` : ''}${q.main ? '' : `<button class="btn sm bad" data-act="abandon" data-id="${id}">✕</button>`}</div></div>`; }).join('')}</div>`);
 }
 function rewardText(q) {
   const r = q.reward, parts = [];
@@ -263,7 +453,13 @@ function pMap() {
   const [px, pz] = to(G.p.pos.x, G.p.pos.z); x.fillStyle = '#9fe0ff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.arc(px, pz, 9, 0, 7); x.fill(); x.stroke();
 }
 const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
-function label(x, a, b, t, c) { x.font = 'bold 15px system-ui'; x.textAlign = 'center'; x.lineWidth = 4; x.strokeStyle = '#000c'; x.strokeText(t, a, b); x.fillStyle = c; x.fillText(t, a, b); }
+function label(x, a, b, t, c) {
+  x.font = 'bold 15px system-ui'; const W = x.canvas.width, w = x.measureText(t).width, pad = 6;
+  // keep labels inside the map: flip alignment near the edges
+  if (a - w / 2 < pad) { x.textAlign = 'left'; a = Math.max(pad, a - 8); } else if (a + w / 2 > W - pad) { x.textAlign = 'right'; a = Math.min(W - pad, a + 8); } else x.textAlign = 'center';
+  b = Math.max(16, Math.min(x.canvas.height - 6, b));
+  x.lineWidth = 4; x.strokeStyle = '#000c'; x.strokeText(t, a, b); x.fillStyle = c; x.fillText(t, a, b); x.textAlign = 'center';
+}
 
 // ---- system ----
 function pSys() {
@@ -273,9 +469,14 @@ function pSys() {
     <div class="row">${['low', 'medium', 'high'].map((q) => `<button class="btn sm ${st.quality === q ? 'pri' : ''}" data-act="quality" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}
     <button class="btn sm ${st.shadows ? 'pri' : ''}" data-act="shadows">Shadows: ${st.shadows ? 'On' : 'Off'}</button></div>
     <p class="soft" style="font-size:12px">If the game feels slow on your phone, choose Low and turn shadows off.</p>
+    <div class="sect">Gameplay</div>
+    <div class="row"><button class="btn sm ${st.autoAttack ? 'pri' : ''}" data-act="autoatk">Auto-attack: ${st.autoAttack ? 'On' : 'Off'}</button></div>
+    <p class="soft" style="font-size:12px">With auto-attack on, your hero keeps fighting the current target (and picks the next nearby foe) without holding the attack button.</p>
     <div class="sect">Account</div>
     <div class="row"><button class="btn sm" data-act="savenow">💾 Save now</button><button class="btn sm" data-act="title">👥 Switch character</button><button class="btn sm" data-act="unstuck">🆘 Unstuck</button><button class="btn sm" data-act="xfer">⇄ Transfer heroes</button></div>
     <p class="soft" style="font-size:12px">${Net.status()}</p>
+    <p class="soft vtag">Embervale Online ${VERSION}</p>
+    ${AUTH.accountMenuHtml?.() || ''}
     <div class="sect">Controls</div>
     <div class="soft" style="font-size:13px">
       <b>Phone:</b> drag anywhere on the left half to move · swipe the right side to turn the camera · pinch to zoom · tap a monster to target it · tap an NPC to walk over and talk.<br>
@@ -379,9 +580,9 @@ function npcHasQuestStuff(id) { return !!G.npcQuestState(id) || Object.keys(G.s.
 function tQuests(id) {
   const s = G.s;
   const ready = Object.keys(s.quests.active).filter((q) => G.questTurnInNpc(q) === id && G.questReady(q));
-  const avail = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && G.questAvailable(q));
+  const avail = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && G.questAvailable(q));
   const prog = Object.keys(s.quests.active).filter((q) => D.QUESTS[q].giver === id && !ready.includes(q));
-  const later = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && !s.quests.active[q] && !s.quests.done[q] && !G.questAvailable(q) && (!D.QUESTS[q].pre || s.quests.done[D.QUESTS[q].pre]));
+ const later = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && !s.quests.active[q] && !s.quests.done[q] && !G.questAvailable(q) && (!D.QUESTS[q].pre || s.quests.done[D.QUESTS[q].pre]));
   let h = '';
   ready.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="qcard done"><div class="seal">✔</div><div class="qhead"><span class="qmark ok">?</span><b>${esc(Q.name)}</b><span class="qlv">Complete</span></div><p class="qtext">“${esc(Q.done)}”</p>${rewardChips(Q)}<div class="qact"><button class="btn pri" data-act="turnin" data-id="${q}">Complete quest</button></div></div>`; });
   avail.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="qcard ${Q.main ? 'main' : ''}"><div class="qhead"><span class="qmark">${Q.repeat ? '↻' : '!'}</span><b>${esc(Q.name)}</b><span class="qlv">Lv ${Q.lvl}${Q.main ? ' · Main story' : Q.repeat ? ' · Repeatable' : ''}</span></div><p class="qtext">${esc(Q.text)}</p>${objList(q)}${rewardChips(Q)}<div class="qact"><button class="btn pri" data-act="accept" data-id="${q}">Accept quest</button></div></div>`; });
@@ -496,10 +697,13 @@ function act(a, d) {
     case 'selljunk': { let g = 0; s.bag.forEach((it, i) => { if (it && it.type === 'gear' && it.rarity === 'white') { g += itemValue(it); s.bag[i] = null; } }); s.gold += g; G.toast(`Sold for ${fmt(g)}g`); renderPanel(); return; }
     case 'heal': G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp; G.toast('You feel restored.'); renderPanel(); return;
     case 'accept': G.acceptQuest(d.id); renderPanel(); return;
-    case 'turnin': if (G.turnInQuest(d.id)) renderPanel(); return;
+    case 'turnin': if (D.QUESTS[d.id]?.reward?.promote) { showPromotion(d.id); return; } if (G.turnInQuest(d.id)) renderPanel(); return;
+    case 'promopick': promoW = d.w; renderPromotion(); return;
+    case 'promook': { const id = sub?.promo; sub = null; if (id && G.turnInQuest(id, { wtype: promoW })) { renderPanel(); } else renderPanel(); return; }
     case 'abandon': G.abandonQuest(d.id); renderPanel(); return;
     case 'enhsel': G._enhSel = d.u; renderPanel(); return;
     case 'enhance': {
+      if (G.enhanceItem) { const r = G.enhanceItem(G._enhSel); if (r?.ok) renderPanel(); return; }
       const all = [...Object.values(s.equip), ...s.bag].filter(Boolean); const it = all.find((x) => x.uid === G._enhSel); if (!it) return;
       const E = D.ENHANCE, gold = E.gold(it), sh = E.shards(it);
       if (s.gold < gold || G.count('cons', 'shard') < sh || it.plus >= E.max) return;
@@ -519,6 +723,19 @@ function act(a, d) {
       s.bag = [...items, ...Array(s.bag.length - items.length).fill(null)]; renderPanel(); return;
     }
     case 'quality': G.settings.quality = d.q; G.writeStore(); G.applyQuality(); renderPanel(); G.toast('Graphics updated. Re-enter a zone to apply fully.'); return;
+    case 'sksel': skSel = skSel === d.id ? null : d.id; renderPanel(); if (skSel) $('pBody').scrollTop = 0; return;
+    case 'skclose': skSel = null; renderPanel(); return;
+    case 'skbr': skBranch = d.br === 'undefined' ? undefined : d.br; renderPanel(); return;
+    case 'sklearn': if (G.learnSkill?.(d.id)) { G.toast(`Learned ${G.skillInfo?.(d.id)?.name || 'skill'} (rank ${G.s.skills?.[d.id] || 1})`); } renderPanel(); renderSkillBar(); return;
+    case 'skbar': G.setHotbar?.(+d.slot, d.id || null); renderPanel(); renderSkillBar(); return;
+    case 'stadd': { const k = d.k, n = +d.n, free = (s.statPoints || 0) - draftUsed(); const add = Math.min(n, free); if (add > 0) statDraft[k] = (statDraft[k] || 0) + add; renderPanel(); return; }
+    case 'stsub': { statDraft[d.k] = Math.max(0, (statDraft[d.k] || 0) - 1); renderPanel(); return; }
+    case 'stok': { for (const [k, n] of Object.entries(statDraft)) if (n > 0) G.allocStat?.(k, n); statDraft = {}; renderPanel(); return; }
+    case 'stcancel': statDraft = {}; renderPanel(); return;
+    case 'stauto': statDraft = {}; G.allocRecommended?.(); renderPanel(); return;
+    case 'streset': { if (sub?.resetArm !== true && !G._resetArm) { G._resetArm = true; G.toast(`Tap Reset again to confirm (${fmt(G.resetStatsCost?.() || 0)} gold)`); setTimeout(() => { G._resetArm = false; }, 4000); return; } G._resetArm = false; statDraft = {}; if (G.resetStats?.()) G.toast('Stat points refunded.'); renderPanel(); return; }
+    case 'autoatk': G.settings.autoAttack = !G.settings.autoAttack; G.writeStore(); renderPanel(); G.toast(`Auto-attack ${G.settings.autoAttack ? 'on' : 'off'}`); return;
+    case 'autowalk': closePanel(); G.autoWalkQuest?.(d.id); return;
     case 'shadows': G.settings.shadows = !G.settings.shadows; G.writeStore(); G.applyQuality(); renderPanel(); return;
     case 'savenow': G.saveNow(); G.toast('Saved.'); return;
     case 'xfer': G.saveNow(); transferDialog(); return;
@@ -626,12 +843,12 @@ function pvEnsure() {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.035, 8, 48), new THREE.MeshStandardMaterial({ color: 0xe0b25a, metalness: 0.9, roughness: 0.3, emissive: 0x4a2a08 })); ring.rotation.x = Math.PI / 2; ped.add(ring);
   const glow = new THREE.Mesh(new THREE.CircleGeometry(1.05, 40), new THREE.MeshBasicMaterial({ color: 0xff8a3a, transparent: true, opacity: 0.22, depthWrite: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.005; ped.add(glow);
   scene.add(ped);
-  const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50); cam.position.set(0, 1.75, 7.2); cam.lookAt(0, 1.3, 0);
+  const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50); cam.position.set(0, 1.7, 7.2); cam.lookAt(0, 1.42, 0);
   const canvas = renderer.domElement; canvas.className = 'pvcanvas';
-  PV = { renderer, scene, cam, canvas, mesh: null, key: '', yaw: 0.35, spin: 0.35, drag: null, t: 0, raf: 0, last: performance.now(), glow };
-  canvas.addEventListener('pointerdown', (e) => { PV.drag = e.clientX; PV.spin = 0; try { canvas.setPointerCapture(e.pointerId); } catch {} });
+  PV = { renderer, scene, cam, canvas, mesh: null, key: '', yaw: 0.35, spin: 0.35, drag: null, idle: 0, t: 0, raf: 0, last: performance.now(), glow };
+  canvas.addEventListener('pointerdown', (e) => { PV.drag = e.clientX; PV.idle = 0; try { canvas.setPointerCapture(e.pointerId); } catch {} });
   canvas.addEventListener('pointermove', (e) => { if (PV?.drag == null) return; PV.yaw += (e.clientX - PV.drag) * 0.012; PV.drag = e.clientX; });
-  const up = () => { if (PV) { PV.drag = null; PV.spin = 0.35; } };
+  const up = () => { if (PV) { PV.drag = null; PV.idle = 0; } };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   const loop = (now) => {
     if (!PV) return; PV.raf = requestAnimationFrame(loop);
@@ -639,7 +856,8 @@ function pvEnsure() {
     if (!canvas.isConnected || $('title').classList.contains('hidden')) return;
     const w = canvas.clientWidth | 0, h = canvas.clientHeight | 0; if (!w || !h) return;
     if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); cam.aspect = w / h; cam.fov = w / h < 0.62 ? 34 : 28; cam.updateProjectionMatrix(); }
-    PV.yaw += PV.spin * dt;
+    // face the camera (front 3/4) with a gentle sway; after a drag, ease back to the front
+    if (PV.drag == null) { PV.idle += dt; const want = 0.35 + Math.sin(PV.t * 0.6) * 0.28; const d = Math.atan2(Math.sin(want - PV.yaw), Math.cos(want - PV.yaw)); PV.yaw += d * Math.min(1, dt * (PV.idle > 2.5 ? 2 : 0.15)); }
     if (PV.mesh) { PV.mesh.rotation.y = PV.yaw; animate(PV.mesh, { t: PV.t }); }
     PV.glow.material.opacity = 0.18 + Math.sin(PV.t * 2) * 0.06;
     renderer.render(scene, cam);
@@ -673,6 +891,7 @@ export function showTitle() {
     setTimeout(() => { transferDialog(); const i = document.querySelector('#xfIn'); if (i) { i.value = code; document.querySelector('#xfImport')?.click(); } }, 50);
   }
   $('title').classList.remove('hidden');
+  if (!$('tVer')) $('title').insertAdjacentHTML('beforeend', `<div id="tVer">${VERSION}</div>`);
   const chars = G.store.chars;
   if (!chars.length) tState.mode = 'create';
   tState.sel = Math.min(tState.sel || 0, Math.max(0, chars.length - 1));
@@ -683,8 +902,8 @@ function renderTitle() {
   const b = $('tbody'), chars = G.store.chars;
   if (tState.mode === 'list') {
     const cur = chars[tState.sel] || chars[0];
-    b.innerHTML = `<div class="cwrap"><div class="pvbox" id="pvSlot"><div class="pvhint">drag to rotate</div><div class="pvname">${cur ? `${esc(cur.name)}<small>Level ${cur.level} ${D.CLASSES[cur.cls].name}</small>` : ''}</div></div>
-      <div class="cform"><h2>Choose your hero</h2>${chars.map((c, i) => { const por = snapshot(heroLook(c, { bare: true }), 'head', 60, 60); return `<div class="charrow ${i === tState.sel ? 'sel' : ''}" data-pick="${i}"><div class="ci">${por ? `<img src="${por}" alt="">` : `<img src="${crestURL(c.cls)}" alt="" style="width:80%;height:80%">`}</div><div class="meta"><b>${esc(c.name)}</b><small><img class="gi" src="${crestURL(c.cls, 48)}" alt=""> Level ${c.level} ${D.CLASSES[c.cls].name} · ${esc(D.ZONES[c.zone]?.name || 'Thornwick')}</small></div><button class="btn pri" data-play="${i}">Play</button><button class="btn sm bad" data-del="${i}" aria-label="Delete">✕</button></div>`; }).join('')}
+    b.innerHTML = `<div class="cwrap"><div class="pvbox" id="pvSlot"><div class="pvhint">drag to rotate</div><div class="pvname">${cur ? `${esc(cur.name)}<small>Level ${cur.level} ${esc(cTitle(cur))}</small>` : ''}</div></div>
+      <div class="cform"><h2>Choose your hero</h2>${chars.map((c, i) => { const por = snapshot(heroLook(c, { bare: true }), 'head', 60, 60); return `<div class="charrow ${i === tState.sel ? 'sel' : ''}" data-pick="${i}"><div class="ci">${por ? `<img src="${por}" alt="">` : `<img src="${crestURL(c.cls)}" alt="" style="width:80%;height:80%">`}</div><div class="meta"><b>${esc(c.name)}</b><small><img class="gi" src="${crestURL(c.cls, 48)}" alt=""> Level ${c.level} ${esc(cTitle(c))} · ${esc(D.ZONES[c.zone]?.name || 'Thornwick')}</small></div><button class="btn pri" data-play="${i}">Play</button><button class="btn sm bad" data-del="${i}" aria-label="Delete">✕</button></div>`; }).join('')}
       ${chars.length < 4 ? '<button class="btn" id="tNew" style="width:100%;margin-top:4px">＋ Create a new hero</button>' : ''}<button class="btn sm" id="tXfer" style="width:100%;margin-top:8px">⇄ Transfer heroes (export / import)</button></div></div>`;
     if (cur) pvShow(heroLook(cur), $('pvSlot'));
     b.querySelectorAll('[data-pick]').forEach((x) => { x.onclick = () => { if (tState.sel === +x.dataset.pick) return; tState.sel = +x.dataset.pick; renderTitle(); }; });
@@ -702,13 +921,13 @@ function renderTitle() {
       <div class="cform"><h2>Create your hero</h2>
       <input class="field" id="tName" maxlength="14" placeholder="Hero name" autocomplete="off" value="${esc(tState.name || '')}">
       <div class="clsrow">${Object.entries(D.CLASSES).map(([k, Cc]) => `<button class="classcard ${tState.cls === k ? 'sel' : ''}" data-cls="${k}"><img src="${crestURL(k)}" alt=""><b>${Cc.name}</b></button>`).join('')}</div>
-      <div class="clsinfo"><p>${esc(C.blurb)}<br><span class="soft" style="font-size:12px">Skills: ${D.SKILLS[tState.cls].map((sk) => `${skillIconHtml(sk, 'gi')} ${esc(sk.name)}`).join(' ')}</span></p><div>${D.STATS.map((k) => `<div class="sbar"><span style="width:26px">${k.toUpperCase()}</span>${bar(C.base[k])}</div>`).join('')}</div></div>
+      <div class="clsinfo"><p>${esc(C.blurb)}<br><span class="soft" style="font-size:12px">Skills: ${(D.SKILL_TREES || D.SKILLS)[tState.cls].filter((sk) => (sk.tier || 1) === 1 && !sk.promo).slice(0, 4).map((sk) => `${skillIconHtml(sk, 'gi')} ${esc(sk.name)}`).join(' ')}</span></p><div>${D.STATS.map((k) => `<div class="sbar"><span style="width:26px">${k.toUpperCase()}</span>${bar(C.base[k])}</div>`).join('')}</div></div>
       <div class="opt"><label>Body</label><div class="chips">${chip('gender', 'f', 'Female')}${chip('gender', 'm', 'Male')}<button class="chip" id="tRand">🎲 Randomize</button></div></div>
       <div class="opt"><label>Hair</label><div class="chips">${HAIR_STYLES.map((h) => chip('hairStyle', h, HS_NAMES[h])).join('')}</div></div>
       <div class="opt"><label>Hair colour</label><div class="chips">${HAIR_COLORS.map((c) => sw('hair', c)).join('')}</div></div>
       <div class="opt"><label>Eyes</label><div class="chips">${EYE_COLORS.map((c) => sw('eyes', c)).join('')}</div></div>
       <div class="opt"><label>Face</label><div class="chips">${[0, 1, 2, 3, 4, 5].map((f) => `<button class="chip ${L.seed % 6 === f ? 'sel' : ''}" data-face="${f}">${f + 1}</button>`).join('')}</div></div>
-      <div class="row"><button class="btn pri big" id="tCreate" style="flex:1">Enter Embervale</button>${chars.length ? '<button class="btn" id="tBack">Back</button>' : ''}</div>
+      <div class="row createbar"><button class="btn pri big" id="tCreate" style="flex:1">Enter Embervale</button>${chars.length ? '<button class="btn" id="tBack">Back</button>' : ''}</div>
       <button class="btn sm" id="tXfer2" style="width:100%;margin-top:8px">⇄ Have a hero on another device? Import it</button>
       <p class="soft" id="tErr" style="font-size:13px;min-height:18px;margin:0"></p></div></div>`;
     const draft = { name: tState.name || 'Hero', cls: tState.cls, look: L, equip: { weapon: { lvl: 1, rarity: 'white' }, top: { lvl: 1, rarity: 'white' } } };
@@ -775,7 +994,14 @@ export function withLoading(text, fn) {
   new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => {
     if (!n.classList?.contains('big')) return;
     const tx = n.textContent || '';
-    if (/^Level \d+!/.test(tx)) n.classList.add('lvl'); else if (/^Quest complete/.test(tx)) n.classList.add('qdone');
+    if (/^Level \d+!/.test(tx)) {
+      n.classList.add('lvl');
+      const s = G.s; if (s && s.statPoints != null) {
+        const a = Math.max(0, (s.statPoints || 0) - ptsSeen.st), b = Math.max(0, (s.skillPoints || 0) - ptsSeen.sk);
+        if (a || b) n.insertAdjacentHTML('beforeend', `<div class="lvpts">${a ? `<em>+${a}</em> stat point${a > 1 ? 's' : ''}` : ''}${a && b ? ' · ' : ''}${b ? `<em>+${b}</em> skill point${b > 1 ? 's' : ''}` : ''}</div>`);
+        ptsSeen = { st: s.statPoints || 0, sk: s.skillPoints || 0 };
+      }
+    } else if (/^Quest complete/.test(tx)) n.classList.add('qdone');
   }))).observe(t, { childList: true });
 })();
 
@@ -827,3 +1053,6 @@ export function transferDialog() {
     } catch (e) { m.style.color = '#ff7a6a'; m.textContent = e.message || 'Could not read that code.'; }
   };
 }
+
+// tag 'Block' floaters (game.js gives them class 'miss')
+(() => { const f = document.getElementById('floaters'); if (!f || typeof MutationObserver === 'undefined') return; new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.textContent === 'Block') n.classList?.add('block'); }))).observe(f, { childList: true }); })();
