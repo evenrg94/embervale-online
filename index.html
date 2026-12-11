@@ -766,8 +766,19 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
 .lbh{font-family:Cinzel,serif;font-weight:800;color:#ff9a8a;min-width:56px;text-align:right}
 @media (max-width:520px){.lbr .rbadge{display:none}.lbtabs .brt{font-size:11px}}
 .mapcard .req.bad,.wnode .req.bad{color:#d02a1a;font-weight:800}
+.req.over{color:#8a5a10;font-style:italic}
 .setbox.jset{border-color:#ffb84a88;background:linear-gradient(#5a3a1044,#1a110b44)}
 .setbox.jset .on{color:#ffd88a}
+
+/* quest log tabs: available / coming soon */
+.tcount{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#0006;font-size:10px;margin-left:3px}
+.tcount.hot{background:#f0b030;color:#2a1000}
+.qcnt{position:absolute;left:-5px;top:-5px;min-width:16px;height:16px;padding:0 3px;border-radius:8px;background:radial-gradient(circle at 35% 30%,#fff2b0,#f0b030 55%,#a0600a);color:#2a1000;font-size:10px;font-weight:900;line-height:16px;text-align:center;box-shadow:0 0 0 1.5px #1a120c,0 0 6px #ffc84a}
+.qcard.avl .qgiver{font-size:12px;font-weight:700;color:#7a5a30;margin-top:2px}
+.qcard.soon{opacity:.6;filter:grayscale(.5)}
+.qcard.soon .qrew{margin-top:4px}
+.qlv.lvb{background:#3a2414;color:#ffe08a;border-radius:8px;padding:1px 8px}
+#target .tlv.con-white{color:#1a1a1a;background:#f0ece0}
 #rotate{display:none}
 </style>
 
@@ -840,7 +851,7 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
       <button class="mb frame" data-open="char" aria-label="Character">🧙<span class="dot pts hidden" id="cdot"></span></button>
       <button class="mb frame" data-open="bag" aria-label="Bag">🎒</button>
       <button class="mb frame" data-open="skills" aria-label="Skills">📖<span class="dot pts hidden" id="sdot"></span></button>
-      <button class="mb frame" data-open="quests" aria-label="Quests">📜<span class="dot hidden" id="qdot"></span></button>
+      <button class="mb frame" data-open="quests" aria-label="Quests">📜<span class="dot hidden" id="qdot"></span><span class="qcnt hidden" id="qcount"></span></button>
       <button class="mb frame" data-open="map" aria-label="Map">🗺️</button>
       <button class="mb frame" data-open="sys" aria-label="Menu">⚙️</button>
     </div>
