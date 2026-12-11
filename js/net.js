@@ -5,7 +5,8 @@
 export const SUPABASE_URL = 'https://weqhkwrqthnkaodjbzuf.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_sJWJHfcvHKBAuiwCDpc-aQ_GnGj1H3y'; // publishable key: safe to ship in the page
 
-let sb = null, user = null, saveTimer = null, lastErr = '';
+let sb = null, user = null, lastErr = '';
+const saveTimers = new Map(); // one debounce per hero
 
 export const Net = {
   get online() { return !!user; },
@@ -31,11 +32,11 @@ export const Net = {
   },
   saveChar(s) {
     if (!sb || !user) return;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
+    clearTimeout(saveTimers.get(s.id));
+    saveTimers.set(s.id, setTimeout(() => {
       sb.from('characters').upsert({ id: s.id, user_id: user.id, name: s.name, cls: s.cls, level: s.level, data: s, updated_at: new Date().toISOString() })
         .then(({ error }) => { if (error) { lastErr = error.message; console.warn(error); } });
-    }, 1500);
+    }, 1500));
   },
   deleteChar(s) { if (sb && user) sb.from('characters').delete().eq('id', s.id).then(() => {}); },
   status() {

@@ -274,7 +274,7 @@ function pSys() {
     <button class="btn sm ${st.shadows ? 'pri' : ''}" data-act="shadows">Shadows: ${st.shadows ? 'On' : 'Off'}</button></div>
     <p class="soft" style="font-size:12px">If the game feels slow on your phone, choose Low and turn shadows off.</p>
     <div class="sect">Account</div>
-    <div class="row"><button class="btn sm" data-act="savenow">💾 Save now</button><button class="btn sm" data-act="title">👥 Switch character</button><button class="btn sm" data-act="unstuck">🆘 Unstuck</button></div>
+    <div class="row"><button class="btn sm" data-act="savenow">💾 Save now</button><button class="btn sm" data-act="title">👥 Switch character</button><button class="btn sm" data-act="unstuck">🆘 Unstuck</button><button class="btn sm" data-act="xfer">⇄ Transfer heroes</button></div>
     <p class="soft" style="font-size:12px">${Net.status()}</p>
     <div class="sect">Controls</div>
     <div class="soft" style="font-size:13px">
@@ -521,6 +521,7 @@ function act(a, d) {
     case 'quality': G.settings.quality = d.q; G.writeStore(); G.applyQuality(); renderPanel(); G.toast('Graphics updated. Re-enter a zone to apply fully.'); return;
     case 'shadows': G.settings.shadows = !G.settings.shadows; G.writeStore(); G.applyQuality(); renderPanel(); return;
     case 'savenow': G.saveNow(); G.toast('Saved.'); return;
+    case 'xfer': G.saveNow(); transferDialog(); return;
     case 'title': G.quitToTitle(); return;
     case 'unstuck': closePanel(); G.loadZone(G.Z.kind === 'dungeon' ? G.Z.exitTo : G.s.zone, G.Z.kind === 'dungeon' ? G.Z.exitAt : G.Z.spawn); return;
   }
@@ -679,12 +680,13 @@ function renderTitle() {
     const cur = chars[tState.sel] || chars[0];
     b.innerHTML = `<div class="cwrap"><div class="pvbox" id="pvSlot"><div class="pvhint">drag to rotate</div><div class="pvname">${cur ? `${esc(cur.name)}<small>Level ${cur.level} ${D.CLASSES[cur.cls].name}</small>` : ''}</div></div>
       <div class="cform"><h2>Choose your hero</h2>${chars.map((c, i) => { const por = snapshot(heroLook(c, { bare: true }), 'head', 60, 60); return `<div class="charrow ${i === tState.sel ? 'sel' : ''}" data-pick="${i}"><div class="ci">${por ? `<img src="${por}" alt="">` : `<img src="${crestURL(c.cls)}" alt="" style="width:80%;height:80%">`}</div><div class="meta"><b>${esc(c.name)}</b><small><img class="gi" src="${crestURL(c.cls, 48)}" alt=""> Level ${c.level} ${D.CLASSES[c.cls].name} · ${esc(D.ZONES[c.zone]?.name || 'Thornwick')}</small></div><button class="btn pri" data-play="${i}">Play</button><button class="btn sm bad" data-del="${i}" aria-label="Delete">✕</button></div>`; }).join('')}
-      ${chars.length < 4 ? '<button class="btn" id="tNew" style="width:100%;margin-top:4px">＋ Create a new hero</button>' : ''}</div></div>`;
+      ${chars.length < 4 ? '<button class="btn" id="tNew" style="width:100%;margin-top:4px">＋ Create a new hero</button>' : ''}<button class="btn sm" id="tXfer" style="width:100%;margin-top:8px">⇄ Transfer heroes (export / import)</button></div></div>`;
     if (cur) pvShow(heroLook(cur), $('pvSlot'));
     b.querySelectorAll('[data-pick]').forEach((x) => { x.onclick = () => { if (tState.sel === +x.dataset.pick) return; tState.sel = +x.dataset.pick; renderTitle(); }; });
     b.querySelectorAll('[data-play]').forEach((x) => { x.onclick = (ev) => { ev.stopPropagation(); startHero(chars[+x.dataset.play]); }; });
     b.querySelectorAll('[data-del]').forEach((x) => { x.onclick = (ev) => { ev.stopPropagation(); const c = chars[+x.dataset.del]; if (x.dataset.sure) { chars.splice(+x.dataset.del, 1); G.writeStore(); Net.deleteChar(c); tState.sel = 0; showTitle(); } else { x.dataset.sure = 1; x.textContent = 'Sure?'; } }; });
     const n = $('tNew'); if (n) n.onclick = () => { tState.mode = 'create'; renderTitle(); };
+    const xf = $('tXfer'); if (xf) xf.onclick = () => transferDialog();
   } else {
     tState.look ||= randomLook();
     const L = tState.look, C = D.CLASSES[tState.cls];
@@ -769,3 +771,49 @@ export function withLoading(text, fn) {
     if (/^Level \d+!/.test(tx)) n.classList.add('lvl'); else if (/^Quest complete/.test(tx)) n.classList.add('qdone');
   }))).observe(t, { childList: true });
 })();
+
+// ================= HERO TRANSFER (move saves between devices/sites) =================
+export function transferDialog() {
+  G.saveNow?.();
+  const chars = G.store.chars || [];
+  const code = 'EMBERVALE1:' + btoa(unescape(encodeURIComponent(JSON.stringify(chars))));
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:90;background:#000b;display:flex;align-items:center;justify-content:center;padding:14px';
+  ov.innerHTML = `<div style="width:min(560px,100%);max-height:100%;overflow:auto;background:linear-gradient(#2a1f17,#1a120c);border:1px solid #8a6a3a;border-radius:14px;padding:16px;color:#f3e9d8;font:15px 'Nunito Sans',system-ui,sans-serif">
+    <h2 style="font-family:Cinzel,serif;color:#f5d58a;margin:0 0 6px">Transfer heroes</h2>
+    <p style="margin:0 0 10px;color:#b9a78e;font-size:14px">Copy this code here, then paste it into <b>Import</b> on the other device or site (for example the GitHub version of the game).</p>
+    <b>Export (${chars.length} hero${chars.length === 1 ? '' : 'es'})</b>
+    <textarea readonly id="xfOut" style="width:100%;height:90px;margin:6px 0;border-radius:8px;border:1px solid #5a4430;background:#0007;color:#f3e9d8;font:12px monospace;user-select:text;-webkit-user-select:text">${code}</textarea>
+    <button class="btn pri" id="xfCopy">Copy code</button> <span id="xfMsg1" style="font-size:13px;color:#6fd86a"></span>
+    <hr style="border:0;border-top:1px solid #5a4430;margin:14px 0">
+    <b>Import</b>
+    <textarea id="xfIn" placeholder="Paste a transfer code here" style="width:100%;height:90px;margin:6px 0;border-radius:8px;border:1px solid #5a4430;background:#0007;color:#f3e9d8;font:12px monospace;user-select:text;-webkit-user-select:text"></textarea>
+    <button class="btn pri" id="xfImport">Import heroes</button> <span id="xfMsg2" style="font-size:13px"></span>
+    <div style="text-align:right;margin-top:12px"><button class="btn" id="xfClose">Close</button></div></div>`;
+  document.body.appendChild(ov);
+  const out = ov.querySelector('#xfOut');
+  ov.querySelector('#xfCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(code); ov.querySelector('#xfMsg1').textContent = 'Copied!'; }
+    catch { out.focus(); out.select(); ov.querySelector('#xfMsg1').textContent = 'Selected: press Ctrl/Cmd+C to copy.'; }
+  };
+  ov.querySelector('#xfClose').onclick = () => { ov.remove(); if (!G.s) showTitle(); };
+  ov.querySelector('#xfImport').onclick = () => {
+    const m = ov.querySelector('#xfMsg2');
+    try {
+      const raw = ov.querySelector('#xfIn').value.trim();
+      if (!raw.startsWith('EMBERVALE1:')) throw new Error('That is not an Embervale transfer code.');
+      const list = JSON.parse(decodeURIComponent(escape(atob(raw.slice(11)))));
+      if (!Array.isArray(list)) throw new Error('Code is damaged.');
+      let added = 0, updated = 0;
+      for (const c of list) {
+        if (!c || !c.id || !c.name || !D.CLASSES[c.cls]) continue;
+        const i = G.store.chars.findIndex((x) => x.id === c.id);
+        if (i < 0) { G.store.chars.push(c); added++; }
+        else if ((c.savedAt || 0) >= (G.store.chars[i].savedAt || 0)) { G.store.chars[i] = c; updated++; }
+        Net.saveChar(c);
+      }
+      G.writeStore();
+      m.style.color = '#6fd86a'; m.textContent = `Imported: ${added} new, ${updated} updated.`;
+    } catch (e) { m.style.color = '#ff7a6a'; m.textContent = e.message || 'Could not read that code.'; }
+  };
+}
