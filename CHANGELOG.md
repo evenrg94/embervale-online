@@ -2,6 +2,18 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-11 — v0.9.3: Map travel, bigger bags, new monsters, one device at a time
+- New map: painted zone view with NPC icons, quest markers and monster camps; tap anywhere to walk there. World tab: tap a zone or dungeon to travel.
+- Bag has a second page (64 slots). Bulk sell at the blacksmith by rarity, item locks, and upgrade arrows (green = better, grey = better at a higher level).
+- New monsters: orcs, pixies and bandits, with new camps and quests.
+- More elites in every hunting zone: tougher, enrage at 40% HP, better drops.
+- Auto-play sells junk at the nearest merchant when the bag is full, and asks before accepting new quests.
+- One device at a time: signing in elsewhere signs out the other device, and the newest save always wins. Heroes show when and where they were last saved.
+
+## 2026-12-11 — v0.9.2: Quest auto-play
+- AUTO now runs your questline: turns in and picks up quests, travels between zones, fights only what quests need, restocks potions and sells junk in town.
+- Hold AUTO for "Hunt here" mode. A status bar shows what auto-play is doing; tap it to stop.
+
 ## 2026-12-11 — v0.9.1: Auto-play and phone layout polish
 - Auto-play: tap AUTO (or Z) in a hunting zone and your hero hunts nearby monsters, uses skills and potions, and stops when you move.
 - Phone HUD: compact button grid beside the skills, target bar at top-centre, skill/stat point badge, full zone names.

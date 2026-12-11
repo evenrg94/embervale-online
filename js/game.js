@@ -1,7 +1,7 @@
 // Embervale Online — engine: rendering, input, entities, combat, quests, saving.
 import * as THREE from 'three';
 import * as D from './data.js';
-import { state as G, uid, rand, randi, pick, clamp, genItem, genSetPiece, genBossJewel, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue } from './items.js';
+import { state as G, uid, rand, randi, pick, clamp, genItem, genSetPiece, genBossJewel, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate, nameplate, marker, mat, glowSprite } from './models.js';
 import * as MON from './monsters.js';
@@ -23,8 +23,18 @@ G.NPC_ZONE = NPC_ZONE;
 // ================= STORAGE =================
 function loadStore() { try { return JSON.parse(localStorage.getItem(STORE)) || { chars: [], settings: {} }; } catch { return { chars: [], settings: {} }; } }
 G.store = loadStore();
+// Any hero that enters the game (local list, cloud copy, transfer import) is normalised: bag padded to D.BAG_SIZE, storage to 48.
+G.normalizeChar = (s) => {
+  if (!s || typeof s !== 'object') return s;
+  if (!Array.isArray(s.bag)) s.bag = [];
+  while (s.bag.length < D.BAG_SIZE) s.bag.push(null);
+  if (!Array.isArray(s.storage)) s.storage = [];
+  while (s.storage.length < 48) s.storage.push(null);
+  return s;
+};
+(G.store.chars || []).forEach((c) => G.normalizeChar(c));
 G.store.settings ||= {};
-G.settings = Object.assign({ quality: 'high', shadows: true, camDist: 13, autoAttack: true, autoRadius: 30, autoSkills: true, autoHpPct: 40, autoSpendPoints: false, autoRestock: true, autoRevive: true, autoMode: 'quest' }, G.store.settings);
+G.settings = Object.assign({ quality: 'high', shadows: true, camDist: 13, autoAttack: true, autoRadius: 30, autoSkills: true, autoHpPct: 40, autoSpendPoints: false, autoRestock: true, autoRevive: true, autoMode: 'quest', autoAcceptQuests: false }, G.store.settings);
 if (!G.store.settings.gfx2) { G.settings.quality = 'high'; G.settings.shadows = true; G.settings.gfx2 = 1; } // graphics upgrade: start everyone on High
 G.writeStore = () => { try { G.store.settings = G.settings; localStorage.setItem(STORE, JSON.stringify(G.store)); } catch (e) { console.warn(e); } };
 G.saveNow = () => {
@@ -41,7 +51,7 @@ G.saveNow = () => {
 function newChar(name, cls) {
   const s = {
     id: uid(), v: 1, name, cls, level: 1, xp: 0, gold: 40, zone: 'town', pos: null, honor: 0,
-    bag: Array(32).fill(null), storage: Array(48).fill(null),
+    bag: Array(D.BAG_SIZE).fill(null), storage: Array(48).fill(null),
     equip: { weapon: null, helmet: null, top: null, pants: null, boots: null, necklace: null, earring: null, ring1: null, ring2: null },
     quests: { active: {}, done: {} }, discovered: ['town'], bossTimers: {}, kills: 0, deaths: 0, created: Date.now(),
     statPoints: 0, alloc: { str: 0, end: 0, dex: 0, spr: 0, int: 0 }, skillPoints: 0, skills: {}, hotbar: Array(8).fill(null),
@@ -508,7 +518,7 @@ function clearZone() {
 }
 G.loadZone = (key, at) => {
   const prev = G.s.zone;
-  if (AP && AP.mode !== 'quest' && prev !== key) stopAutoPlay('zone', 'Auto-play off (left the area)');
+  if (AP && AP.mode !== 'quest' && !AP.sellTrip && prev !== key) stopAutoPlay('zone', 'Auto-play off (left the area)');
   G.dismount?.();
   clearZone();
   const Z = D.ZONES[key];
@@ -538,7 +548,7 @@ G.loadZone = (key, at) => {
   (Z.npcs || []).forEach(spawnNpc);
   // mobs
   if (Z.spawns) Z.spawns.forEach(([k, a, b, n, x, z, r]) => { for (let i = 0; i < n; i++) spawnMob(k, randi(a, b), { x, z, r }); });
-  if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs]) => spawnMob(k, lv, { x, z, r: 6 }, { respawn: rs }));
+  if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; });
   if (Z.kind === 'dungeon') {
     Z.mobs.forEach(([k, a, b, room]) => { const [x, z, r] = Z.rooms[room]; for (let i = 0; i < Math.ceil(Z.perRoom / 2); i++) spawnMob(k, randi(a, b), { x, z, r: r - 2.5 }, { respawn: 120 }); });
     G.bossKey = Z.boss.key; trySpawnBoss();
@@ -831,7 +841,8 @@ function killEnemy(e) {
     s.bossTimers[e.key] = Date.now() + randi(a, b) * 1000 * knob('bossRespawnMult');
     track('boss', { boss: e.key, secs: Math.round((performance.now() - (G.zoneT0 || performance.now())) / 1000), fightSecs: e.engagedAt ? Math.round((Date.now() - e.engagedAt) / 1000) : null, lvl: s.level, cls: s.cls });
     G.after(4, () => { scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); trySpawnBoss(); });
-  } else e.respawnAt = now() + (e.respawn || 24);
+  } else e.respawnAt = now() + (e.respawnMax ? randi(e.respawn, e.respawnMax) : (e.respawn || 24));
+  e.enraged = false; e.eliteT = undefined;
   s.kills++;
   track('kill', { mob: e.key, lvl: e.lvl, elite: !!e.def?.elite, boss: !!e.boss, zone: s.zone });
   // xp
@@ -880,7 +891,11 @@ function rollLootInner(e) {
   }
   if (r() < 0.05) giveLoot(mkCons((Math.random() < 0.6 ? 'hp' : 'mp') + potTier, 1));
   if (e.def.elite || r() < (dung ? 0.14 : 0.06)) giveLoot(mkCons('shard', e.def.elite ? 3 : 1));
-  if (e.def.elite) { dropGear(lv, 'green'); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring'])); return; }
+  if (e.def.elite) { // guaranteed greens; blue set piece ~3x a normal mob's chance
+    dropGear(lv, 'green'); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring'])); if (r() < 0.35) dropGear(lv, 'green');
+    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(Math.random() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)), lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
+    return;
+  }
   const g = r();
   if (g < (dung ? 0.07 : 0.035)) dropGear(lv, 'green');
   else if (g < (dung ? 0.16 : 0.12)) dropGear(lv, 'white');
@@ -1206,17 +1221,18 @@ function updateEnemy(e, dt, t) {
     e.yaw = Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z);
     if (dP > e.st.range) dest = p.pos;
     else {
-      e.atkT -= dt * (e.boss && e.hp < e.maxHp * 0.25 ? 1.4 : 1) * (1 - slow * 0.5);
+      e.atkT -= dt * (e.boss && e.hp < e.maxHp * 0.25 ? 1.4 : e.enraged ? 1.35 : 1) * (1 - slow * 0.5);
       if (e.atkT <= 0) {
         e.atkT = e.st.atkCd; e.anim.atk = 0.001;
         const ranged = e.st.range > 5;
-        let dmg = e.st.dmg;
+        let dmg = e.st.dmg * (e.enraged ? 1.3 : 1);
         if (e.kind === 'rival' && !(e.silence > 0)) { e.skillT -= e.st.atkCd; if (e.skillT <= 0) { dmg *= 2.2; e.skillT = rand(5, 9); burst(e.pos, D.CLASSES[e.cls].trim, 8, 4); } }
         if (ranged) projectile(e.pos, p, e.def.glow || e.def.accent || 0xff8a5a, () => hurtPlayer(dmg, e), { speed: 22, arrow: e.cls === 'archer' });
         else G.after(0.2, () => { if (dist2(e.pos, p.pos) < e.st.range + 1.5) hurtPlayer(dmg, e); });
       }
     }
     if (e.boss && !(e.silence > 0)) bossAbilities(e, dt);
+    else if (e.def.elite && !(e.silence > 0)) eliteAbilities(e, dt);
   } else if (e.returning) {
     dest = new THREE.Vector3(e.home.x, 0, e.home.z); spd = e.st.speed * 1.6;
     e.hp = Math.min(e.maxHp, e.hp + e.maxHp * dt * 0.5);
@@ -1459,6 +1475,7 @@ function updateAutoWalk(dt) {
   AW.gt = (AW.gt || 0) + dt; // game time (frames can be slow; stuck checks use game time)
   if (AW.waitZone) { if (G.s.zone === AW.waitZone) { AW.waitZone = null; AW.chk = AW.gt; AW.cx = p.pos.x; AW.cz = p.pos.z; } else { if (now() - AW.waitT > 15) finishAutoWalk(); return false; } }
   let gx, gz, arriveR, onArrive;
+  if (dest.enterOnly && G.s.zone === dest.zone) { finishAutoWalk(dest.quiet ? null : `Arrived: ${AW.label}`); return false; }
   if (G.s.zone !== dest.zone) {
     const route = zoneRoute(G.s.zone, dest.zone); if (!route) { finishAutoWalk('No path there.'); return false; }
     const pt = world.portals.find((x) => x.to === route[1]); if (!pt) { finishAutoWalk('No portal found.'); return false; }
@@ -1590,8 +1607,13 @@ function updateAutoPlay(dt) {
   const quest = AP.mode === 'quest';
   if (p.dead) { if (!quest) stopAutoPlay('death'); return false; }
   if (quest) { if (G.Z.pvp) { stopAutoPlay('pvp'); return false; } if (G.Z.safe) return false; }
+  else if (AP.sellTrip) return huntSellTrip();
   else if (G.s.zone !== AP.zone || G.Z.safe || G.Z.pvp) { stopAutoPlay('zone'); return false; }
-  if (G.freeSlots() === 0 && !(quest && G.s.bag.some(isJunk))) { stopAutoPlay('bagfull', 'Auto-play stopped: your bag is full.'); return false; }
+  if (!quest && needSell()) { // bag (nearly) full: walk to the nearest merchant, sell, come back
+    const npc = nearestVendorNpc(); AP.sellTrip = { npc, phase: 'go' }; G.target = null; p.auto = false;
+    G.toast('Bag nearly full: going to sell'); G.autoWalkTo({ ...npcPos(npc), npc, noOpen: true, quiet: true }); return false;
+  }
+  if (G.freeSlots() === 0 && !(quest && needSell())) { stopAutoPlay('bagfull', 'Auto-play stopped: your bag is full.'); return false; }
   AP.gt += dt;
   // potions
   const hpPct = p.hp / p.maxHp * 100;
@@ -1617,12 +1639,130 @@ function updateAutoPlay(dt) {
   if (dA > 4 || AP.home) { AP.home = dA > 1.5; return AP.home ? apMoveTo(A, dt) : false; }
   return false;
 }
+function huntSellTrip() {
+  const T = AP.sellTrip, p = G.p;
+  if (AW) return false; // walking (tick runs the auto-walk)
+  if (T.phase === 'go') {
+    const ent = G.ents.find((e) => e.kind === 'npc' && e.id === T.npc);
+    if (!ent || dist2(ent.pos, p.pos) > 5) { G.autoWalkTo({ ...npcPos(T.npc), npc: T.npc, noOpen: true, quiet: true }); return false; }
+    sellJunk(); T.phase = 'back';
+    G.autoWalkTo({ zone: AP.zone, x: AP.anchor.x, z: AP.anchor.z, stopR: 2, quiet: true }); return false;
+  }
+  if (G.s.zone === AP.zone && Math.hypot(p.pos.x - AP.anchor.x, p.pos.z - AP.anchor.z) < 4) { AP.sellTrip = null; return false; }
+  G.autoWalkTo({ zone: AP.zone, x: AP.anchor.x, z: AP.anchor.z, stopR: 2, quiet: true }); return false;
+}
 function apMoveTo(g, dt) {
   const p = G.p; const d = Math.hypot(g.x - p.pos.x, g.z - p.pos.z); if (d < 0.5) return false;
   const [ux, uz] = steerDir(g.x, g.z); const step = Math.min(G.st.move * (G.mount ? 1.65 : 1) * dt, d);
   const ok = tryMove(ux * step, uz * step); if (ok) p.yaw = Math.atan2(ux, uz); return ok;
 }
 
+
+
+// ================= INVENTORY: locks, upgrade check, bulk sell =================
+const findItem = (uidv) => [...G.s.bag, ...Object.values(G.s.equip), ...(G.s.storage || [])].find((x) => x && x.uid === uidv) || null;
+G.findItem = findItem;
+G.toggleLock = (uidv) => { const it = findItem(uidv); if (!it) return null; it.locked = !it.locked; G.saveNow(); UI.bagChanged?.(); return it.locked; };
+// {slot, delta, better, vs, score, vsScore, usable, levelOk, upgradeAt, relevant}
+G.upgradeScore = (it) => {
+  const s = G.s; if (!s || !it || it.type !== 'gear') return null;
+  const usable = !it.cls || it.cls === s.cls;
+  let slot = it.slot;
+  if (slot === 'ring') { const a = s.equip.ring1, b = s.equip.ring2; slot = !a ? 'ring1' : !b ? 'ring2' : classItemScore(a, s.cls) <= classItemScore(b, s.cls) ? 'ring1' : 'ring2'; }
+  const vs = s.equip[slot] || null;
+  const sc = classItemScore(it, s.cls), vsc = classItemScore(vs, s.cls), delta = Math.round((sc - vsc) * 10) / 10;
+  const levelOk = it.lvl <= s.level;
+  const relevant = usable && (!isAcc(it.slot) || statFit(it, s.cls) >= 0.5);
+  return { slot, delta, better: usable && levelOk && delta > 0, vs, score: sc, vsScore: vsc, usable, levelOk, upgradeAt: usable && !levelOk && delta > 0 ? it.lvl : null, relevant };
+};
+// keep items that are (or soon will be, within 5 levels) an upgrade for this class
+const isKeeper = (it) => { const u = G.upgradeScore(it); return !!u && u.relevant && (u.better || (u.upgradeAt && u.upgradeAt <= G.s.level + 5)); };
+G.isKeeper = isKeeper;
+// opts: {rarities:['white','green'], includeEquippable=true, excludeUpgrades=true, otherClass=true}
+G.bulkSellPreview = (opts = {}) => {
+  const s = G.s, rar = opts.rarities || ['white'], inclEq = opts.includeEquippable !== false, keepUp = opts.excludeUpgrades !== false, other = opts.otherClass !== false;
+  const items = []; let gold = 0;
+  for (const it of s.bag) {
+    if (!it || it.type !== 'gear' || it.locked) continue;
+    const blue = it.rarity === 'blue' || it.set || it.unique;
+    if (blue ? !rar.includes('blue') : !rar.includes(it.rarity)) continue;
+    const otherCls = it.cls && it.cls !== s.cls;
+    if (otherCls && !other) continue;
+    if (!otherCls && !inclEq) continue;
+    if (keepUp && !otherCls && isKeeper(it)) continue;
+    items.push(it.uid); gold += itemValue(it);
+  }
+  return { items, gold };
+};
+const VENDOR_SV = ['sell', 'potions', 'gear', 'jewels'];
+G.nearVendor = (r = 6) => G.ents.find((e) => e.kind === 'npc' && D.NPCS[e.id].services.some((x) => VENDOR_SV.includes(x)) && dist2(e.pos, G.p.pos) < r) || null;
+G.bulkSell = (opts = {}) => {
+  if (!G.nearVendor()) return { ok: false, sold: 0, gold: 0, reason: 'Visit a merchant to sell.' };
+  const { items, gold } = G.bulkSellPreview(opts);
+  if (!items.length) return { ok: false, sold: 0, gold: 0, reason: 'Nothing to sell.' };
+  const set = new Set(items); G.s.bag = G.s.bag.map((it) => (it && set.has(it.uid) ? null : it));
+  G.s.gold += gold; track('sell', { n: items.length, gold });
+  G.log(`Sold ${items.length} item${items.length > 1 ? 's' : ''} for <span style="color:#ffd84a">${gold} gold</span>`);
+  UI.bagChanged?.(); G.saveNow();
+  return { ok: true, sold: items.length, gold, reason: '' };
+};
+const AUTO_SELL = { rarities: ['white', 'green'], excludeUpgrades: true, otherClass: true };
+const bagFill = () => G.s.bag.filter(Boolean).length / G.s.bag.length;
+const needSell = () => bagFill() >= 0.85 && G.bulkSellPreview(AUTO_SELL).items.length > 0;
+function nearestVendorNpc() { // in this zone if possible, else Thornwick's blacksmith
+  const here = (G.Z.npcs || []).filter((n) => D.NPCS[n.id].services.some((x) => VENDOR_SV.includes(x)));
+  if (here.length) return here.sort((a, b) => Math.hypot(a.x - G.p.pos.x, a.z - G.p.pos.z) - Math.hypot(b.x - G.p.pos.x, b.z - G.p.pos.z))[0].id;
+  return 'torvald';
+}
+function sellJunk() { G.bulkSell(AUTO_SELL); }
+
+// ================= ELITES: slam + enrage at 40% HP =================
+function eliteAbilities(e, dt) {
+  if (!e.enraged && e.hp < e.maxHp * 0.4) { e.enraged = true; floater(e.pos, 'Enraged!', 'crit', entH(e) + 0.6); burst(e.pos, 0xff3a2a, 20, 6, 1); G.log(`<span style="color:#ff8a7a">${e.name} becomes enraged!</span>`); }
+  e.eliteT = (e.eliteT ?? rand(5, 8)) - dt * (e.enraged ? 1.5 : 1);
+  if (e.eliteT > 0 || dist2(e.pos, G.p.pos) > 8) return;
+  e.eliteT = rand(8, 11);
+  const c = e.pos.clone(), r = 4.5;
+  telegraph(c, r, 1.3, 0xff8a2a);
+  G.after(1.3, () => { if (e.dead) return; ring(c, r, 0xff8a2a, 0.5, 1); burst(c, e.def.glow || 0xffa060, 20, 8, 0.3); if (dist2(G.p.pos, c) < r) hurtPlayer(e.st.dmg * 1.8, e, { sure: true }); });
+}
+
+
+// ================= WORLD MAP API (tap-to-travel) =================
+G.walkToPoint = (zoneId, x, z) => G.autoWalkTo({ zone: zoneId, x, z, stopR: 2, label: `${D.ZONES[zoneId]?.name || zoneId}` });
+G.walkToZone = (zoneId) => {
+  if (zoneId === G.s.zone) { G.toast(`You are already in ${D.ZONES[zoneId].name}.`); return false; }
+  return G.autoWalkTo({ zone: zoneId, x: 0, z: 0, enterOnly: true, label: D.ZONES[zoneId]?.name });
+};
+const parseLvl = (v) => { const m = String(v || '').match(/(\d+)\D*(\d+)?/); return m ? [+m[1], m[2] ? +m[2] : (/\+/.test(v) ? D.LEVEL_CAP : +m[1])] : [1, D.LEVEL_CAP]; };
+const entryLvl = (zk) => { let l = 0; for (const Z of Object.values(D.ZONES)) for (const pt of Z.portals || []) if (pt.to === zk && pt.lvl) l = Math.max(l, pt.lvl); return l; };
+G.zoneGraph = () => Object.entries(D.ZONES).map(([id, Z]) => {
+  const lvl = parseLvl(Z.lvl), need = entryLvl(id);
+  return { id, name: Z.name, type: Z.kind, lvl, links: zoneLinks(id), locked: (G.s?.level || 1) < need, needLvl: need, discovered: !!G.s?.discovered.includes(id), pos: D.ZONE_MAP_POS[id] || [0.5, 0.5], here: G.s?.zone === id };
+});
+function dungeonExit(Z) { const [x0, z0, r0] = Z.rooms[0], [x1, z1] = Z.rooms[1], L = Math.hypot(x1 - x0, z1 - z0); return { x: x0 + (z1 - z0) / L * (r0 - 3), z: z0 - (x1 - x0) / L * (r0 - 3) }; }
+G.mapData = (zoneId = G.s.zone) => {
+  const Z = D.ZONES[zoneId]; if (!Z) return null;
+  let bounds;
+  if (Z.kind === 'dungeon') { const xs = Z.rooms.flatMap(([x, , r]) => [x - r, x + r]), zs = Z.rooms.flatMap(([, z, r]) => [z - r, z + r]); bounds = { minX: Math.min(...xs) - 4, maxX: Math.max(...xs) + 4, minZ: Math.min(...zs) - 4, maxZ: Math.max(...zs) + 4 }; }
+  else { const h = (Z.size || 200) / 2; bounds = { minX: -h, maxX: h, minZ: -h, maxZ: h }; }
+  const npcs = (Z.npcs || []).map((n) => ({ id: n.id, name: D.NPCS[n.id].name, role: D.NPCS[n.id].title, services: D.NPCS[n.id].services, x: n.x, z: n.z }));
+  const portals = Z.kind === 'dungeon' ? [{ to: Z.exitTo, label: D.ZONES[Z.exitTo].name, ...dungeonExit(Z) }] : (Z.portals || []).map((p) => ({ to: p.to, label: p.label, x: p.x, z: p.z, lvl: p.lvl || 0 }));
+  const camps = [];
+  (Z.spawns || []).forEach(([k, a, b, n, x, z, r]) => camps.push({ name: D.MONSTERS[k].name, kind: k, lvl: [a, b], x, z, r }));
+  (Z.elites || []).forEach(([k, lv, x, z]) => camps.push({ name: D.MONSTERS[k].name, kind: k, lvl: [lv, lv], x, z, r: 10, elite: true }));
+  if (Z.kind === 'dungeon') { Z.mobs.forEach(([k, a, b, room]) => { const [x, z, r] = Z.rooms[room]; camps.push({ name: D.MONSTERS[k].name, kind: k, lvl: [a, b], x, z, r }); }); const [x, z, r] = Z.rooms[Z.boss.room]; camps.push({ name: D.MONSTERS[Z.boss.key].name, kind: Z.boss.key, lvl: [Z.boss.lvl, Z.boss.lvl], x, z, r, boss: true }); }
+  const questMarks = [];
+  if (G.s) {
+    for (const id of Object.keys(G.s.quests.active)) {
+      if (!Q[id]) continue;
+      if (G.questReady(id)) { const npc = G.questTurnInNpc(id); if (NPC_ZONE[npc] === zoneId) { const n = Z.npcs.find((x) => x.id === npc); questMarks.push({ questId: id, type: 'turnin', x: n.x, z: n.z, r: 3 }); } continue; }
+      const d = G.questDest(id); if (d && d.zone === zoneId) questMarks.push({ questId: id, type: 'obj', x: d.x, z: d.z, r: d.npc ? 3 : Math.max(4, (d.stopR || 4) * 2) });
+    }
+    for (const id of Object.keys(Q)) if (G.questForMe(id) && G.questAvailable(id) && NPC_ZONE[Q[id].giver] === zoneId) { const n = Z.npcs.find((x) => x.id === Q[id].giver); questMarks.push({ questId: id, type: 'avail', x: n.x, z: n.z, r: 3 }); }
+  }
+  return { id: zoneId, name: Z.name, type: Z.kind, bounds, npcs, portals, camps, questMarks };
+};
 
 // ================= QUEST AUTO-PLAY (runs the questline by itself) =================
 // AP.mode === 'quest': a planner picks one task every 0.5s game time (turn in > accept here > progress active > accept elsewhere > bounty > grind),
@@ -1631,14 +1771,29 @@ G.toggleAutoQuest = (on) => G.toggleAutoPlay(on == null ? !(AP && AP.mode === 'q
 const qOrder = (a, b) => (Q[b].main ? 1 : 0) - (Q[a].main ? 1 : 0) || Q[a].lvl - Q[b].lvl;
 const npcPos = (id) => { const zone = NPC_ZONE[id], n = D.ZONES[zone].npcs.find((x) => x.id === id); return { zone, x: n.x, z: n.z }; };
 function npcTask(npc, step, act, quest) { return { key: `npc:${npc}:${step}`, npc, ...npcPos(npc), step, act, quest }; }
-function acceptAllFrom(npc) {
-  Object.keys(Q).filter((id) => Q[id].giver === npc && G.questForMe(id) && G.questAvailable(id) && !Q[id].repeat).forEach((id) => G.acceptQuest(id));
+const offeredBy = (npc, repeat) => Object.keys(Q).filter((id) => Q[id].giver === npc && G.questForMe(id) && G.questAvailable(id) && !!Q[id].repeat === !!repeat && !AP?.declined?.has(id)).sort(qOrder);
+function acceptAllFrom(npc) { offeredBy(npc).forEach((id) => G.acceptQuest(id)); }
+// Before ACCEPTING, auto-quest asks the player (unless settings.autoAcceptQuests). It waits (no timeout) for an answer.
+function offerQuests(npc, ids) {
+  ids = ids.filter((id) => !AP.declined?.has(id) && G.questAvailable(id));
+  if (!ids.length) return;
+  if (G.settings.autoAcceptQuests) { ids.forEach((id) => G.acceptQuest(id)); return; }
+  AP.waiting = { npc, ids, t: -1 };
 }
-const isJunk = (it) => it && it.type === 'gear' && it.rarity !== 'blue' && !it.unique && (it.rarity === 'white' || (it.cls && it.cls !== G.s.cls));
-function sellJunk() {
-  let g = 0; G.s.bag.forEach((it, i) => { if (isJunk(it)) { g += itemValue(it); G.s.bag[i] = null; } });
-  if (g) { G.s.gold += g; G.log(`Sold junk for <span style="color:#ffd84a">${g} gold</span>`); UI.bagChanged?.(); }
+function fireQuestPrompt() {
+  const W = AP.waiting, A0 = AP, id = W.ids[0], q = Q[id];
+  const done = () => { if (AP === A0 && AP.waiting === W) { AP.waiting = null; AP.qt = 0; } };
+  const payload = {
+    quest: { id, name: q.name, lvl: q.lvl, text: q.text, main: !!q.main, repeat: !!q.repeat, reward: q.reward, obj: q.obj.map((o, i) => o) },
+    npc: { id: W.npc, name: D.NPCS[W.npc].name }, more: W.ids.length - 1,
+    accept: () => { G.acceptQuest(id); W.ids = W.ids.filter((x) => x !== id); if (!W.ids.length) done(); else W.t = -1; },
+    decline: () => { (AP.declined ||= new Set()).add(id); W.ids = W.ids.filter((x) => x !== id); if (!W.ids.length) done(); else W.t = -1; },
+    acceptAll: () => { W.ids.forEach((x) => G.questAvailable(x) && G.acceptQuest(x)); done(); },
+  };
+  W.t = AP.gt; W.payload = payload;
+  try { G.onAutoQuestPrompt?.(payload); } catch (e) { console.warn(e); }
 }
+G.autoQuestPrompt = () => AP?.waiting?.payload || null; // current pending prompt (for UIs that poll)
 const bestPot = (pre) => { for (let t = 4; t >= 1; t--) if (D.CONSUMABLES[pre + t].lvl <= G.s.level) return pre + t; return pre + 1; };
 function buyPotions() {
   const s = G.s; let budget = Math.floor(s.gold * 0.6);
@@ -1646,7 +1801,6 @@ function buyPotions() {
   buy(bestPot('hp'), 20 - potCount('hp')); buy(bestPot('mp'), 10 - potCount('mp'));
   AP && (AP.needRestock = false); UI.bagChanged?.();
 }
-const needSell = () => G.s.bag.filter(Boolean).length > G.s.bag.length * 0.8 && G.s.bag.some(isJunk);
 const canRestock = () => G.settings.autoRestock && G.s.gold >= D.CONSUMABLES[bestPot('hp')].price * 5;
 const needRestock = () => canRestock() && (potCount('hp') < 3 || AP?.needRestock);
 function autoSpend() {
@@ -1690,7 +1844,7 @@ function objTask(id) {
 }
 function planQuest() {
   const s = G.s, lv = s.level, capped = G.xpCapped();
-  if (needSell()) return npcTask('torvald', 'Selling junk', sellJunk);
+  if (needSell()) return npcTask(nearestVendorNpc(), 'Selling junk', sellJunk);
   if (needRestock()) return npcTask('lissa', 'Buying potions', buyPotions);
   const active = Object.keys(s.quests.active).filter((id) => Q[id]);
   // 1. turn in
@@ -1698,12 +1852,12 @@ function planQuest() {
   for (const id of ready) {
     const npc = G.questTurnInNpc(id);
     if (Q[id].reward.promote) return { ...npcTask(npc, 'Promotion ready', (ent) => { openNpc(ent); stopAutoPlay('promotion', '⭐ Promotion ready: choose your path!'); }, id) };
-    return npcTask(npc, `Turning in ${Q[id].name}`, () => { G.turnInQuest(id); acceptAllFrom(npc); }, id);
+    return npcTask(npc, `Turning in ${Q[id].name}`, () => { G.turnInQuest(id); offerQuests(npc, offeredBy(npc)); }, id);
   }
   // 2. accept quests from givers in this zone
-  const avail = Object.keys(Q).filter((id) => G.questForMe(id) && G.questAvailable(id) && !Q[id].repeat).sort(qOrder);
+  const avail = Object.keys(Q).filter((id) => G.questForMe(id) && G.questAvailable(id) && !Q[id].repeat && !AP.declined?.has(id)).sort(qOrder);
   const hereQ = avail.find((id) => NPC_ZONE[Q[id].giver] === s.zone);
-  if (hereQ) return npcTask(Q[hereQ].giver, `Accepting ${Q[hereQ].name}`, () => acceptAllFrom(Q[hereQ].giver), hereQ);
+  if (hereQ) return npcTask(Q[hereQ].giver, `Accepting ${Q[hereQ].name}`, () => offerQuests(Q[hereQ].giver, offeredBy(Q[hereQ].giver)), hereQ);
   // 3. progress active quests (main first, then lowest level); remember level gates
   const skipped = [];
   for (const id of active.sort(qOrder)) {
@@ -1714,10 +1868,10 @@ function planQuest() {
   }
   if (capped) return { stop: 'cap' };
   // 4. accept elsewhere
-  if (avail.length) { const id = avail[0]; return npcTask(Q[id].giver, `Accepting ${Q[id].name}`, () => acceptAllFrom(Q[id].giver), id); }
+  if (avail.length) { const id = avail[0]; return npcTask(Q[id].giver, `Accepting ${Q[id].name}`, () => offerQuests(Q[id].giver, offeredBy(Q[id].giver)), id); }
   // 5. repeatable bounty for this level band
   const bounty = Object.keys(Q).filter((id) => Q[id].repeat && G.questForMe(id) && Q[id].obj.every((o) => o.t === 'kill') && Q[id].lvl <= lv).sort((a, b) => Q[b].lvl - Q[a].lvl)[0];
-  if (bounty && G.questAvailable(bounty) && !s.quests.active[bounty]) return npcTask(Q[bounty].giver, `Accepting ${Q[bounty].name}`, () => G.acceptQuest(bounty), bounty);
+  if (bounty && G.questAvailable(bounty) && !s.quests.active[bounty] && !AP.declined?.has(bounty)) return npcTask(Q[bounty].giver, `Accepting ${Q[bounty].name}`, () => offerQuests(Q[bounty].giver, [bounty]), bounty);
   // 6. grind where the skipped objective is (or the best field spawn for this level)
   const zone = skipped[0]?.zone && D.ZONES[skipped[0].zone].kind !== 'dungeon' ? skipped[0].zone : null;
   let best = null, bd = 1e9;
@@ -1736,6 +1890,12 @@ function questThink(dt) {
   AP.chasedT = chaser ? (AP.chasedT || 0) + dt : 0;
   AP.fightBack = AP.chasedT > 6 || (chaser && (AW?.stuck || 0) >= 2);
   if (AW && AP.fightBack) { G.cancelAutoWalk(); AP.fightOnly = true; }
+  if (AP.waiting) { // paused: waiting for the player to accept/decline a quest
+    const W = AP.waiting; G.cancelAutoWalk();
+    if (W.t < 0 || AP.gt - W.t > 60) fireQuestPrompt(); // (re)ask; never auto-accepts
+    AP.gt += dt; AP.step = `Waiting for you: accept "${Q[W.ids[0]].name}"?`; AP.quest = Q[W.ids[0]].name;
+    return;
+  }
   AP.qt = (AP.qt || 0) - dt; if (AP.qt > 0) return; AP.qt = 0.5;
   if (G.settings.autoSpendPoints) autoSpend();
   if (AP.fightBack && G.target && hostile(G.target) && G.target.target === 'player' && !AP.huntKey) return; // finish the fight first
@@ -2059,7 +2219,7 @@ function tick() {
 G.startGame = (s) => {
   G.s = s;
   // migrations / safety
-  s.storage ||= Array(48).fill(null); s.bossTimers ||= {}; s.honor ||= 0;
+  G.normalizeChar(s); s.bossTimers ||= {}; s.honor ||= 0; // second bag page etc.
   migrateChar(s);
   G.p = null; G.buffs = []; G.cds = {};
   G.recalc();

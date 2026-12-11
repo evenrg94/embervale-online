@@ -2,6 +2,7 @@
 import * as D from './data.js';
 import { state as G, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick } from './items.js';
 import { Net } from './net.js';
+import * as MAP from './mapui.js';
 import * as AUTH from './auth.js';
 import * as THREE from 'three';
 import { buildHumanoid, animate } from './models.js';
@@ -14,7 +15,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.9.2';
+export const VERSION = 'v0.9.3';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -42,6 +43,7 @@ export function initHud() {
   $('target').onclick = () => G.cycleTarget?.(1);
   const pg = $('btnPage'); if (pg) pg.onclick = (ev) => { ev.stopPropagation(); setHotbarPage(hbPage ? 0 : 1); };
   setupAutoBtn();
+  try { const pend = G.autoQuestPrompt?.(); if (pend) showAutoQuestPrompt(pend); } catch {}
   G.onAutoPlay = () => { last.ap = null; refreshAuto(); if (panelKind === 'sys') renderPanel(); };
   const pl = $('ptsPill'); if (pl) pl.onclick = () => openPanel(G.s.skillPoints ? 'skills' : 'char');
   const aw = $('awBanner'); if (aw) aw.onclick = () => { G.cancelAutoWalk?.(); aw.classList.add('hidden'); };
@@ -274,7 +276,7 @@ export function openPanel(kind, arg, tab) {
   $('panel').classList.remove('hidden');
   renderPanel();
 }
-export function closePanel() { panelKind = null; sub = null; $('panel').classList.add('hidden'); G.saveNow?.(); }
+export function closePanel() { MAP.unmountMap(); $('panel').classList.remove('mapmode'); panelKind = null; sub = null; $('panel').classList.add('hidden'); G.saveNow?.(); }
 function setPanel(title, html, tabs) {
   $('pTitle').innerHTML = title; $('pBody').innerHTML = html;
   const tb = $('pTabs');
@@ -284,6 +286,7 @@ function setPanel(title, html, tabs) {
 }
 function renderPanel() {
   if (!panelKind) return;
+  if (panelKind !== 'map') { $('panel').classList.remove('mapmode'); MAP.unmountMap(); }
   if (sub) return sub.promo ? renderPromotion() : renderItemView();
   const body = $('pBody'), sc = body.scrollTop;
   ({ char: pChar, bag: pBag, skills: pSkills, quests: pQuests, map: pMap, sys: pSys, npc: pNpc })[panelKind]();
@@ -292,8 +295,73 @@ function renderPanel() {
 const slotTile = (it, act, data = '', extra = '') => {
   if (!it) return `<button class="slot empty" data-act="${act}" ${data}>${extra}</button>`;
   const bad = it.type === 'gear' && !canEquip(it, G.s);
-  return `<button class="slot r-${it.rarity || 'white'} ${bad ? 'bad' : ''}" data-act="${act}" ${data} aria-label="${esc(itemName(it))}">${ico(it)}${it.plus ? `<span class="pl">+${it.plus}</span>` : ''}${it.qty > 1 ? `<span class="qt">${it.qty}</span>` : ''}</button>`;
+  return `<button class="slot r-${it.rarity || 'white'} ${bad ? 'bad' : ''}" data-act="${act}" ${data} aria-label="${esc(itemName(it))}">${ico(it)}${it.plus ? `<span class="pl">+${it.plus}</span>` : ''}${it.qty > 1 ? `<span class="qt">${it.qty}</span>` : ''}${act === 'eqview' ? '' : upMark(it)}${it.locked ? '<span class="lck">🔒</span>' : ''}</button>`;
 };
+// ---- bulk sell (G.bulkSellPreview / G.bulkSell when present, local fallback otherwise) ----
+const bulk = { open: false, r: { white: true, green: false, blue: false }, keep: true };
+const bulkOpts = () => ({ rarities: Object.keys(bulk.r).filter((k) => bulk.r[k]), excludeUpgrades: bulk.keep });
+const findIt = (u) => typeof u === 'object' ? u : [...G.s.bag, ...Object.values(G.s.equip)].find((x) => x && x.uid === u);
+function bulkPreview() {
+  if (G.bulkSellPreview) {
+    try { const r = G.bulkSellPreview(bulkOpts()); const items = (Array.isArray(r) ? r : r?.items || []).map(findIt).filter(Boolean); return { items, gold: r?.gold ?? items.reduce((n, it) => n + itemValue(it) * (it.qty || 1), 0) }; } catch { /* fall back */ }
+  }
+  const items = G.s.bag.filter((it) => it && it.type === 'gear' && !it.locked && bulk.r[it.rarity] && !(bulk.keep && upInfo(it)?.better));
+  return { items, gold: items.reduce((n, it) => n + itemValue(it), 0) };
+}
+function bulkSheet() {
+  if (!bulk.open) return '';
+  const pv = bulkPreview();
+  const chip = (k, l, c) => `<button class="rchk ${bulk.r[k] ? 'on' : ''}" data-act="bulkr" data-r="${k}"><i style="background:${c}"></i>${l}</button>`;
+  return `<div class="bulk"><div class="row"><b class="cz" style="color:var(--gold2)">Bulk sell</b><span class="soft" style="font-size:11px;margin-left:auto">Equipped and 🔒 locked items are never sold</span></div>
+    <div class="row" style="margin:6px 0">${chip('white', 'Normal', '#e6e1d6')}${chip('green', 'Fine', '#5fd068')}${chip('blue', 'Set', '#4fa3ff')}</div>
+    <div class="row"><button class="rchk ${bulk.keep ? 'on' : ''}" data-act="bulkkeep"><i style="background:#5ad84a"></i>Keep possible upgrades ▲</button></div>
+    <div class="bprev">${pv.items.length ? pv.items.map((it) => `<span class="slot r-${it.rarity}">${ico(it)}</span>`).join('') : '<span class="soft" style="font-size:12px">Nothing matches.</span>'}</div>
+    <div class="row"><span>${pv.items.length} item${pv.items.length === 1 ? '' : 's'} · <b class="gold">${gi('coin')} ${fmt(pv.gold)}g</b></span><button class="btn pri sm" data-act="bulkgo" style="margin-left:auto" ${pv.items.length ? '' : 'disabled'}>Sell ${pv.items.length}</button><button class="btn sm" data-act="bulkopen">Cancel</button></div></div>`;
+}
+// ---- auto-play quest prompt ----
+let aqCur = null;
+function aqDo(k) { const c = aqCur; aqCur = null; $('aqCard')?.remove(); try { c?.[k]?.(); } catch (e) { console.warn(e); } }
+function showAutoQuestPrompt(o) {
+  aqCur = o; $('aqCard')?.remove();
+  const qid = typeof o.quest === 'string' ? o.quest : o.quest?.id, Q = D.QUESTS[qid] || o.quest || {};
+  const npcId = typeof o.npc === 'string' ? o.npc : o.npc?.id || Q.giver, N = D.NPCS[npcId];
+  const por = npcId && D.NPCS[npcId] ? npcPortrait(npcId) : '';
+  document.getElementById('hud').insertAdjacentHTML('beforeend', `<div id="aqCard"><div class="aqh">${por ? `<img src="${por}" alt="">` : ''}<div><small>${N ? esc(N.name) + ' offers' : 'New quest'}</small><b>${esc(Q.name || 'Quest')}</b><small>Lv ${Q.lvl || '?'}${Q.main ? ' · Main story' : Q.repeat ? ' · Repeatable' : ''}</small></div></div>
+    ${Q.reward ? rewardChips(Q) : ''}<div class="row aqb"><button class="btn pri sm" data-act="aqok">Accept</button><button class="btn sm" data-act="aqskip">Skip</button>${o.acceptAll && (o.more == null || o.more > 0) ? `<button class="btn sm" data-act="aqall">Accept all${o.more ? ` (${o.more + 1})` : ''}</button>` : ''}</div></div>`);
+  $('aqCard').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
+}
+G.onAutoQuestPrompt = showAutoQuestPrompt;
+
+// ---- upgrade indicator (G.upgradeScore when present, else a gear-score comparison) ----
+function upInfo(it) {
+  if (!it || it.type !== 'gear' || !G.s) return null;
+  if (it.cls && it.cls !== G.s.cls) return null;
+  let r = null;
+  if (G.upgradeScore) { try { r = G.upgradeScore(it); } catch { r = null; } }
+  if (!r) {
+    const eq = G.s.equip, slot = it.slot === 'ring' ? (!eq.ring1 ? 'ring1' : !eq.ring2 ? 'ring2' : (gearScore(eq.ring1) <= gearScore(eq.ring2) ? 'ring1' : 'ring2')) : it.slot;
+    const cur = eq[slot]; if (cur === it) return null;
+    const a = gearScore(it), b = cur ? gearScore(cur) : 0;
+    r = { better: a > b * 1.02 + 0.5, worse: a < b * 0.98, delta: a - b };
+  }
+  if (typeof r === 'number') r = { better: r > 0, worse: r < 0, delta: r };
+  if (r.relevant === false) return null;
+  const low = r.levelOk === false || !!r.upgradeAt || (it.lvl || 1) > G.s.level;
+  return { better: !!(r.better || r.upgradeAt), worse: r.worse != null ? !!r.worse && !r.better : (r.delta < 0 && !r.better && !r.upgradeAt), low, at: r.upgradeAt || it.lvl, delta: r.delta };
+}
+function upMark(it) {
+  const u = upInfo(it); if (!u) return '';
+  if (u.better) return u.low ? `<span class="upm low" title="Upgrade at level ${u.at}">▲<small>Lv${u.at}</small></span>` : '<span class="upm" title="Upgrade">▲</span>';
+  if (u.worse) return '<span class="upm dn">▼</span>';
+  return '';
+}
+// ---- item lock ----
+function toggleLock(it) {
+  const before = !!it.locked;
+  if (G.toggleLock) { try { G.toggleLock(it.uid); } catch {} }
+  if (!!it.locked === before) it.locked = !before;
+  G.toast(it.locked ? `🔒 Locked ${itemName(it)} (won't be sold or destroyed)` : `Unlocked ${itemName(it)}`);
+}
 
 // ---- character ----
 function pChar() {
@@ -387,12 +455,28 @@ function setBox(S, n) {
 }
 
 // ---- bag ----
+let bagPage = 0;
+const BAG_PAGE = 32;
+function bagGrid(act, extra = '') {
+  const s = G.s, pages = Math.max(1, Math.ceil(s.bag.length / BAG_PAGE));
+  if (bagPage >= pages) bagPage = 0;
+  const tabs = pages > 1 ? `<div class="bagtabs">${Array.from({ length: pages }, (_, p) => { const sl = s.bag.slice(p * BAG_PAGE, (p + 1) * BAG_PAGE); return `<button class="bagtab ${p === bagPage ? 'on' : ''}" data-act="bagpage" data-p="${p}">${gi('bag')} Bag ${p + 1} <small>${sl.filter(Boolean).length}/${sl.length}</small></button>`; }).join('')}</div>` : '';
+  const from = bagPage * BAG_PAGE;
+  return tabs + `<div class="grid bagswipe">${s.bag.slice(from, from + BAG_PAGE).map((it, k) => slotTile(it, act, `data-i="${from + k}" ${extra}`)).join('')}</div>`;
+}
+function bindBagSwipe() {
+  const g = document.querySelector('#pBody .bagswipe'); if (!g || G.s.bag.length <= BAG_PAGE) return;
+  let x0 = null;
+  g.addEventListener('pointerdown', (e) => { x0 = e.clientX; });
+  g.addEventListener('pointerup', (e) => { if (x0 == null) return; const dx = e.clientX - x0; x0 = null; const pages = Math.ceil(G.s.bag.length / BAG_PAGE); if (Math.abs(dx) > 60) { bagPage = (bagPage + (dx < 0 ? 1 : -1) + pages) % pages; renderPanel(); } });
+}
 function pBag() {
   const s = G.s;
   setPanel(`${gi('bag')} Bag <span class="soft" style="font-size:13px;font-family:'Nunito Sans'">${s.bag.filter(Boolean).length}/${s.bag.length}</span>`, `
     <div class="row" style="margin-bottom:10px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span><span class="pill">${ii({ type: 'cons', key: 'shard' })} ${G.count('cons', 'shard')} Forge Shards</span><span class="soft" style="font-size:12px">Tap an item to use or equip it.</span></div>
-    <div class="grid">${s.bag.map((it, i) => slotTile(it, 'bagview', `data-i="${i}"`)).join('')}</div>
-    <div class="row" style="margin-top:12px"><button class="btn sm" data-act="sortbag">Sort</button></div>`);
+    ${bagGrid('bagview')}
+    <div class="row" style="margin-top:12px"><button class="btn sm" data-act="sortbag">Sort</button><span class="soft" style="font-size:11px"><b class="up">▲</b> upgrade · <b style="color:#9a9a9a">▲Lv</b> upgrade at that level · 🔒 locked</span></div>`);
+  bindBagSwipe();
 }
 
 // ---- skills ----
@@ -497,22 +581,11 @@ function rewardText(q) {
 
 // ---- map ----
 function pMap() {
-  const Z = G.Z;
-  setPanel(`${gi('map')} ${esc(Z.name)}`, `<canvas id="bigmap" width="600" height="600" style="width:min(100%,460px);aspect-ratio:1;display:block;margin:0 auto;border-radius:12px;border:1px solid var(--line);background:#0006"></canvas>
-    <div class="sect">World</div>
-    <div class="list">${Object.entries(D.ZONES).map(([k, z]) => { const known = G.s.discovered.includes(k); return `<div class="li" style="${k === G.s.zone ? 'border-color:#e0b25a' : ''}${known ? '' : ';opacity:.5'}"><div class="ic">${{ town: '🏘️', field: '🌲', dungeon: '💀', pvp: '⚔️' }[z.kind]}</div><div class="tx"><b>${known ? esc(z.name) : '???'}</b><small>Level ${z.lvl} · ${{ town: 'Town (safe)', field: 'Hunting grounds', dungeon: 'Dungeon · boss respawns every 15–20 min', pvp: 'PvP zone' }[z.kind]}</small></div></div>`; }).join('')}</div>`);
-  const cv = $('bigmap'), x = cv.getContext('2d'), W = 600;
-  const size = Z.kind === 'dungeon' ? 160 : Z.size, cx = Z.kind === 'dungeon' ? avg(Z.rooms.map((r) => r[0])) : 0, cz = Z.kind === 'dungeon' ? avg(Z.rooms.map((r) => r[1])) : 0;
-  const sc = W / size, to = (wx, wz) => [(wx - cx) * sc + W / 2, (wz - cz) * sc + W / 2];
-  x.fillStyle = '#' + Z.ground[0].toString(16).padStart(6, '0'); x.globalAlpha = 0.5; x.fillRect(0, 0, W, W); x.globalAlpha = 1;
-  if (Z.kind === 'dungeon') { x.strokeStyle = '#8a7a60'; x.lineWidth = 5.6 * sc; for (let i = 1; i < Z.rooms.length; i++) { x.beginPath(); x.moveTo(...to(Z.rooms[i - 1][0], Z.rooms[i - 1][1])); x.lineTo(...to(Z.rooms[i][0], Z.rooms[i][1])); x.stroke(); } x.fillStyle = '#8a7a60'; Z.rooms.forEach(([a, b, r]) => { x.beginPath(); x.arc(...to(a, b), r * sc, 0, 7); x.fill(); }); const br = Z.rooms[Z.boss.room]; label(x, ...to(br[0], br[1]), '💀 ' + D.MONSTERS[Z.boss.key].name, '#d08aff'); }
-  x.font = 'bold 15px system-ui'; x.textAlign = 'center';
-  (Z.spawns || []).forEach(([k, a, b, n, sx, sz, r]) => { x.fillStyle = '#ff4a3a33'; x.beginPath(); x.arc(...to(sx, sz), r * sc, 0, 7); x.fill(); label(x, ...to(sx, sz), `${D.MONSTERS[k].name} ${a}-${b}`, '#ffb0a0'); });
-  (Z.elites || []).forEach(([k, lv, ex, ez]) => label(x, ...to(ex, ez), `⭐ ${D.MONSTERS[k].name} (Elite ${lv})`, '#ffd84a'));
-  G.world.portals.forEach((p) => { x.fillStyle = '#c87aff'; x.beginPath(); x.arc(...to(p.pos.x, p.pos.z), 8, 0, 7); x.fill(); label(x, to(p.pos.x, p.pos.z)[0], to(p.pos.x, p.pos.z)[1] - 14, '🌀 ' + p.label, '#e0c0ff'); });
-  (Z.npcs || []).forEach((n) => { x.fillStyle = '#ffd54f'; x.beginPath(); x.arc(...to(n.x, n.z), 6, 0, 7); x.fill(); if (Z.kind !== 'town') label(x, to(n.x, n.z)[0], to(n.x, n.z)[1] + 20, D.NPCS[n.id].name, '#ffe9a8'); });
-  if (Z.kind === 'town') (Z.npcs || []).forEach((n) => label(x, to(n.x, n.z)[0], to(n.x, n.z)[1] + 18, D.NPCS[n.id].title, '#ffe9a8'));
-  const [px, pz] = to(G.p.pos.x, G.p.pos.z); x.fillStyle = '#9fe0ff'; x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.arc(px, pz, 9, 0, 7); x.fill(); x.stroke();
+  if (panelTab !== 'world') panelTab = 'local';
+  const Z = G.Z, cb = (m) => { if (m === 'close') closePanel(); else renderPanel(); };
+  setPanel(`${gi('map')} ${panelTab === 'world' ? 'World of Embervale' : esc(Z.name)}`, panelTab === 'world' ? MAP.worldMapHtml() : MAP.localMapHtml(), [['local', `${gi('map')} Local`], ['world', `${gi('travel')} World`]]);
+  $('panel').classList.add('mapmode');
+  if (panelTab === 'world') MAP.mountWorldMap(cb); else MAP.mountLocalMap(cb);
 }
 const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 function label(x, a, b, t, c) {
@@ -536,7 +609,7 @@ function autoPlaySettings(st) {
     ${pick('autoHpPct', [25, 40, 55, 70], '%')}
     ${pick('autoRadius', [15, 30, 45, 60], 'm')}
     <div class="row"><span class="aplab">Use skills</span><button class="btn sm ${st.autoSkills ? 'pri' : ''}" data-act="apset" data-k="autoSkills">${st.autoSkills ? 'On' : 'Off'}</button></div>
-    ${tog('autoSpendPoints', 'Spend new points')}${tog('autoRestock', 'Restock potions in town')}${tog('autoRevive', 'Revive and resume')}`;
+    ${tog('autoAcceptQuests', 'Auto-accept quests')}${tog('autoSpendPoints', 'Spend new points')}${tog('autoRestock', 'Restock potions in town')}${tog('autoRevive', 'Revive and resume')}`;
 }
 // ---- system ----
 function pSys() {
@@ -597,9 +670,10 @@ function renderItemView() {
   if (o.from === 'bag') {
     if (it.type === 'gear') btn.push(`<button class="btn pri" data-act="equip" ${canEquip(it, s) ? '' : 'disabled'}>Equip</button>`);
     if (it.type === 'cons' && !D.CONSUMABLES[it.key].mat) btn.push(`<button class="btn pri" data-act="use">Use</button>`);
-    if (o.npc && G.npcSells) btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
+    if (o.npc && G.npcSells && !it.locked) btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
-    if (it.type !== 'quest') btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`);
+    if (it.type === 'gear') btn.push(`<button class="btn" data-act="lock">${it.locked ? '🔓 Unlock' : '🔒 Lock'}</button>`);
+    if (it.type !== 'quest' && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`);
   } else if (o.from === 'equip') {
     btn.push(`<button class="btn" data-act="unequip">Unequip</button>`);
   } else if (o.from === 'shop' || o.from === 'honor') {
@@ -694,7 +768,7 @@ function stockFor(kind) {
   }
   return npcStock[key];
 }
-const shopList = (list, from) => `<div class="list">${list.map((it, i) => `<div class="li"><div class="ic slot r-${it.rarity}">${ico(it)}</div><div class="tx"><b style="color:${D.RARITY[it.rarity].color}">${esc(itemName(it))}</b><small>Lv ${it.lvl} · ${it.dmg ? it.dmg + ' dmg' : it.armor ? it.armor + ' armor' : Object.entries(it.buffs).map(([k, v]) => `+${v}${D.BUFFS[k][3]} ${D.BUFFS[k][0]}`).join(', ') || Object.entries(it.stats).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' ')}</small></div><button class="btn sm" data-act="shopview" data-i="${i}" data-from="${from}">${fmt(from === 'honor' ? it.cost : itemValue(it) * 4)}${from === 'honor' ? ' ' + gi('honor') : ' ' + gi('coin')}</button></div>`).join('')}</div>`;
+const shopList = (list, from) => `<div class="list">${list.map((it, i) => `<div class="li"><div class="ic slot r-${it.rarity}">${ico(it)}${upMark(it)}</div><div class="tx"><b style="color:${D.RARITY[it.rarity].color}">${esc(itemName(it))}</b><small>Lv ${it.lvl} · ${it.dmg ? it.dmg + ' dmg' : it.armor ? it.armor + ' armor' : Object.entries(it.buffs).map(([k, v]) => `+${v}${D.BUFFS[k][3]} ${D.BUFFS[k][0]}`).join(', ') || Object.entries(it.stats).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' ')}</small></div><button class="btn sm" data-act="shopview" data-i="${i}" data-from="${from}">${fmt(from === 'honor' ? it.cost : itemValue(it) * 4)}${from === 'honor' ? ' ' + gi('honor') : ' ' + gi('coin')}</button></div>`).join('')}</div>`;
 function tGear() { return `<p class="soft" style="font-size:12px;margin-top:0">Fresh stock for your level. Better gear drops in the wild and in dungeons.</p>` + shopList(stockFor('gear'), 'gear'); }
 function tJewels() { return `<p class="soft" style="font-size:12px;margin-top:0">Necklaces, earrings and rings for any class.</p>` + shopList(stockFor('jewels'), 'jewels'); }
 function tHonor() {
@@ -705,9 +779,10 @@ function tHonor() {
 function tSell() {
   const s = G.s;
   const junk = s.bag.filter((it) => it && it.type === 'gear' && it.rarity === 'white');
-  return `<div class="row" style="margin-bottom:8px"><button class="btn sm" data-act="selljunk" ${junk.length ? '' : 'disabled'}>Sell all Normal gear (${junk.length}) · ${fmt(junk.reduce((n, it) => n + itemValue(it), 0))}g</button></div>
-    <p class="soft" style="font-size:12px;margin:4px 0 8px">Tap an item in your bag to sell it.</p>
-    <div class="grid">${s.bag.map((it, i) => slotTile(it, 'bagview', `data-i="${i}" data-npc="1"`)).join('')}</div>`;
+  return `<div class="row" style="margin-bottom:8px"><button class="btn pri sm" data-act="bulkopen">${gi('coin')} Bulk sell…</button></div>
+    ${bulkSheet()}
+    <p class="soft" style="font-size:12px;margin:4px 0 8px">Tap an item in your bag to sell it. Locked items (🔒) are never bulk-sold.</p>
+    ${bagGrid('bagview', 'data-npc="1"')}`;
 }
 function tEnhance() {
   const s = G.s, sel = G._enhSel;
@@ -815,6 +890,20 @@ function act(a, d) {
     case 'aptoggle': if (G.autoPlay) G.toggleAutoPlay(false); else apStart(G.settings.autoMode !== 'hunt' && apQuestOK() ? 'quest' : 'hunt'); renderPanel(); return;
     case 'apmode': G.settings.autoMode = d.v; G.writeStore(); renderPanel(); return;
     case 'apset': { const k = d.k, v = G.settings[k]; G.settings[k] = typeof v === 'boolean' ? !v : +d.v; G.writeStore(); renderPanel(); return; }
+    case 'bagpage': bagPage = +d.p; renderPanel(); return;
+    case 'lock': toggleLock(sub.it); renderItemView(); return;
+    case 'bulkopen': bulk.open = !bulk.open; renderPanel(); return;
+    case 'bulkr': bulk.r[d.r] = !bulk.r[d.r]; renderPanel(); return;
+    case 'bulkkeep': bulk.keep = !bulk.keep; renderPanel(); return;
+    case 'bulkgo': { const pv = bulkPreview(); if (!pv.items.length) return; let res = null;
+      if (G.bulkSell) { try { res = G.bulkSell(bulkOpts()); } catch { res = null; } }
+      if (res && res.ok === false) { G.toast(res.reason || 'Cannot sell here.'); return; }
+      if (res == null) { let g = 0; pv.items.forEach((it) => { const i = s.bag.indexOf(it); if (i >= 0) { g += itemValue(it) * (it.qty || 1); s.bag[i] = null; } }); s.gold += g; res = { gold: g, count: pv.items.length }; G.saveNow?.(); }
+      const gold = typeof res === 'number' ? res : res.gold ?? pv.gold, n = res.sold ?? res.count ?? pv.items.length;
+      G.toast(`Sold ${n} item${n > 1 ? 's' : ''} for ${fmt(gold)}g`); bulk.open = false; renderPanel(); return; }
+    case 'aqok': aqDo('accept'); return;
+    case 'aqskip': aqDo('decline'); return;
+    case 'aqall': aqDo('acceptAll'); return;
     case 'autoatk': G.settings.autoAttack = !G.settings.autoAttack; G.writeStore(); renderPanel(); G.toast(`Auto-attack ${G.settings.autoAttack ? 'on' : 'off'}`); return;
     case 'autowalk': closePanel(); G.autoWalkQuest?.(d.id); return;
     case 'shadows': G.settings.shadows = !G.settings.shadows; G.writeStore(); G.applyQuality(); renderPanel(); return;
@@ -965,7 +1054,9 @@ export function disposePreview() {
 let tState = { mode: 'list', cls: 'fighter', sel: 0 };
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 function randomLook() { return { gender: Math.random() < 0.5 ? 'f' : 'm', hairStyle: rnd(HAIR_STYLES), hair: rnd(HAIR_COLORS), eyes: rnd(EYE_COLORS), seed: Math.floor(Math.random() * 60) }; }
+let synced = false; // cloud hero list refreshed once per title-screen visit
 export function showTitle() {
+  if (!synced) { synced = true; Promise.resolve(Net.syncHeroes?.()).then((changed) => { if (changed && !$('title').classList.contains('hidden')) renderTitle(); }).catch(() => {}); }
   if (/^#import=/.test(location.hash)) {
     const code = decodeURIComponent(location.hash.slice(8));
     history.replaceState(null, '', location.pathname + location.search);
@@ -978,13 +1069,13 @@ export function showTitle() {
   tState.sel = Math.min(tState.sel || 0, Math.max(0, chars.length - 1));
   renderTitle();
 }
-function startHero(s) { disposePreview(); G.startGame(s); }
+function startHero(s) { synced = false; disposePreview(); G.startGame(s); }
 function renderTitle() {
   const b = $('tbody'), chars = G.store.chars;
   if (tState.mode === 'list') {
     const cur = chars[tState.sel] || chars[0];
     b.innerHTML = `<div class="cwrap"><div class="pvbox" id="pvSlot"><div class="pvhint">drag to rotate</div><div class="pvname">${cur ? `${esc(cur.name)}<small>Level ${cur.level} ${esc(cTitle(cur))}</small>` : ''}</div></div>
-      <div class="cform"><h2>Choose your hero</h2>${chars.map((c, i) => { const por = snapshot(heroLook(c, { bare: true }), 'head', 60, 60); return `<div class="charrow ${i === tState.sel ? 'sel' : ''}" data-pick="${i}"><div class="ci">${por ? `<img src="${por}" alt="">` : `<img src="${crestURL(c.cls)}" alt="" style="width:80%;height:80%">`}</div><div class="meta"><b>${esc(c.name)}</b><small><img class="gi" src="${crestURL(c.cls, 48)}" alt=""> Level ${c.level} ${esc(cTitle(c))} · ${esc(D.ZONES[c.zone]?.name || 'Thornwick')}</small></div><button class="btn pri" data-play="${i}">Play</button><button class="btn sm bad" data-del="${i}" aria-label="Delete">✕</button></div>`; }).join('')}
+      <div class="cform"><h2>Choose your hero</h2>${chars.map((c, i) => { const por = snapshot(heroLook(c, { bare: true }), 'head', 60, 60); return `<div class="charrow ${i === tState.sel ? 'sel' : ''}" data-pick="${i}"><div class="ci">${por ? `<img src="${por}" alt="">` : `<img src="${crestURL(c.cls)}" alt="" style="width:80%;height:80%">`}</div><div class="meta"><b>${esc(c.name)}</b><small><img class="gi" src="${crestURL(c.cls, 48)}" alt=""> Level ${c.level} ${esc(cTitle(c))} · ${esc(D.ZONES[c.zone]?.name || 'Thornwick')} <span class="sbadge">${Net.syncBadgeHtml?.(c) || ''}</span></small></div><button class="btn pri" data-play="${i}">Play</button><button class="btn sm bad" data-del="${i}" aria-label="Delete">✕</button></div>`; }).join('')}
       ${chars.length < 4 ? '<button class="btn" id="tNew" style="width:100%;margin-top:4px">＋ Create a new hero</button>' : ''}<button class="btn sm" id="tXfer" style="width:100%;margin-top:8px">⇄ Transfer heroes (export / import)</button></div></div>`;
     if (cur) pvShow(heroLook(cur), $('pvSlot'));
     b.querySelectorAll('[data-pick]').forEach((x) => { x.onclick = () => { if (tState.sel === +x.dataset.pick) return; tState.sel = +x.dataset.pick; renderTitle(); }; });

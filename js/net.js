@@ -1,6 +1,6 @@
 // Online layer: Supabase accounts (email + password), cloud saves, telemetry, bug reports and live
 // tuning knobs. The sign-in UI lives in js/auth.js; this file has no UI.
-// SQL: supabase/schema.sql + supabase/schema_v2.sql. Setup: supabase/README-setup.md.
+// SQL: supabase/schema.sql + schema_v2.sql + schema_v3.sql (single active session, save_character). Setup: supabase/README-setup.md.
 import { state as G } from './items.js';
 
 export const SUPABASE_URL = 'https://weqhkwrqthnkaodjbzuf.supabase.co';
@@ -72,47 +72,126 @@ async function loadKnobs() {
   } catch (e) { console.warn('knobs:', e.message || e); }
 }
 
-// Pull this account's heroes and merge with the device store. Newest savedAt wins; local copies that
-// are newer (played offline) get pushed up. Heroes owned by a different account are parked.
+// ================= single active session + authoritative saves (schema_v3.sql) =================
+// Each tab has its own session id. Signing in / opening the game / entering the world "claims" the
+// account (account_sessions row). Saves go through the save_character RPC, which only accepts them
+// from the device holding the claim and only if they are not older than the cloud copy (save_seq).
+// A device that loses the claim is "kicked": it stops saving and auth.js shows a modal.
+const SESSION_ID = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => ((Math.random() * 16) | 0).toString(16));
+const DEVICE = (() => {
+  if (typeof navigator === 'undefined') return 'device';
+  const u = navigator.userAgent;
+  const os = /iPhone/.test(u) ? 'iPhone' : /iPad|Macintosh.*Mobile/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows PC' : /Mac OS X/.test(u) ? 'Mac' : /CrOS/.test(u) ? 'Chromebook' : /Linux/.test(u) ? 'Linux PC' : 'device';
+  const br = /Edg\//.test(u) ? 'Edge' : /OPR\//.test(u) ? 'Opera' : /Firefox\//.test(u) ? 'Firefox' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : '';
+  return br ? `${os} · ${br}` : os;
+})();
+let v3 = null;          // null = unknown, true = schema_v3 present, false = old schema (legacy direct upserts)
+let claimed = false, kicked = null, watchCh = null, pollT = null;
+const inflight = new Map(); // hero id -> promise of the save in flight (saves per hero are serialized)
+const kickListeners = new Set();
+const who = () => user || anon;
+const isMissingFn = (e) => /does not exist|schema cache|Could not find the function/i.test(e?.message || '');
+
+function syncInfo(id, info) { G.store.sync ||= {}; if (info) G.store.sync[id] = info; return G.store.sync[id]; }
+function stash(c, why) { if (!G.store) return; G.store.conflicts ||= []; G.store.conflicts.unshift({ at: Date.now(), why, hero: c }); G.store.conflicts.length = Math.min(G.store.conflicts.length, 6); }
+
+async function claim() {
+  const u = who(); if (!sb || !u) return false;
+  const { data, error } = await sb.rpc('claim_session', { p_session: SESSION_ID, p_device: DEVICE });
+  if (error) { if (isMissingFn(error)) { v3 = false; return false; } throw error; }
+  v3 = true; claimed = true; kicked = null; G.kicked = false;
+  watchClaim(u.id);
+  return data || true;
+}
+function stopWatch() {
+  try { if (watchCh) sb.removeChannel(watchCh); } catch {}
+  watchCh = null; clearInterval(pollT); pollT = null;
+}
+function watchClaim(uid) {
+  stopWatch();
+  try {
+    watchCh = sb.channel(`acct-${uid}-${SESSION_ID.slice(0, 8)}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'account_sessions', filter: `user_id=eq.${uid}` }, (p) => {
+        const r = p?.new; if (r && r.session_id && r.session_id !== SESSION_ID) kick('session', r);
+      }).subscribe();
+  } catch (e) { console.warn('realtime:', e); }
+  pollT = setInterval(checkClaim, 15e3);
+}
+async function checkClaim() {
+  const u = who(); if (!sb || !u || !claimed || kicked) return;
+  try {
+    const { data, error } = await sb.from('account_sessions').select('session_id,device,claimed_at').eq('user_id', u.id).maybeSingle();
+    if (!error && data && data.session_id !== SESSION_ID) kick('session', data);
+  } catch {}
+}
+if (typeof window !== 'undefined') addEventListener('visibilitychange', () => { if (!document.hidden) checkClaim(); });
+
+// Lost the claim (another device signed in) or the cloud save moved on (another device / support restore).
+function kick(reason, info) {
+  if (kicked) return;
+  kicked = { reason, device: info?.device || info?.saved_by || '', at: info?.claimed_at || info?.updated_at || null };
+  claimed = false;
+  // final save: whatever is pending goes to the server once; save_character only accepts it if this
+  // tab still held the claim and the save is not older than the cloud copy. Nothing after that.
+  const runs = [...saveTimers.values()]; saveTimers.clear(); runs.forEach((p) => { clearTimeout(p.t); p.run(); });
+  try { G.toggleAutoPlay?.(false); } catch {}
+  try { G.cancelAutoWalk?.(); } catch {}
+  G.kicked = true;
+  stopWatch();
+  for (const f of kickListeners) try { f(kicked); } catch (e) { console.warn(e); }
+}
+
+// Merge one cloud row into the device store. Cloud wins unless the local copy is newer AND continues
+// from the same cloud version (same saveSeq: e.g. played offline on this device). Returns the hero to use.
+function mergeRow(r, owner) {
+  const st = G.store; st.chars ||= [];
+  const cseq = +(r.save_seq ?? r.data?.saveSeq ?? 0) || 0;
+  const d = { ...r.data, id: r.id, saveSeq: cseq };
+  if (owner) d._owner = owner; else delete d._owner;
+  syncInfo(r.id, { at: r.updated_at || null, device: r.saved_by || r.data?.savedBy || '', seq: cseq });
+  const i = st.chars.findIndex((c) => c.id === r.id);
+  if (i < 0) { st.chars.push(d); return d; }
+  const L = st.chars[i];
+  if ((L.savedAt || 0) > (d.savedAt || 0) && (+L.saveSeq || 0) === cseq) { // fast-forward: push local
+    if (owner) L._owner = owner;
+    L.saveSeq = cseq; Net.saveChar(L, true); return L;
+  }
+  if ((L.savedAt || 0) > (d.savedAt || 0)) stash(L, 'older cloud copy kept: local copy diverged');
+  if (L === G.s) { Object.keys(L).forEach((k) => delete L[k]); Object.assign(L, d); return L; } // keep object identity
+  st.chars[i] = d; return d;
+}
+
+// Sign-in / title screen: ALWAYS read the cloud first; newest per the rule above.
 async function syncHeroes() {
-  if (!sb || !user || !G.store) return;
+  if (!sb || !user || !G.store) return false;
   const st = G.store; st.chars ||= []; st.parked ||= [];
   // un-park mine, park other accounts'
   const all = [...st.chars, ...st.parked.filter((c) => c._owner === user.id)];
   st.parked = st.parked.filter((c) => c._owner !== user.id);
   st.chars = [];
   for (const c of all) { if (c._owner && c._owner !== user.id && c._owner !== 'device') st.parked.push(c); else st.chars.push(c); }
-  const { data: rows, error } = await sb.from('characters').select('id,data,updated_at').eq('user_id', user.id);
+  const before = JSON.stringify(st.chars.map((c) => [c.id, c.savedAt, c.level]));
+  const { data: rows, error } = await sb.from('characters').select('*').eq('user_id', user.id);
   if (error) throw error;
   const cloudIds = new Set();
-  for (const r of rows || []) {
-    if (!r.data) continue;
-    cloudIds.add(r.id);
-    const d = { ...r.data, id: r.id, _owner: user.id };
-    const i = st.chars.findIndex((c) => c.id === r.id);
-    if (i < 0) st.chars.push(d);
-    else if ((d.savedAt || 0) >= (st.chars[i].savedAt || 0)) st.chars[i] = d;
-    else { st.chars[i]._owner = user.id; Net.saveChar(st.chars[i], true); } // local is newer
+  for (const r of rows || []) { if (!r.data) continue; cloudIds.add(r.id); mergeRow(r, user.id); }
+  for (const c of [...st.chars]) {
+    if (c._owner !== user.id || cloudIds.has(c.id)) continue;
+    if (v3 && (+c.saveSeq || 0) > 0) { stash(c, 'deleted on another device'); st.chars.splice(st.chars.indexOf(c), 1); } // was in the cloud, now gone
+    else Net.saveChar(c, true); // never uploaded (e.g. created right before a dropped connection)
   }
-  // mine locally but missing in the cloud (e.g. created right before a dropped connection): push
-  for (const c of st.chars) if (c._owner === user.id && !cloudIds.has(c.id)) Net.saveChar(c, true);
   G.writeStore?.();
+  return before !== JSON.stringify(st.chars.map((c) => [c.id, c.savedAt, c.level]));
 }
 
 // Guest (old anonymous) session: pull its cloud heroes into the device store, unowned, so they can be
 // kept by upgrading the guest in place, or copied into another account on log in.
 async function pullAnonHeroes() {
   if (!sb || !anon || !G.store) return;
-  const { data: rows, error } = await sb.from('characters').select('id,data,updated_at').eq('user_id', anon.id);
+  const { data: rows, error } = await sb.from('characters').select('*').eq('user_id', anon.id);
   if (error) throw error;
-  const st = G.store; st.chars ||= [];
-  for (const r of rows || []) {
-    if (!r.data) continue;
-    const d = { ...r.data, id: r.id }; delete d._owner;
-    const i = st.chars.findIndex((c) => c.id === r.id);
-    if (i < 0) st.chars.push(d);
-    else if ((d.savedAt || 0) > (st.chars[i].savedAt || 0)) st.chars[i] = { ...d, _owner: st.chars[i]._owner };
-  }
+  for (const r of rows || []) if (r.data) mergeRow(r, undefined);
   G.writeStore?.();
 }
 
@@ -122,29 +201,59 @@ async function afterLogin() {
     const w = await sb.rpc('whoami');
     me = w.error ? null : w.data;
   } catch { me = null; }
+  try { await claim(); } catch (e) { console.warn('claim:', e); }
   try { await syncHeroes(); } catch (e) { lastErr = e.message || String(e); console.warn('cloud heroes:', e); }
   sb.rpc('touch').then(() => {}, () => {}); lastTouch = Date.now();
-  Net.track('login', { ua: navigator.userAgent.slice(0, 120) });
+  Net.track('login', { ua: navigator.userAgent.slice(0, 120), device: DEVICE });
 }
 
-function guestSave(s, now) {
-  const p = saveTimers.get(s.id); if (p) clearTimeout(p.t);
-  const run = () => { saveTimers.delete(s.id); return upsertChar(s, anon).catch((e) => { lastErr = e.message || String(e); console.warn('guest save:', e); }); };
-  saveTimers.set(s.id, { t: setTimeout(run, now ? 0 : 1500), run });
+function reId(s) {
+  const old = s.id;
+  s.id = 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const i = G.store?.chars?.findIndex((c) => c.id === old);
+  if (i >= 0 && G.store.chars[i] !== s) G.store.chars[i].id = s.id;
+  s.saveSeq = 0; G.writeStore?.();
 }
+// One cloud save. Returns true when stored.
 async function upsertChar(s, as = user) {
+  if (v3 !== false) {
+    const call = () => sb.rpc('save_character', { p_id: s.id, p_data: s, p_session: SESSION_ID, p_base_seq: s.saveSeq == null ? null : +s.saveSeq || 0 });
+    let { data, error } = await call();
+    if (error && isMissingFn(error)) v3 = false;
+    else {
+      if (error) throw error;
+      if (data && data.conflict === 'owner' && as === user) { reId(s); ({ data, error } = await call()); if (error) throw error; }
+      if (data && data.ok) {
+        s.saveSeq = +data.seq; s.savedBy = DEVICE;
+        syncInfo(s.id, { at: data.saved_at || new Date().toISOString(), device: DEVICE, seq: +data.seq });
+        G.writeStore?.();
+        return true;
+      }
+      const c = data?.conflict || 'unknown';
+      if (c === 'session') kick('session', data);
+      else if (c === 'stale') { if (G.s && G.s.id === s.id) kick('stale', data); else syncInfo(s.id, { ...(syncInfo(s.id) || {}), conflict: true }); }
+      const e = new Error(`save refused (${c})`); e.conflict = c; throw e;
+    }
+  }
+  // legacy path (schema_v3 not installed yet)
   const row = { id: s.id, user_id: as.id, name: String(s.name || '?'), cls: String(s.cls || '?'), level: s.level | 0 || 1, data: s, updated_at: new Date().toISOString() };
   let { error } = await sb.from('characters').upsert(row);
-  if (error && as === user && /row-level security|violates|duplicate key/i.test(error.message)) {
-    // this id already belongs to another account (old anonymous save): give the hero a fresh id
-    const old = s.id;
-    s.id = 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-    const i = G.store?.chars?.findIndex((c) => c.id === old);
-    if (i >= 0 && G.store.chars[i] !== s) G.store.chars[i].id = s.id;
-    G.writeStore?.();
-    ({ error } = await sb.from('characters').upsert({ ...row, id: s.id, data: s }));
-  }
+  if (error && as === user && /row-level security|violates|duplicate key/i.test(error.message)) { reId(s); ({ error } = await sb.from('characters').upsert({ ...row, id: s.id, data: s })); }
   if (error) throw error;
+  syncInfo(s.id, { at: new Date().toISOString(), device: DEVICE });
+  return true;
+}
+function queueSave(s, now) {
+  const id = s.id, p = saveTimers.get(id);
+  if (p) clearTimeout(p.t);
+  const run = () => {
+    if (saveTimers.get(id)?.run === run) saveTimers.delete(id);
+    const prev = inflight.get(id) || Promise.resolve();
+    const next = prev.then(() => upsertChar(s, user || anon)).catch((e) => { if (!e?.conflict) { lastErr = e.message || String(e); console.warn('save:', e); } });
+    inflight.set(id, next); next.finally(() => { if (inflight.get(id) === next) inflight.delete(id); });
+    return next;
+  };
+  saveTimers.set(id, { t: setTimeout(run, now ? 0 : 1500), run });
 }
 
 export const Net = {
@@ -161,6 +270,42 @@ export const Net = {
   get mustReset() { return !!(user && me && me.must_reset); },
   get recentErrors() { return recentErrors.slice(); },
   get lastError() { return lastErr; },
+  get sessionId() { return SESSION_ID; },
+  get device() { return DEVICE; },
+  get kicked() { return kicked; },       // null, or {reason:'session'|'stale', device, at}
+  get claimed() { return claimed; },
+  onKick(f) { kickListeners.add(f); if (kicked) try { f(kicked); } catch {} return () => kickListeners.delete(f); },
+  // Take this account for this tab (sign-in, "Play here instead"). Other devices get kicked.
+  async claim() { try { return await claim(); } catch (e) { lastErr = e.message || String(e); return false; } },
+  // Re-read the account's heroes from the cloud (title screen). Resolves true if the list changed.
+  async syncHeroes() { try { return await syncHeroes(); } catch (e) { lastErr = e.message || String(e); return false; } },
+  // Before entering the world: claim the account and make sure we play the newest copy of this hero.
+  // Returns the hero object to play (may differ from the one passed in).
+  async beforePlay(s) {
+    const u = who(); if (!sb || !u || !s) return s;
+    if (kicked) return s;
+    if (s._owner && s._owner !== u.id) return s; // device-only hero
+    if (v3 !== false) try { await claim(); } catch (e) { console.warn('claim:', e); }
+    try {
+      const { data, error } = await sb.from('characters').select('*').eq('id', s.id);
+      const r = !error && data && data[0];
+      if (r && r.user_id === u.id && r.data) { const h = mergeRow(r, user ? user.id : undefined); G.writeStore?.(); return h; }
+    } catch (e) { console.warn('beforePlay:', e); }
+    return s;
+  },
+  // Small HTML badge for the hero list: "☁ synced 2 min ago · iPhone".
+  syncBadgeHtml(c) {
+    if (!sb || !c || !(user || anon)) return '';
+    if (c._owner === 'device') return '<span class="ev-sync" style="opacity:.75">💾 this device only</span>';
+    if (user && !c._owner) return '<span class="ev-sync" style="opacity:.75">💾 not in your account yet</span>';
+    const i = G.store?.sync?.[c.id], pend = saveTimers.has(c.id) || inflight.has(c.id);
+    if (pend) return '<span class="ev-sync">☁ saving…</span>';
+    if (!i) return '<span class="ev-sync" style="opacity:.75">☁ not synced yet</span>';
+    if (i.conflict) return '<span class="ev-sync" style="color:#ffb84a">☁ newer copy in the cloud</span>';
+    const t = i.at ? new Date(i.at) : null, m = t ? (Date.now() - t) / 6e4 : null;
+    const ago = m == null ? '' : m < 1.5 ? 'just now' : m < 60 ? `${Math.round(m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : t.toLocaleDateString();
+    return `<span class="ev-sync" title="Saved to the cloud${t ? ' ' + escapeHtml(t.toLocaleString()) : ''}${i.device ? ' from ' + escapeHtml(i.device) : ''}">☁ synced ${ago}${i.device ? ' · ' + escapeHtml(i.device) : ''}</span>`;
+  },
 
   // Creates the client and restores a remembered session (also completes email-confirmation and
   // password-recovery links). Never throws; leaves Net offline if Supabase can't be reached.
@@ -183,7 +328,7 @@ export const Net = {
       session = data?.session || null;
       const u = session?.user;
       if (isRealUser(u)) { user = u; await afterLogin(); }
-      else if (u?.is_anonymous) { anon = u; try { await pullAnonHeroes(); } catch (e) { console.warn('guest heroes:', e); } }
+      else if (u?.is_anonymous) { anon = u; try { await claim(); } catch (e) { console.warn('claim:', e); } try { await pullAnonHeroes(); } catch (e) { console.warn('guest heroes:', e); } }
       await loadKnobs();
       setInterval(loadKnobs, 10 * 60e3);
     } catch (e) { lastErr = e.message || String(e); console.warn('Supabase off:', e); sb = null; user = null; }
@@ -230,6 +375,7 @@ export const Net = {
   },
   async signOut() {
     await flush();
+    stopWatch(); claimed = false;
     try { await sb.auth.signOut(); } catch (e) { console.warn(e); }
     user = null; me = null; session = null;
   },
@@ -237,6 +383,7 @@ export const Net = {
   // Upload heroes that live only on this device into the account (they become this user's heroes).
   async uploadLocal(heroes) {
     let ok = 0; const errs = [];
+    if (v3 !== false && !claimed) { try { await claim(); } catch {} }
     const taken = new Set((G.store?.chars || []).filter((c) => c._owner === user.id && !heroes.includes(c)).map((c) => String(c.name).toLowerCase()));
     for (const s of heroes) {
       // name clash with a hero already in the account: add a number (Bane -> Bane2)
@@ -254,25 +401,23 @@ export const Net = {
 
   // ---- cloud saves ----
   saveChar(s, now) {
-    if (!sb || !s) return;
-    if (!user) { if (anon && !s._owner) guestSave(s, now); return; } // guest keeps saving to its own rows until it upgrades
+    if (!sb || !s || kicked) return; // a kicked device never saves again
+    if (!user) { if (anon && !s._owner) queueSave(s, now); return; } // guest keeps saving to its own rows until it upgrades
     if (s._owner && s._owner !== user.id) return; // device-only or another account's hero
     // play time: time between saves while playing (game saves every ~20 s), capped per gap
     const t = Date.now(), prev = lastSaveAt.get(s.id);
     if (G.s === s && prev && !now) s.playSec = Math.round((s.playSec || 0) + Math.min(60, (t - prev) / 1000));
     lastSaveAt.set(s.id, t);
     s._owner = user.id;
-    const id = s.id, p = saveTimers.get(id);
-    if (p) clearTimeout(p.t);
-    const run = () => { saveTimers.delete(id); return upsertChar(s).catch((e) => { lastErr = e.message || String(e); console.warn('save:', e); }); };
-    saveTimers.set(id, { t: setTimeout(run, now ? 0 : 1500), run });
+    queueSave(s, now);
   },
   // Run any debounced saves right away (before sign-out / page unload). Resolves when done.
   async flushSaves() {
     const runs = [...saveTimers.values()]; runs.forEach((p) => clearTimeout(p.t));
-    await Promise.all(runs.map((p) => p.run()));
+    await Promise.all([...runs.map((p) => p.run()), ...inflight.values()]);
   },
   deleteChar(s) {
+    if (kicked) return;
     if (sb && !user && anon && s && !s._owner) { sb.from('characters').delete().eq('id', s.id).then(() => {}, () => {}); return; }
     if (!sb || !user || !s || (s._owner && s._owner !== user.id)) return;
     sb.from('characters').delete().eq('id', s.id).then(({ error }) => { if (error) lastErr = error.message; }, () => {});
