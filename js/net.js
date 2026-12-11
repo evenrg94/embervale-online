@@ -2,8 +2,8 @@
 // With it on: each player signs in anonymously and their heroes are backed up to the
 // `characters` table (see supabase/schema.sql). Live multiplayer (seeing other players,
 // chat, real PvP) is the next step and plugs in here too.
-export const SUPABASE_URL = '';  // e.g. 'https://abcdefgh.supabase.co'
-export const SUPABASE_KEY = '';  // the "publishable" (anon) key, safe to put in the page
+export const SUPABASE_URL = 'https://weqhkwrqthnkaodjbzuf.supabase.co';
+export const SUPABASE_KEY = 'sb_publishable_sJWJHfcvHKBAuiwCDpc-aQ_GnGj1H3y'; // publishable key: safe to ship in the page
 
 let sb = null, user = null, saveTimer = null, lastErr = '';
 
@@ -12,7 +12,7 @@ export const Net = {
   async init() {
     if (!SUPABASE_URL || !SUPABASE_KEY) return;
     try {
-      const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
+      const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
       sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
       let { data } = await sb.auth.getSession();
       if (!data.session) { const r = await sb.auth.signInAnonymously(); if (r.error) throw r.error; data = r.data; }
