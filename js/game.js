@@ -441,6 +441,16 @@ function migrateChar(s) {
   while (s.hotbar.length < 8) s.hotbar.push(null);
   s.hotbar = s.hotbar.slice(0, 8).map((id) => (id && s.skills[id] && skillDef(id) ? id : null));
   if (!Object.keys(s.skills).length) { const first = treeOf(s.cls)[0].id; s.skills[first] = 1; s.hotbar[0] = first; }
+  // Story quests inserted into the main chain after a save was made (e.g. the dungeon-gate quests m3a/m3b, m5c, m7b):
+  // anything that comes before a main quest the hero already has active or done counts as done, so old saves aren't gated.
+  if (s.quests) {
+    s.quests.done ||= {}; s.quests.active ||= {};
+    const reached = Object.keys(s.quests.done).concat(Object.keys(s.quests.active)).filter((id) => D.QUESTS[id]?.main);
+    for (const id of reached) {
+      let pre = D.QUESTS[id].pre, guard = 0;
+      while (pre && D.QUESTS[pre] && guard++ < 50) { if (!s.quests.done[pre]) { s.quests.done[pre] = 1; delete s.quests.active[pre]; } pre = D.QUESTS[pre].pre; }
+    }
+  }
   s.v = 2;
   return s;
 }
@@ -2608,7 +2618,9 @@ function tick() {
 G.startGame = (s) => {
   G.s = s;
   // migrations / safety
-  G.normalizeChar(s); s.bossTimers ||= {}; s.honor ||= 0; s.honorB ||= {}; G.syncRank?.(); // second bag page etc.
+  G.normalizeChar(s); s.bossTimers ||= {}; s.honor ||= 0; s.honorB ||= {};
+  if (!s.honorMig) { if (s.honor > 0 && !Object.values(s.honorB).some((v) => v > 0)) s.honorB[bracketOf(s.level)] = s.honor; s.honorMig = 1; } // pre-bracket honor counts toward the current bracket's rank
+  G.syncRank?.(); // second bag page etc.
   migrateChar(s);
   G.p = null; G.buffs = []; G.cds = {};
   G.recalc();

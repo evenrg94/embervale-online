@@ -2,6 +2,10 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-11 — v0.10.1: Fix for older saves
+- Heroes from before the dungeon gates were added are no longer locked out of Mossgrave Barrow, the Forge or the Sepulcher: earlier story steps you skipped past are now counted as done.
+- Honor earned before PvP brackets now counts toward your bracket rank.
+
 ## 2026-12-11 — v0.10.0: PvP brackets, honor ranks, XP lock, dungeon gates, quest log
 - Quest log now has Active / Available / Completed tabs. Available lists every quest you can pick up, by zone, with a Go button; upcoming quests show greyed with their level.
 - Warfront PvP brackets (Lv 1–9 / 10–17 / 18–25 / 26–35) with honor ranks Recruit → Warlord and weekly / all-time leaderboards (Menu → Leaderboards).
