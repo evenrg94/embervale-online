@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.6: Pick any rarity for bulk sell and salvage
+- Bulk sell and Bulk salvage now let you pick each rarity: Normal, Fine, Unique, Rare and Raid. Unique, Rare and Raid items (including set, PvP and raid pieces) are only included when you pick them, and the button asks you to confirm.
+- "Keep possible upgrades" now protects upgrades of every rarity.
+- Auto-play still only ever sells Normal and Fine items.
+
 ## 2026-12-12 — v0.12.5: Jewelry buff tuning
 - Blue and orange jewelry bonuses (crit, damage, HP % and so on) are now stronger than green ones, not just more numerous.
 

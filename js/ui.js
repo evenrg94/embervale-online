@@ -21,7 +21,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.12.5';
+export const VERSION = 'v0.12.6';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -343,8 +343,12 @@ const slotTile = (it, act, data = '', extra = '') => {
   return `<button class="slot r-${it.rarity || 'white'} ${bad ? 'bad' : ''}" data-act="${act}" ${data} data-tip="${esc(it.uid || '')}" aria-label="${esc(itemName(it))}">${ico(it)}${it.plus ? `<span class="pl">+${it.plus}</span>` : ''}${it.qty > 1 ? `<span class="qt">${it.qty}</span>` : ''}${act === 'eqview' ? '' : upMark(it)}${it.locked ? '<span class="lck">🔒</span>' : ''}${it.unique && it.rarity === 'green' ? '<span class="ustb">★</span>' : ''}</button>`;
 };
 // ---- bulk sell (G.bulkSellPreview / G.bulkSell when present, local fallback otherwise) ----
-const bulk = { open: false, r: { white: true, green: false, blue: false }, keep: true, mode: 'sell' }; // mode 'salvage' in the bag
-const bulkOpts = () => ({ rarities: Object.keys(bulk.r).filter((k) => bulk.r[k]), excludeUpgrades: bulk.keep, keepRare: true });
+const bulk = { open: false, r: { white: true, green: false, unique: false, blue: false, orange: false }, keep: true, mode: 'sell', conf: false }; // mode 'salvage' in the bag
+const bulkOpts = () => ({ rarities: Object.keys(bulk.r).filter((k) => bulk.r[k]), excludeUpgrades: bulk.keep });
+const RAR_CHIPS = [['white', 'Normal', '#e6e1d6'], ['green', 'Fine', '#5fd068'], ['unique', 'Unique ★', '#ffd86a'], ['blue', 'Rare', '#4fa3ff'], ['orange', 'Raid', '#ff8a2a']];
+const rarChips = () => RAR_CHIPS.map(([k, l, c]) => `<button class="rchk ${bulk.r[k] ? 'on' : ''}" data-act="bulkr" data-r="${k}"><i style="background:${c}"></i>${l}</button>`).join('');
+const preciousN = (items) => items.filter((it) => G.isPreciousCat?.(G.itemCat?.(it))).length;
+const bulkBtn = (act, verb, n, items) => { const p = preciousN(items); return `<button class="btn ${bulk.conf && p ? 'bad' : 'pri'} sm" data-act="${act}" style="margin-left:auto" ${n ? '' : 'disabled'}>${bulk.conf && p ? `Confirm: ${verb} ${n} (${p} rare)` : `${verb} ${n}`}</button>`; };
 const findIt = (u) => typeof u === 'object' ? u : [...G.s.bag, ...Object.values(G.s.equip)].find((x) => x && x.uid === u);
 function bulkPreview() {
   if (G.bulkSellPreview) {
@@ -360,10 +364,10 @@ function bulkSheet(mode = 'sell') {
   const pv = bulkPreview();
   const chip = (k, l, c) => `<button class="rchk ${bulk.r[k] ? 'on' : ''}" data-act="bulkr" data-r="${k}"><i style="background:${c}"></i>${l}</button>`;
   return `<div class="bulk"><div class="row"><b class="cz" style="color:var(--gold2)">Bulk sell</b><span class="soft" style="font-size:11px;margin-left:auto">Equipped and 🔒 locked items are never sold</span></div>
-    <div class="row" style="margin:6px 0">${chip('white', 'Normal', '#e6e1d6')}${chip('green', 'Fine', '#5fd068')}${G.bulkSellPreview ? '' : chip('blue', 'Set', '#4fa3ff')}</div><div class="soft" style="font-size:11px;margin:-2px 0 4px">Unique (★), Rare (blue), Raid (orange), set and PvP items are always kept.</div>
+    <div class="row" style="margin:6px 0;flex-wrap:wrap;gap:4px">${rarChips()}</div><div class="soft" style="font-size:11px;margin:-2px 0 4px">Unique, Rare and Raid items (set, PvP and raid pieces too) are only included if you pick them, and ask you to confirm.</div>
     <div class="row"><button class="rchk ${bulk.keep ? 'on' : ''}" data-act="bulkkeep"><i style="background:#5ad84a"></i>Keep possible upgrades ▲</button></div>
     <div class="bprev">${pv.items.length ? pv.items.map((it) => `<span class="slot r-${it.rarity}">${ico(it)}</span>`).join('') : '<span class="soft" style="font-size:12px">Nothing matches.</span>'}</div>
-    <div class="row"><span>${pv.items.length} item${pv.items.length === 1 ? '' : 's'} · <b class="gold">${gi('coin')} ${fmt(pv.gold)}g</b></span><button class="btn pri sm" data-act="bulkgo" style="margin-left:auto" ${pv.items.length ? '' : 'disabled'}>Sell ${pv.items.length}</button><button class="btn sm" data-act="bulkopen">Cancel</button></div></div>`;
+    <div class="row"><span>${pv.items.length} item${pv.items.length === 1 ? '' : 's'} · <b class="gold">${gi('coin')} ${fmt(pv.gold)}g</b></span>${bulkBtn('bulkgo', 'Sell', pv.items.length, pv.items)}<button class="btn sm" data-act="bulkopen">Cancel</button></div></div>`;
 }
 // bulk salvage (bag): same filters as bulk sell, preview of total Forge Shards (G.bulkSalvagePreview / G.bulkSalvage)
 function salvageSheet() {
@@ -371,10 +375,10 @@ function salvageSheet() {
   const chip = (k, l, c) => `<button class="rchk ${bulk.r[k] ? 'on' : ''}" data-act="bulkr" data-r="${k}"><i style="background:${c}"></i>${l}</button>`;
   const sh = ii({ type: 'cons', key: 'shard' });
   return `<div class="bulk"><div class="row"><b class="cz" style="color:var(--gold2)">Bulk salvage</b><span class="soft" style="font-size:11px;margin-left:auto">Equipped and 🔒 locked items are never salvaged</span></div>
-    <div class="row" style="margin:6px 0">${chip('white', 'Normal', '#e6e1d6')}${chip('green', 'Fine', '#5fd068')}</div><div class="soft" style="font-size:11px;margin:-2px 0 4px">Unique (★), Rare (blue), Raid (orange), set and PvP items are salvaged one at a time from the item view.</div>
+    <div class="row" style="margin:6px 0;flex-wrap:wrap;gap:4px">${rarChips()}</div><div class="soft" style="font-size:11px;margin:-2px 0 4px">Unique, Rare and Raid items (set, PvP and raid pieces too) are only included if you pick them, and ask you to confirm.</div>
     <div class="row"><button class="rchk ${bulk.keep ? 'on' : ''}" data-act="bulkkeep"><i style="background:#5ad84a"></i>Keep possible upgrades ▲</button></div>
     <div class="bprev">${items.length ? items.map((it) => `<span class="slot r-${it.rarity}">${ico(it)}</span>`).join('') : '<span class="soft" style="font-size:12px">Nothing matches.</span>'}</div>
-    <div class="row"><span>${items.length} item${items.length === 1 ? '' : 's'} · <b>${sh} +${fmt(pv.shards)} Forge Shards</b></span><button class="btn pri sm" data-act="bulksgo" style="margin-left:auto" ${items.length ? '' : 'disabled'}>Salvage ${items.length}</button><button class="btn sm" data-act="bulksalv">Cancel</button></div></div>`;
+    <div class="row"><span>${items.length} item${items.length === 1 ? '' : 's'} · <b>${sh} +${fmt(pv.shards)} Forge Shards</b></span>${bulkBtn('bulksgo', 'Salvage', items.length, items)}<button class="btn sm" data-act="bulksalv">Cancel</button></div></div>`;
 }
 // ---- auto-play quest prompt ----
 let aqCur = null;
@@ -1093,16 +1097,16 @@ function act(a, d) {
     case 'apset': { const k = d.k, v = G.settings[k]; G.settings[k] = typeof v === 'boolean' ? !v : +d.v; G.writeStore(); renderPanel(); return; }
     case 'bagpage': bagPage = +d.p; renderPanel(); return;
     case 'lock': toggleLock(sub.it); renderItemView(); return;
-    case 'bulkopen': bulk.open = !(bulk.open && bulk.mode === 'sell'); bulk.mode = 'sell'; renderPanel(); return;
-    case 'bulksalv': bulk.open = !(bulk.open && bulk.mode === 'salvage'); bulk.mode = 'salvage'; renderPanel(); return;
-    case 'bulksgo': { const r = G.bulkSalvage?.(bulkOpts()); if (r?.ok) G.toast(`Salvaged ${r.salvaged} item${r.salvaged > 1 ? 's' : ''} · +${r.shards} Forge Shards`); else if (r) G.toast(r.reason || 'Nothing to salvage'); bulk.open = false; renderPanel(); return; }
+    case 'bulkopen': bulk.conf = false; bulk.open = !(bulk.open && bulk.mode === 'sell'); bulk.mode = 'sell'; renderPanel(); return;
+    case 'bulksalv': bulk.conf = false; bulk.open = !(bulk.open && bulk.mode === 'salvage'); bulk.mode = 'salvage'; renderPanel(); return;
+    case 'bulksgo': { { const pv0 = G.bulkSalvagePreview?.(bulkOpts()); const its = (pv0?.items || []).map(findIt).filter(Boolean); if (preciousN(its) && !bulk.conf) { bulk.conf = true; renderPanel(); return; } } bulk.conf = false; const r = G.bulkSalvage?.(bulkOpts()); if (r?.ok) G.toast(`Salvaged ${r.salvaged} item${r.salvaged > 1 ? 's' : ''} · +${r.shards} Forge Shards`); else if (r) G.toast(r.reason || 'Nothing to salvage'); bulk.open = false; renderPanel(); return; }
     case 'salvage': { const r = G.salvageItem?.(sub.it.uid, { confirm: sub.sconfirm === true }); if (!r) return;
       if (r.needConfirm) { sub.sconfirm = true; G.toast(`Tap Salvage again to break down ${esc(itemName(sub.it))} for ${r.shards} Forge Shards`); return; }
       if (!r.ok) { G.toast(r.reason || 'Cannot salvage'); return; }
       G.toast(`+${r.shards} Forge Shard${r.shards > 1 ? 's' : ''}`); sub = null; renderPanel(); return; }
-    case 'bulkr': bulk.r[d.r] = !bulk.r[d.r]; renderPanel(); return;
-    case 'bulkkeep': bulk.keep = !bulk.keep; renderPanel(); return;
-    case 'bulkgo': { const pv = bulkPreview(); if (!pv.items.length) return; let res = null;
+    case 'bulkr': bulk.r[d.r] = !bulk.r[d.r]; bulk.conf = false; renderPanel(); return;
+    case 'bulkkeep': bulk.keep = !bulk.keep; bulk.conf = false; renderPanel(); return;
+    case 'bulkgo': { const pv = bulkPreview(); if (!pv.items.length) return; if (preciousN(pv.items) && !bulk.conf) { bulk.conf = true; renderPanel(); return; } bulk.conf = false; let res = null;
       if (G.bulkSell) { try { res = G.bulkSell(bulkOpts()); } catch { res = null; } }
       if (res && res.ok === false) { G.toast(res.reason || 'Cannot sell here.'); return; }
       if (res == null) { let g = 0; pv.items.forEach((it) => { const i = s.bag.indexOf(it); if (i >= 0) { g += itemValue(it) * (it.qty || 1); s.bag[i] = null; } }); s.gold += g; res = { gold: g, count: pv.items.length }; G.saveNow?.(); }
