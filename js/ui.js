@@ -21,7 +21,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.12.7';
+export const VERSION = 'v0.12.8';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -735,6 +735,7 @@ function pSys() {
     <div class="row">${['low', 'medium', 'high'].map((q) => `<button class="btn sm ${st.quality === q ? 'pri' : ''}" data-act="quality" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}
     <button class="btn sm ${st.shadows ? 'pri' : ''}" data-act="shadows">Shadows: ${st.shadows ? 'On' : 'Off'}</button>
     <button class="btn sm ${st.newModels ? 'pri' : ''}" data-act="newModels">New character models (beta): ${st.newModels ? 'On' : 'Off'}</button></div>
+    ${Net.role === 'owner' ? `<div class="row"><button class="btn sm ${st.oneHit ? 'bad' : ''}" data-act="oneHit">👑 Owner: 1-hit kill ${st.oneHit ? 'ON' : 'Off'}</button><span class="soft" style="font-size:11px">Only you see this. Warfront honor isn't submitted while it's on.</span></div>` : ''}
     <p class="soft" style="font-size:12px">If the game feels slow on your phone, choose Low and turn shadows off.</p>
     <div class="sect">Gameplay</div>
     <div class="row"><button class="btn sm ${st.autoAttack ? 'pri' : ''}" data-act="autoatk">Auto-attack: ${st.autoAttack ? 'On' : 'Off'}</button></div>
@@ -1134,6 +1135,7 @@ function act(a, d) {
     case 'autoatk': G.settings.autoAttack = !G.settings.autoAttack; G.writeStore(); renderPanel(); G.toast(`Auto-attack ${G.settings.autoAttack ? 'on' : 'off'}`); return;
     case 'autowalk': closePanel(); G.autoWalkQuest?.(d.id); return;
     case 'shadows': G.settings.shadows = !G.settings.shadows; G.writeStore(); G.applyQuality(); renderPanel(); return;
+    case 'oneHit': if (Net.role !== 'owner') return; G.settings.oneHit = !G.settings.oneHit; G.writeStore(); G.toast(G.settings.oneHit ? '👑 1-hit kill ON' : '1-hit kill off'); renderPanel(); return;
     case 'newModels': G.settings.newModels = !G.settings.newModels; G.writeStore(); G.rebuildPlayer?.(); renderPanel(); return;
     case 'savenow': G.saveNow(); G.toast('Saved.'); return;
     case 'xfer': G.saveNow(); transferDialog(); return;

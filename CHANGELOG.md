@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.8: Owner test tool
+- Owner account only: Settings has a 1-hit kill toggle for testing. Warfront honor isn't submitted while it's on.
+
 ## 2026-12-12 — v0.12.7: Raid boss stays until slain
 - Emberwyrm Vyrnax now stays awake until he is killed. After a kill he sleeps 24 hours, then wakes and waits again. No more 20-minute windows.
 - Admin portal (Tuning tab): buttons to respawn the raid boss and all dungeon bosses for every player.

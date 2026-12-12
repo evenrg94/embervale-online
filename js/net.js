@@ -317,6 +317,7 @@ export const Net = {
       if (s._owner && s._owner !== u.id) return { ok: false, error: 'not your hero' };
       bracket = +bracket || bracketOf(s.level | 0);
       amount = Math.round(+amount || 0);
+      if (G.oneHitOn?.()) return { ok: false, error: 'owner 1-hit mode: honor not submitted' };
       if (amount <= 0) return { ok: false, error: 'bad amount' };
       // the hero must exist in the cloud first: push any pending save now
       const p = saveTimers.get(s.id); if (p) { clearTimeout(p.t); p.run(); }
