@@ -266,8 +266,53 @@ export const ACC_RARITY = {
 };
 // slot themes for accessory buffs
 export const ACC_THEMES = { necklace: ['hpPct', 'mpPct', 'hpRegen'], earring: ['crit', 'critDmg', 'atkSpd'], ring: ['dmgPct', 'dr', 'mpRegen'] };
+
+// ---------- BUILD FOCUS (tools/DESIGN-builds.md) ----------
+// Item score = sum(value x weight). BUILD_BASE = balanced weight per unit for each class (primary stats per point, dmg/armor/res per point,
+// block/buffs per %/point); BUILD_FOCUS multiplies weight categories for PvE / PvP. BUILD_WEIGHTS[cls][focus] is derived (rebuildBuildWeights).
+// Knobs: bw_<cls>_<key> (base weight), bf_<focus>_<category> (multiplier), bp_<cls>_<focus>_<stat> (point split %).
+export const FOCUSES = { pve: { name: 'PvE', desc: 'Kill speed and sustain: main stat, damage, attack speed, regen.' },
+  pvp: { name: 'PvP', desc: 'Burst and survival: crit, HP, damage reduction, Resist vs skills, block.' },
+  balanced: { name: 'Balanced', desc: 'A middle weighting of both.' } };
+export const BUILD_BASE = {
+  fighter: { str: 2.6, end: 1.7, dex: 0.8, spr: 0.3, int: 0, dmg: 1.6, armor: 0.7, res: 0.5, block: 0.8, crit: 1.0, critDmg: 0.4, atkSpd: 1.8, dmgPct: 1.9, dr: 1.5, hpPct: 1.3, mpPct: 0.2, hpRegen: 0.5, mpRegen: 0.4 },
+  cleric: { str: 2.0, spr: 2.0, end: 1.6, dex: 0.5, int: 0, dmg: 1.3, armor: 0.6, res: 0.6, block: 0.8, crit: 0.9, critDmg: 0.3, atkSpd: 1.4, dmgPct: 1.5, dr: 1.5, hpPct: 1.3, mpPct: 0.6, hpRegen: 0.7, mpRegen: 1.0 },
+  archer: { str: 2.4, dex: 2.0, end: 1.1, spr: 0.4, int: 0, dmg: 1.5, armor: 0.5, res: 0.5, block: 0, crit: 1.4, critDmg: 0.7, atkSpd: 1.8, dmgPct: 1.9, dr: 1.3, hpPct: 1.1, mpPct: 0.3, hpRegen: 0.4, mpRegen: 0.5 },
+  mage: { int: 2.8, spr: 1.4, end: 1.2, dex: 0.4, str: 0, dmg: 1.6, armor: 0.4, res: 0.7, block: 0, crit: 1.0, critDmg: 0.4, atkSpd: 1.2, dmgPct: 2.0, dr: 1.4, hpPct: 1.2, mpPct: 0.8, hpRegen: 0.4, mpRegen: 1.2 },
+};
+export const BUILD_MISC = { move: 0.5, xpPct: 0.5, goldPct: 0.2 }; // same for every class/focus
+// weight categories (main = the class attack stat)
+export const BUILD_CAT = { main: 'offense', dmg: 'offense', dmgPct: 'offense', atkSpd: 'offense', crit: 'burst', critDmg: 'burst', end: 'defense', armor: 'defense', hpPct: 'defense', dr: 'defense', block: 'defense',
+  res: 'resist', hpRegen: 'sustain', mpRegen: 'sustain', mpPct: 'sustain', dex: 'dex', spr: 'support', str: 'offense', int: 'offense' };
+export const BUILD_FOCUS = {
+  pve: { offense: 1.2, burst: 1.0, defense: 0.8, resist: 0.6, sustain: 1.3, dex: 1.0, support: 1.1 },
+  pvp: { offense: 1.0, burst: 1.3, defense: 1.3, resist: 1.6, sustain: 0.6, dex: 1.2, support: 1.0 },
+  balanced: { offense: 1.1, burst: 1.15, defense: 1.05, resist: 1.1, sustain: 0.95, dex: 1.1, support: 1.05 },
+};
+// recommended stat-point split (% of free points) per class x focus
+export const BUILD_POINTS = {
+  fighter: { pve: { str: 60, end: 25, dex: 15 }, pvp: { str: 45, end: 40, dex: 15 }, balanced: { str: 50, end: 35, dex: 15 } },
+  cleric: { pve: { str: 35, spr: 45, end: 20 }, pvp: { str: 30, spr: 35, end: 35 }, balanced: { str: 35, spr: 40, end: 25 } },
+  archer: { pve: { str: 45, dex: 45, end: 10 }, pvp: { str: 40, dex: 35, end: 25 }, balanced: { str: 40, dex: 40, end: 20 } },
+  mage: { pve: { int: 65, spr: 25, end: 10 }, pvp: { int: 50, spr: 20, end: 30 }, balanced: { int: 55, spr: 25, end: 20 } },
+};
+export const BUILD_WEIGHTS = {};
+export function rebuildBuildWeights() {
+  for (const [cls, B] of Object.entries(BUILD_BASE)) {
+    BUILD_WEIGHTS[cls] = {};
+    for (const [f, M] of Object.entries(BUILD_FOCUS)) {
+      const W = { ...BUILD_MISC };
+      for (const [k, v] of Object.entries(B)) {
+        const cat = k === CLASSES[cls].atkStat ? 'offense' : k === 'spr' && cls === 'cleric' ? 'support' : BUILD_CAT[k] || 'offense';
+        W[k] = Math.round(v * (M[cat] ?? 1) * 100) / 100;
+      }
+      BUILD_WEIGHTS[cls][f] = W;
+    }
+  }
+}
+rebuildBuildWeights();
 export const NAMED_TUNE = {}; // named key -> { dmg, st } multipliers (uniques, ultra-rares, raid)
-export const GEAR_KNOB_RE = /^(gt|wr|wt|am|nw|ar)_/;
+export const GEAR_KNOB_RE = /^(gt|wr|wt|am|nw|ar|bw|bf|bp|eg)_/;
 export const ACC_FIELDS = ['res', 'st', 'nMin', 'nMax', 'nb'];
 export const RARITY_FIELDS = ['dmg', 'st', 'nMin', 'nMax', 'arm', 'block'];
 // keys for named weapons/shields: u_<boss>_<class|shield>, ultra/raid shields = their model key, raid weapons = raid_<class>
@@ -281,12 +326,16 @@ export function namedList() {
   return L;
 }
 let GEAR_DEF = null;
-const snapGear = () => JSON.parse(JSON.stringify({ AR: ACC_RARITY, T: GEAR_TUNE, R: WEAPON_RARITY, W: Object.fromEntries(Object.entries(WEAPON_TYPES).map(([a, b]) => [a, b.dmg])), A: CLASS_ARMOR_MULT }));
+const snapGear = () => JSON.parse(JSON.stringify({ EG: ENHANCE.statGain, BB: BUILD_BASE, BF: BUILD_FOCUS, BP: BUILD_POINTS, AR: ACC_RARITY, T: GEAR_TUNE, R: WEAPON_RARITY, W: Object.fromEntries(Object.entries(WEAPON_TYPES).map(([a, b]) => [a, b.dmg])), A: CLASS_ARMOR_MULT }));
 // default value for a gear knob key (null if the key is not a gear knob)
 export function gearDefault(key) {
   GEAR_DEF ||= snapGear();
-  const m = String(key).match(/^(gt|wr|wt|am|nw|ar)_(.+)$/); if (!m) return null;
+  const m = String(key).match(/^(gt|wr|wt|am|nw|ar|bw|bf|bp|eg)_(.+)$/); if (!m) return null;
   const [, p, rest] = m;
+  if (p === 'eg') { const [r, mm] = rest.split('_'); const g = GEAR_DEF.EG[r]; return g ? g[mm === 'max' ? 1 : 0] : null; }
+  if (p === 'bw') { const [c, ...k] = rest.split('_'); return GEAR_DEF.BB[c]?.[k.join('_')] ?? null; }
+  if (p === 'bf') { const [f, c] = rest.split('_'); return GEAR_DEF.BF[f]?.[c] ?? null; }
+  if (p === 'bp') { const [c, f, k] = rest.split('_'); return GEAR_DEF.BP[c]?.[f]?.[k] ?? null; }
   if (p === 'gt') return GEAR_DEF.T[rest] ?? null;
   if (p === 'ar') { const i = rest.lastIndexOf('_'), A = GEAR_DEF.AR[rest.slice(0, i)]; return A ? A[rest.slice(i + 1)] ?? null : null; }
   if (p === 'wt') return GEAR_DEF.W[rest] ?? null;
@@ -304,10 +353,18 @@ export function applyGearKnobs(k) {
   Object.assign(CLASS_ARMOR_MULT, GEAR_DEF.A);
   for (const x of Object.keys(NAMED_TUNE)) delete NAMED_TUNE[x];
   for (const r in ACC_RARITY) Object.assign(ACC_RARITY[r], GEAR_DEF.AR[r]);
+  for (const c in BUILD_BASE) Object.assign(BUILD_BASE[c], GEAR_DEF.BB[c]);
+  for (const r in ENHANCE.statGain) ENHANCE.statGain[r] = GEAR_DEF.EG[r].slice();
+  for (const f in BUILD_FOCUS) Object.assign(BUILD_FOCUS[f], GEAR_DEF.BF[f]);
+  for (const c in BUILD_POINTS) for (const f in BUILD_POINTS[c]) BUILD_POINTS[c][f] = { ...GEAR_DEF.BP[c][f] };
   for (const [key, raw] of Object.entries(k || {})) {
     const v = +raw; if (!Number.isFinite(v) || v < 0) continue;
-    const m = key.match(/^(gt|wr|wt|am|nw|ar)_(.+)$/); if (!m) continue;
+    const m = key.match(/^(gt|wr|wt|am|nw|ar|bw|bf|bp|eg)_(.+)$/); if (!m) continue;
     const [, p, rest] = m;
+    if (p === 'eg') { const [r, mm] = rest.split('_'), g = ENHANCE.statGain[r]; if (g) { g[mm === 'max' ? 1 : 0] = Math.round(v); if (g[1] < g[0]) g[1] = g[0]; } continue; }
+    if (p === 'bw') { const [c, ...kk] = rest.split('_'), k2 = kk.join('_'); if (BUILD_BASE[c] && k2 in BUILD_BASE[c]) BUILD_BASE[c][k2] = v; continue; }
+    if (p === 'bf') { const [f, c] = rest.split('_'); if (BUILD_FOCUS[f] && c in BUILD_FOCUS[f]) BUILD_FOCUS[f][c] = v; continue; }
+    if (p === 'bp') { const [c, f, k2] = rest.split('_'); if (BUILD_POINTS[c]?.[f]) BUILD_POINTS[c][f][k2] = v; continue; }
     if (p === 'ar') { const i = rest.lastIndexOf('_'), A = ACC_RARITY[rest.slice(0, i)], f = rest.slice(i + 1); if (A && f in A) A[f] = /^n/.test(f) ? Math.min(5, Math.round(v)) : v; continue; }
     if (p === 'gt') { if (rest in GEAR_TUNE) GEAR_TUNE[rest] = v; }
     else if (p === 'wt') { if (WEAPON_TYPES[rest]) WEAPON_TYPES[rest].dmg = v; }
@@ -319,6 +376,7 @@ export function applyGearKnobs(k) {
   for (const r in WEAPON_RARITY) { const n = WEAPON_RARITY[r].n; if (n[1] < n[0]) n[1] = n[0]; }
   for (const r in ACC_RARITY) { const A = ACC_RARITY[r]; if (A.nMax < A.nMin) A.nMax = A.nMin; A.nb = Math.min(3, Math.round(A.nb)); }
   GEAR_TUNE.resCap = Math.min(0.9, GEAR_TUNE.resCap);
+  rebuildBuildWeights();
   GEAR_TUNE.rollLevels = Math.max(0, Math.round(GEAR_TUNE.rollLevels)); GEAR_TUNE.rollCapX = Math.max(1, GEAR_TUNE.rollCapX); GEAR_TUNE.rollSkew = Math.max(0.1, GEAR_TUNE.rollSkew);
 }
 export const SHIELD_NAMES = ['Buckler', 'Kite Shield', 'Heater Shield', 'Tower Shield', 'Aegis']; // by gear tier
@@ -406,7 +464,9 @@ export const BOSS_JEWELS = {
 export const ENHANCE = {
   max: 10,
   chance: [1, 0.95, 0.9, 0.8, 0.7, 0.55, 0.45, 0.35, 0.25, 0.15], // to reach +1..+10
-  perLevel: 0.07, // +7% weapon damage / armor / stats per +
+  perLevel: 0.07, // +7% weapon damage / armor / block / Resist per +
+  // each + also adds a flat rolled amount to EVERY primary stat on the item (stored per level in item.enhGains), by rarity [min, max]. Knobs eg_<rarity>_<min|max>.
+  statGain: { white: [1, 1], green: [2, 2], unique: [2, 3], blue: [3, 4], orange: [5, 6] },
   dropOnFailFrom: 7, // failing at +7 and up loses one level
   gold: (it) => Math.round((it.lvl * 14 + 30) * (it.plus + 1) * (it.rarity === 'blue' ? 1.6 : 1)),
   shards: (it) => it.plus + 1,

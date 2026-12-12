@@ -1,6 +1,6 @@
 // Embervale Online — HUD, panels, NPC services, title screen.
 import * as D from './data.js';
-import { state as G, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick } from './items.js';
+import { state as G, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry } from './items.js';
 import { Net } from './net.js';
 import * as MAP from './mapui.js';
 import * as AUTH from './auth.js';
@@ -21,7 +21,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.12.10';
+export const VERSION = 'v0.13.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -503,11 +503,17 @@ function statAlloc() {
   const D2 = [['atk', 'Attack', fmt], ['spell', s.cls === 'mage' ? 'Magic power' : 'Skill power', fmt], ['maxHp', 'HP', fmt], ['maxMp', 'MP', fmt], ['def', 'Defense', fmt], ['res', 'Resist', fmt], ['hit', 'Aim (hit %)', pct], ['dodge', 'Evasion', pct], ['crit', 'Crit', pct]].filter(([k]) => st[k] != null);
   const prev = `<div class="stprev">${D2.map(([k, l, f]) => { const a = st[k], b = pv[k], dd = Math.round((b - a) * 10) / 10; return `<div><span>${l}</span><b>${f(b)}</b>${dd ? `<em class="${dd > 0 ? 'up' : 'down'}">${dd > 0 ? '+' : ''}${k === 'hit' || k === 'dodge' || k === 'crit' ? dd + '%' : fmt(dd)}</em>` : ''}</div>`; }).join('')}</div>`;
   const cost = G.resetStatsCost?.() || 0, spent = Object.values(s.alloc || {}).reduce((a, b) => a + b, 0);
-  return `<div class="sect">Attributes <span class="pill ptsb ${free > 0 ? 'has' : ''}" style="margin-left:4px">${free} point${free === 1 ? '' : 's'}</span></div>
+  const fo = G.focus?.() || 'balanced', F = D.FOCUSES || {};
+  const focusBox = G.setFocus ? `<div class="sect">Build focus</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${Object.entries(F).map(([k, f]) => `<button class="rchk ${k === fo ? 'on' : ''}" data-act="focus" data-f="${k}">${esc(f.name)}</button>`).join('')}</div>
+    <div class="soft" style="font-size:12px;margin:4px 0">${esc(F[fo]?.desc || '')} Item scores, ▲ upgrade marks and auto-equip follow this focus.</div>
+    <div style="font-size:12px;margin:2px 0 6px">Recommended for ${esc(F[fo]?.name || fo)} ${esc(D.CLASSES[s.cls].name)}: <b>${esc(G.buildPointsText())}</b></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px"><button class="rchk ${G.settings.autoEquip !== false ? 'on' : ''}" data-act="autoeq"><i style="background:#5ad84a"></i>Auto-equip upgrades</button><button class="btn sm" data-act="eqbest">Equip best</button></div>` : '';
+  return `${focusBox}<div class="sect">Attributes <span class="pill ptsb ${free > 0 ? 'has' : ''}" style="margin-left:4px">${free} point${free === 1 ? '' : 's'}</span></div>
     ${rows}
     <div class="sect" style="font-size:12px">${used ? 'Preview' : 'Derived stats'}</div>${prev}
     <div class="row ${used ? 'stbar' : ''}" style="margin-top:8px">${used ? `<button class="btn pri sm" data-act="stok">Confirm (${used})</button><button class="btn sm" data-act="stcancel">Cancel</button>` : ''}
-      ${!used && free > 0 && G.allocRecommended ? '<button class="btn sm" data-act="stauto">Auto-assign</button>' : ''}
+      ${!used && free > 0 && G.allocRecommended ? `<button class="btn sm" data-act="stauto">Auto-assign${G.allocFocus ? ` (${esc(D.FOCUSES?.[G.focus()]?.name || '')})` : ''}</button>` : ''}
       ${spent && G.resetStats ? `<button class="btn sm bad" data-act="streset">Reset · ${fmt(cost)}g</button>` : ''}</div>`;
 }
 // ---- jewelry sets (D.JEWEL_SETS when gameplay adds them): {key:{name, pieces?, bonus:{2:{buffKey:v}, 3:{...}}}} ----
@@ -770,7 +776,7 @@ function itemLines(it) {
   if (it.armor) lines.push(`<div class="it-line"><b>${Math.round(it.armor * m)}</b> armor${rollTxt(it, 'armor', it.armor, m)}</div>`);
   if (it.res) lines.push(`<div class="it-line"><b>${Math.round(it.res * m)}</b> resist <span class="soft">(magic)</span>${rollTxt(it, 'res', it.res, m)}</div>`);
   if (it.block) lines.push(`<div class="it-line"><b>${+(+it.block).toFixed(1)}%</b> block chance${rollTxt(it, 'block', it.block, 1, '%')}</div>`);
-  for (const [k, v] of Object.entries(it.stats || {})) lines.push(`<div class="it-line up">+${Math.round(v * m)} ${STAT_ABBR[k] || D.STAT_NAMES[k]}${rollTxt(it, k, v, m)}</div>`);
+  for (const k of statKeys(it)) { const v = it.stats?.[k] || 0, gn = it.enhGains ? enhGainSum(it)[k] || 0 : 0; lines.push(`<div class="it-line up">+${statOf(it, k)} ${STAT_ABBR[k] || D.STAT_NAMES[k]}${gn ? ` <span class="soft">(${v} +${gn} enh)</span>` : ''}${v ? rollTxt(it, k, v, it.enhGains ? 1 : m) : ''}</div>`); }
   for (const [k, v] of Object.entries(it.buffs || {})) lines.push(`<div class="it-line" style="color:#9fd0ff">+${v}${D.BUFFS[k][3]} ${D.BUFFS[k][0]}</div>`);
   if (jsetOf(it)) lines.push(jsetBox(jsetOf(it)));
   if (it.set && D.SETS[it.cls]?.[it.setTier]) { const S = D.SETS[it.cls][it.setTier]; lines.push(setBox(S, setInfo(G.s.equip, G.s.cls).counts[S.key] || 0)); }
@@ -831,7 +837,8 @@ function compareLine(it) {
   if (it.type !== 'gear' || !canEquip(it, G.s)) return '';
   const slot = eqSlotFor(it, G.s.equip, G.s.cls), cur = G.s.equip[slot];
   if (cur === it) return '';
-  const eq2 = { ...G.s.equip, [slot]: it }, notes = [];
+  const carried = withCarry(it, cur), eq2 = { ...G.s.equip, [slot]: carried }, notes = [];
+  if (carried !== it) { notes.push(`Your <b>+${cur.plus}</b> carries over (the old item becomes +${it.plus || 0})`); if (cur) eq2[slot] = carried; }
   if (slot === 'weapon' && TWO_HAND(it) && G.s.equip.offhand) { eq2.offhand = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.offhand))}</b> (two-handed)`); }
   if (slot === 'offhand' && TWO_HAND(G.s.equip.weapon)) { eq2.weapon = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.weapon))}</b> (two-handed)`); }
   const fake = { ...G.s, equip: eq2 };
@@ -1005,7 +1012,7 @@ function tEnhance() {
       panel = `<div class="dlg" style="font-style:normal"><div class="it-name" style="color:${RAR(it.rarity).color}">${esc(itemName(it))} → +${it.plus + 1}</div>
         <div class="it-line">Success chance: <b class="${ch >= 0.7 ? 'up' : ch >= 0.4 ? '' : 'down'}">${Math.round(ch * 100)}%</b></div>
         <div class="it-line">Cost: <b class="gold">${gi('coin')} ${fmt(gold)}g</b> + <b>${sh} ${ii({ type: 'cons', key: 'shard' })} Forge Shard${sh > 1 ? 's' : ''}</b> (you have ${have})</div>
-        <div class="it-line">Each + adds 7% to the item's damage, armor and stats.</div>
+        <div class="it-line">Each + adds 7% to the item's damage, armor, block and Resist${(() => { const g = D.ENHANCE.statGain?.[enhTier(it)]; return g && Object.keys(it.stats || {}).length ? `, and ${g[0] === g[1] ? g[0] : g[0] + '–' + g[1]} to every stat on this item` : ''; })()}.</div>
         ${risk ? (prot ? `<div class="it-line up">🛡️ Protected: a failure won't drop the item's level.</div>` : `<div class="it-line down">⚠️ Failing at +${E.dropOnFailFrom} or higher drops the item back one level.</div>`) + `<div class="row" style="margin-top:4px"><button class="btn sm ${prot ? 'pri' : ''}" data-act="enhprot">🛡️ Protect level: ${prot ? 'On' : 'Off'} <small>(+${fmt(pg)}g)</small></button></div>` : `<div class="it-line soft">Failing below +${E.dropOnFailFrom} only costs the materials.</div>`}
         <div class="row" style="margin-top:8px"><button class="btn pri" data-act="enhance" ${s.gold >= gold && have >= sh ? '' : 'disabled'}>${gi('anvil')} Strike the anvil</button></div></div>`;
     }
@@ -1096,7 +1103,10 @@ function act(a, d) {
     case 'stsub': { statDraft[d.k] = Math.max(0, (statDraft[d.k] || 0) - 1); renderPanel(); return; }
     case 'stok': { for (const [k, n] of Object.entries(statDraft)) if (n > 0) G.allocStat?.(k, n); statDraft = {}; renderPanel(); return; }
     case 'stcancel': statDraft = {}; renderPanel(); return;
-    case 'stauto': statDraft = {}; G.allocRecommended?.(); renderPanel(); return;
+    case 'stauto': statDraft = {}; (G.allocFocus || G.allocRecommended)?.(); renderPanel(); return;
+    case 'focus': G.setFocus?.(d.f); renderPanel(); return;
+    case 'autoeq': G.settings.autoEquip = G.settings.autoEquip === false; G.writeStore?.(); renderPanel(); return;
+    case 'eqbest': G.equipBest?.(); renderPanel(); return;
     case 'streset': { if (sub?.resetArm !== true && !G._resetArm) { G._resetArm = true; G.toast(`Tap Reset again to confirm (${fmt(G.resetStatsCost?.() || 0)} gold)`); setTimeout(() => { G._resetArm = false; }, 4000); return; } G._resetArm = false; statDraft = {}; if (G.resetStats?.()) G.toast('Stat points refunded.'); renderPanel(); return; }
     case 'aptoggle': if (G.autoPlay) G.toggleAutoPlay(false); else apStart(G.settings.autoMode !== 'hunt' && apQuestOK() ? 'quest' : 'hunt'); renderPanel(); return;
     case 'apmode': G.settings.autoMode = d.v; G.writeStore(); renderPanel(); return;
