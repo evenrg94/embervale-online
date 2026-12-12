@@ -538,17 +538,20 @@ G.promote = (opts = {}) => {
   return true;
 };
 // Enhancement at the blacksmith (UI may call this; returns {ok, success, from, to})
-G.enhanceItem = (uidv) => {
+G.enhanceProtectGold = (it) => D.ENHANCE.protectGold(it, Net.knobs?.enhProtectMult ?? D.ENHANCE.protectMult);
+G.enhanceItem = (uidv, opts = {}) => {
   const s = G.s, all = [...Object.values(s.equip), ...s.bag].filter(Boolean), it = all.find((x) => x.uid === uidv);
   if (!it || it.type !== 'gear') return { ok: false };
-  const E = D.ENHANCE, gold = E.gold(it), sh = E.shards(it);
+  const E = D.ENHANCE, risky = it.plus + 1 >= E.dropOnFailFrom, protect = !!opts.protect && risky;
+  const gold = E.gold(it) + (protect ? G.enhanceProtectGold(it) : 0), sh = E.shards(it);
   if (s.gold < gold || G.count('cons', 'shard') < sh || it.plus >= E.max) return { ok: false };
   s.gold -= gold; G.removeItems('cons', 'shard', sh);
   const from = it.plus; let success = false;
   if (Math.random() < E.chance[it.plus]) { it.plus++; success = true; G.toast(`✨ Success! ${itemName(it)}`, true); }
-  else if (it.plus + 1 >= E.dropOnFailFrom) { it.plus--; G.toast(`💥 Failed… the item dropped to +${it.plus}`, true); }
+  else if (risky && protect) G.toast(`💥 Failed, but your protection held: still +${it.plus}.`, true);
+  else if (risky) { it.plus--; G.toast(`💥 Failed… the item dropped to +${it.plus}`, true); }
   else G.toast('💥 Failed. The materials are lost.');
-  track('enhance', { from, to: it.plus, success, slot: it.slot, lvl: it.lvl, rarity: it.rarity });
+  track('enhance', { from, to: it.plus, success, protect, slot: it.slot, lvl: it.lvl, rarity: it.rarity });
   if (Object.values(s.equip).includes(it)) G.rebuildPlayer();
   G.saveNow();
   return { ok: true, success, from, to: it.plus };

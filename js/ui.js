@@ -21,7 +21,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.12.9';
+export const VERSION = 'v0.12.10';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -990,25 +990,29 @@ function tSell() {
 }
 function tEnhance() {
   const s = G.s, sel = G._enhSel;
-  const items = [...Object.entries(s.equip).filter(([, it]) => it).map(([slot, it]) => ({ it, where: 'Equipped' })), ...s.bag.filter((it) => it?.type === 'gear').map((it) => ({ it, where: 'Bag' }))];
+  // owner request: only equipped gear is offered for enhancing (in slot order)
+  const order = Object.keys(D.SLOT_NAMES || {}), rank = (k) => (order.indexOf(k) + 1 || 99);
+  const items = Object.entries(s.equip).filter(([, it]) => it && it.type === 'gear').sort((a, b) => rank(a[0]) - rank(b[0])).map(([slot, it]) => ({ it, slot }));
   let panel = '';
   const it = items.find((x) => x.it.uid === sel)?.it;
   if (it) {
     const E = D.ENHANCE;
     if (it.plus >= E.max) panel = `<div class="dlg" style="font-style:normal"><b>${esc(itemName(it))}</b> is fully enhanced. Even I can't improve perfection.</div>`;
     else {
-      const ch = E.chance[it.plus], gold = E.gold(it), sh = E.shards(it), have = G.count('cons', 'shard');
-      const risk = it.plus + 1 >= E.dropOnFailFrom;
+      const ch = E.chance[it.plus], sh = E.shards(it), have = G.count('cons', 'shard');
+      const risk = it.plus + 1 >= E.dropOnFailFrom, pg = risk && G.enhanceProtectGold ? G.enhanceProtectGold(it) : 0, prot = risk && !!G._enhProtect;
+      const gold = E.gold(it) + (prot ? pg : 0);
       panel = `<div class="dlg" style="font-style:normal"><div class="it-name" style="color:${RAR(it.rarity).color}">${esc(itemName(it))} → +${it.plus + 1}</div>
         <div class="it-line">Success chance: <b class="${ch >= 0.7 ? 'up' : ch >= 0.4 ? '' : 'down'}">${Math.round(ch * 100)}%</b></div>
         <div class="it-line">Cost: <b class="gold">${gi('coin')} ${fmt(gold)}g</b> + <b>${sh} ${ii({ type: 'cons', key: 'shard' })} Forge Shard${sh > 1 ? 's' : ''}</b> (you have ${have})</div>
         <div class="it-line">Each + adds 7% to the item's damage, armor and stats.</div>
-        ${risk ? `<div class="it-line down">⚠️ Failing at +${E.dropOnFailFrom} or higher drops the item back one level.</div>` : `<div class="it-line soft">Failing below +${E.dropOnFailFrom} only costs the materials.</div>`}
+        ${risk ? (prot ? `<div class="it-line up">🛡️ Protected: a failure won't drop the item's level.</div>` : `<div class="it-line down">⚠️ Failing at +${E.dropOnFailFrom} or higher drops the item back one level.</div>`) + `<div class="row" style="margin-top:4px"><button class="btn sm ${prot ? 'pri' : ''}" data-act="enhprot">🛡️ Protect level: ${prot ? 'On' : 'Off'} <small>(+${fmt(pg)}g)</small></button></div>` : `<div class="it-line soft">Failing below +${E.dropOnFailFrom} only costs the materials.</div>`}
         <div class="row" style="margin-top:8px"><button class="btn pri" data-act="enhance" ${s.gold >= gold && have >= sh ? '' : 'disabled'}>${gi('anvil')} Strike the anvil</button></div></div>`;
     }
   }
-  return panel + `<p class="soft" style="font-size:12px;margin:4px 0 8px">Choose an item. Forge Shards drop from monsters (more often in dungeons).</p>
-    <div class="grid">${items.map(({ it }) => `<div style="position:relative">${slotTile(it, 'enhsel', `data-u="${it.uid}"`)}${it.uid === sel ? '<div style="position:absolute;inset:-3px;border:2px solid #ffd84a;border-radius:11px;pointer-events:none;box-shadow:0 0 10px #ffd84a"></div>' : ''}</div>`).join('')}</div>`;
+  if (!items.length) return `<p class="soft" style="font-size:13px;margin:6px 0">Equip some gear first: only what you're wearing can be enhanced here.</p>`;
+  return panel + `<p class="soft" style="font-size:12px;margin:4px 0 8px">Choose a piece you're wearing. Forge Shards drop from monsters (more often in dungeons) or come from salvaging gear.</p>
+    <div class="grid">${items.map(({ it, slot }) => `<div style="position:relative" title="${esc(D.SLOT_NAMES?.[slot] || slot)}">${slotTile(it, 'enhsel', `data-u="${it.uid}"`)}${it.uid === sel ? '<div style="position:absolute;inset:-3px;border:2px solid #ffd84a;border-radius:11px;pointer-events:none;box-shadow:0 0 10px #ffd84a"></div>' : ''}</div>`).join('')}</div>`;
 }
 function tStorage() {
   const s = G.s;
@@ -1061,8 +1065,9 @@ function act(a, d) {
     case 'promook': { const id = sub?.promo; sub = null; if (id && G.turnInQuest(id, { wtype: promoW })) { renderPanel(); } else renderPanel(); return; }
     case 'abandon': G.abandonQuest(d.id); renderPanel(); return;
     case 'enhsel': G._enhSel = d.u; renderPanel(); return;
+    case 'enhprot': G._enhProtect = !G._enhProtect; renderPanel(); return;
     case 'enhance': {
-      if (G.enhanceItem) { const r = G.enhanceItem(G._enhSel); if (r?.ok) renderPanel(); return; }
+      if (G.enhanceItem) { const r = G.enhanceItem(G._enhSel, { protect: !!G._enhProtect }); if (r?.ok) renderPanel(); return; }
       const all = [...Object.values(s.equip), ...s.bag].filter(Boolean); const it = all.find((x) => x.uid === G._enhSel); if (!it) return;
       const E = D.ENHANCE, gold = E.gold(it), sh = E.shards(it);
       if (s.gold < gold || G.count('cons', 'shard') < sh || it.plus >= E.max) return;

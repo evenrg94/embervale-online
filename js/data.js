@@ -410,6 +410,9 @@ export const ENHANCE = {
   dropOnFailFrom: 7, // failing at +7 and up loses one level
   gold: (it) => Math.round((it.lvl * 14 + 30) * (it.plus + 1) * (it.rarity === 'blue' ? 1.6 : 1)),
   shards: (it) => it.plus + 1,
+  // Protection (owner request): pay extra gold so a failed strike at +7 and up doesn't drop a level. Cost = strike gold x protectMult (knob enhProtectMult).
+  protectMult: 3,
+  protectGold: (it, mult = 3) => Math.round(ENHANCE.gold(it) * mult),
 };
 
 // Salvage (bag): gear -> Forge Shards. shards = round((1 + lvl/8) x rarity x salvageMult) + 25% of the shards spent enhancing it.

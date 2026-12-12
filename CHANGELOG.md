@@ -2,6 +2,10 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.10: Enhancing tweaks
+- The blacksmith's Enhance tab now lists only the gear you're wearing.
+- New: Protect level. From +7 up, pay extra gold (3× the strike cost) so a failed strike doesn't drop the item's level. You still lose the gold and shards on a failure.
+
 ## 2026-12-12 — v0.12.9: Bigger bag
 - The bag now has 5 pages (160 slots), up from 2. Existing heroes get the new pages automatically.
 
