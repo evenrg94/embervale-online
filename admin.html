@@ -169,7 +169,8 @@ async function boot() {
   try { S.me = await rpc('whoami'); } catch (e) { S.me = null; S.err = e.message; }
   if (!S.me || !['owner', 'mod'].includes(S.me.role)) {
     app.innerHTML = `<div class="login card"><h2>Not a staff account</h2><p class="soft">${esc(data.session.user.email)} is signed in, but it isn't the owner or a mod.${S.err ? `<br><span class="bad">${esc(S.err)}</span>` : ''}</p><div class="row"><button id="so">Sign out</button><a class="btn" href="${GAME_URL}">Back to the game</a></div></div>`;
-    $('so').onclick = async () => { await sb.auth.signOut(); loginView(); };
+    { const cp = $('cpdiag'); if (cp) cp.onclick = async () => { const u = new URL('diag.html', location.href).href; try { await navigator.clipboard.writeText(u); cp.textContent = 'Copied ✓'; } catch { prompt('Send this link to the player:', u); } setTimeout(() => { cp.textContent = 'Copy test link'; }, 2000); }; }
+  $('so').onclick = async () => { await sb.auth.signOut(); loginView(); };
     return;
   }
   render(); loadTab();
@@ -197,7 +198,7 @@ const heroCell = (r) => `${esc(r.char_name || '–')}${r.level ? ` <span class="
 function render() {
   const role = S.me.role;
   const days = ['stats', 'drops', 'combat'].includes(S.tab) ? `<label class="sr" for="rng">Period</label><select id="rng" style="width:auto">${[1, 7, 30, 90].map((d) => `<option value="${d}" ${d === S.days ? 'selected' : ''}>Last ${d === 1 ? '24 hours' : d + ' days'}</option>`).join('')}</select><button id="rf" class="sm">Refresh</button>` : '';
-  app.innerHTML = `<div class="top"><div class="grow"><h1>Embervale Admin</h1><div class="soft small">${esc(S.me.email)}<span class="badge ${role}">${role}</span></div></div><div class="row">${days}<a class="btn sm" href="${GAME_URL}">Game</a><button class="sm" id="so">Sign out</button></div></div>
+  app.innerHTML = `<div class="top"><div class="grow"><h1>Embervale Admin</h1><div class="soft small">${esc(S.me.email)}<span class="badge ${role}">${role}</span></div></div><div class="row">${days}<a class="btn sm" href="${GAME_URL}">Game</a><a class="btn sm" href="diag.html" target="_blank" rel="noopener" title="Checks whether a device can reach the game servers">Connection test</a><button class="sm" id="cpdiag" title="Copy the connection test link to send to a player">Copy test link</button><button class="sm" id="so">Sign out</button></div></div>
    <nav class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" aria-selected="${S.tab === k}" data-tab="${k}">${n}</button>`).join('')}</nav>
    ${S.err ? `<div class="msg err" role="alert">${esc(S.err)}</div>` : ''}
    <section id="tabBody">${body()}</section>`;
