@@ -996,11 +996,14 @@ function applyEffects(e, sk, pow) {
   if (sk.root || sk.slow) burst(e.pos, 0x9fe0ff, 4, 2);
 }
 
+// owner-only test tool: every hit kills. Only for the signed-in owner account; honor isn't submitted while it is on.
+G.oneHitOn = () => !!G.settings?.oneHit && Net.role === 'owner';
 function hurtEnemy(e, amount, o = {}) {
   if (!e || e.dead) return;
   const red = e.st.def / (e.st.def + 50 + 10 * G.s.level);
   const brk = debuffVal(e, 'brk');
   let dmg = Math.max(1, Math.round(amount * (1 - red) * (1 + brk)));
+  if (G.oneHitOn()) dmg = Math.max(dmg, Math.ceil(e.hp)); // owner test tool (admin portal owner only)
   e.hp -= dmg; e.hitT = now();
   RAID.onHit(e, dmg, o); // RAID HOOK: threat, participation, raid gear procs
   G.p.lastCombat = now();
