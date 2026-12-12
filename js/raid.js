@@ -5,7 +5,7 @@
 // RAID.tick(dt) in the main loop, RAID.openNpc(id) in openNpc, RAID.onKill(e) in killEnemy, RAID.onHit(e, dmg, o) in hurtEnemy.
 import * as THREE from 'three';
 import * as D from './data.js';
-import { state as G, genItem, genRaidWeapon, genShield, applyRolls, PRIMARY, gearScore as itemGS, rand, randi, pick, clamp, uid, mobStats, mobAim, mobEva, hitChance, genPvpPiece } from './items.js';
+import { state as G, genItem, genAccessory, genRaidWeapon, genShield, applyRolls, PRIMARY, gearScore as itemGS, rand, randi, pick, clamp, uid, mobStats, mobAim, mobEva, hitChance, genPvpPiece } from './items.js';
 import * as C from './companions.js';
 
 // =====================================================================================================
@@ -37,13 +37,9 @@ export function genWyrmforged(cls, slot) {
   it.jset = 'wyrmforged'; it.raid = 'wyrmforged'; it.name = `Wyrmforged ${WYRM_PIECE[cls][slot]}`;
   return it;
 }
-export function genHoard(cls, slot) {
+export function genHoard(cls, slot) { // orange-tier accessory (gameplay loot v2: Resist x2, 4 primary stats, 3 slot-theme buffs)
   slot = slot || pick(['necklace', 'earring', 'ring', 'ring']);
-  const lvl = 35, P = PRIMARY[cls] || PRIMARY.fighter;
-  const it = { uid: uid(), type: 'gear', slot, rarity: 'blue', lvl, plus: 0, cls: null, stats: {}, buffs: {}, jset: 'hoard', raid: 'hoard', name: `Hoard ${HOARD_PIECE[slot]}` };
-  it.stats[P[0]] = Math.round(lvl * 0.5 * 1.2); it.stats[P[1]] = Math.round(lvl * 0.32 * 1.2);
-  it.buffs[{ necklace: 'hpPct', earring: 'crit', ring: 'dmgPct' }[slot]] = +((2 + lvl * 0.12) * 1.2).toFixed(1);
-  return applyRolls(it);
+  return Object.assign(genAccessory(slot, 'orange', 35, cls, { name: `Hoard ${HOARD_PIECE[slot]}` }), { jset: 'hoard', raid: 'hoard' });
 }
 export const SIG_SHIELDS = { fighter: 'Scaleguard of Vyrnax', cleric: 'Ember-Warden Aegis' }; // data.js RAID_SHIELDS has the model keys
 // orange raid weapon / shield via the loot v2 API (items.js genRaidWeapon: item level 35, 3-4 floor->cap stats). Weapons carry the ignite proc.
@@ -64,7 +60,7 @@ const now = () => performance.now() / 1000;
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const knob = (k, def) => C.knob(k, def);
 export const K = { // live-tunable (Net.knobs / game_knobs), defaults = shipped tuning
-  hpMult: () => knob('raidHpMult', 1), dmgMult: () => knob('raidDmgMult', 1), perMember: () => knob('raidHpPerMember', 0.25),
+  hpMult: () => knob('raidHpMult', 1), dmgMult: () => knob('raidDmgMult', 1), magicMult: () => knob('raidMagicMult', 1.15), perMember: () => knob('raidHpPerMember', 0.25),
   baseHp: () => knob('raidBaseHp', 500000), baseRaw: () => knob('raidBaseRaw', 1600),
   periodMin: () => knob('raidPeriodMin', 120), respawnH: () => knob('raidRespawnH', 24), despawnMin: () => knob('raidDespawnMin', 20), warnMin: () => knob('raidWarnMin', 15), offsetMin: () => knob('raidOffsetMin', 0),
   enrageMin: () => knob('raidEnrageMin', 10), potCd: () => knob('raidPotCd', 8), recGsPct: () => knob('raidRecGsPct', 1), lootMult: () => knob('raidLootMult', 1),
@@ -242,12 +238,14 @@ function runPending() {
 }
 
 // ---------- damage to the party ----------
+const MAGIC_HITS = ['breath', 'meteor', 'pylon'];
 function bossHit(u, mult, o = {}) {
   if (!C.alive(u) || !R.boss) return 0;
   u._by = o.by || 'bite';
   const e = R.boss, raw = K.baseRaw() * mult * K.dmgMult() * ldBossDmg() * (R.phase >= 3 ? 1.3 : 1) * (o.add ? 1 : 1);
   let done = 0;
-  if (u === G.p) { const hp0 = G.p.hp; I.hurtPlayer(raw, o.src || e, { sure: !!o.sure }); done = Math.max(0, hp0 - Math.max(0, G.p.hp)); }
+  const magic = MAGIC_HITS.includes(o.by); // gameplay: magic hits use Resist (+ half armor) on the hero; raidMagicMult keeps the old difficulty
+  if (u === G.p) { const hp0 = G.p.hp; I.hurtPlayer(raw * (magic ? K.magicMult() : 1), o.src || e, { sure: !!o.sure, magic }); done = Math.max(0, hp0 - Math.max(0, G.p.hp)); }
   else done = C.hurtComp(u, raw, o.src || e, { sure: !!o.sure });
   part(u).tank += done;
   if (o.burn && C.alive(u)) { u.burn = { dps: u.maxHp * 0.022, until: GT() + 6, next: GT() + 1, src: e }; I.floater(u.pos, 'Burning', 'miss', 2.9); }
