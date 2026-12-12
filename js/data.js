@@ -238,6 +238,68 @@ export const ULTRA_WEAPONS = {
 // blue ultra-rare shields (boss-only) and orange raid shields — names/model keys match tools/WEAPON-ART.md
 export const ULTRA_SHIELDS = [{ name: 'Moonward Aegis', model: 'ultra_moonward' }, { name: 'Bastion of Dawn', model: 'ultra_bastion' }];
 export const RAID_SHIELDS = { fighter: { name: 'Scaleguard of Vyrnax', model: 'raid_scaleguard' }, cleric: { name: 'Ember-Warden Aegis', model: 'raid_emberwarden' } };
+// ---------- GEAR TUNING (admin portal "Gear" tab) ----------
+// Every number here can be overridden live from the admin portal: it writes game_knobs rows
+// (gt_<field>, wr_<rarity>_<field>, wt_<weapon type>, am_<class>, nw_<named key>_<dmg|st>) and
+// applyGearKnobs() (called by net.js after knobs load) writes them over these defaults.
+// Only newly generated items use the new numbers; items players already own keep their rolls.
+export const CLASS_ARMOR_MULT = { fighter: 1.4, cleric: 1.15, archer: 0.9, mage: 0.62 };
+export const GEAR_TUNE = {
+  rollLevels: 5, rollSkew: 1.5, rollCapX: 2, // cap = value at item level + rollLevels (at most floor x rollCapX); skew 1 = even rolls
+  wDmgBase: 6, wDmgLvl: 3.4, // weapon damage (green) = (base + lvl x perLvl) x 1.12 x rarity x weapon type
+  aBase: 4, aLvl: 2.4, // armor = (base + lvl x perLvl) x slot x class mult
+  coef1: 0.6, coef2: 0.45, coef3: 0.35, coef4: 0.3, // weapon/shield bonus stat n = lvl x coef(n) x rarity stat base
+  ultraChance: 0.0005, // blue ultra-rare per kill from Lv18+ monsters (x5 elites)
+};
+export const NAMED_TUNE = {}; // named key -> { dmg, st } multipliers (uniques, ultra-rares, raid)
+export const GEAR_KNOB_RE = /^(gt|wr|wt|am|nw)_/;
+export const RARITY_FIELDS = ['dmg', 'st', 'nMin', 'nMax', 'arm', 'block'];
+// keys for named weapons/shields: u_<boss>_<class|shield>, ultra/raid shields = their model key, raid weapons = raid_<class>
+export function namedList() {
+  const L = [];
+  for (const [b, U] of Object.entries(UNIQUE_WEAPONS)) for (const [c, n] of Object.entries(U)) L.push({ key: `u_${b}_${c}`, name: n, cls: c === 'shield' ? 'shield' : c, rar: 'unique', lvl: null, boss: b });
+  for (const [c, A] of Object.entries(ULTRA_WEAPONS)) for (const u of A) L.push({ key: u.model, name: u.name, cls: c, rar: 'blue', lvl: ULTRA_LVL, wtype: u.wtype });
+  for (const u of ULTRA_SHIELDS) L.push({ key: u.model, name: u.name, cls: 'shield', rar: 'blue', lvl: ULTRA_LVL });
+  for (const c of ['fighter', 'cleric', 'archer', 'mage']) L.push({ key: 'raid_' + c, name: 'Vyrnax raid weapon (' + c + ')', cls: c, rar: 'orange', lvl: 35 });
+  for (const u of Object.values(RAID_SHIELDS)) L.push({ key: u.model, name: u.name, cls: 'shield', rar: 'orange', lvl: 35 });
+  return L;
+}
+let GEAR_DEF = null;
+const snapGear = () => JSON.parse(JSON.stringify({ T: GEAR_TUNE, R: WEAPON_RARITY, W: Object.fromEntries(Object.entries(WEAPON_TYPES).map(([a, b]) => [a, b.dmg])), A: CLASS_ARMOR_MULT }));
+// default value for a gear knob key (null if the key is not a gear knob)
+export function gearDefault(key) {
+  GEAR_DEF ||= snapGear();
+  const m = String(key).match(/^(gt|wr|wt|am|nw)_(.+)$/); if (!m) return null;
+  const [, p, rest] = m;
+  if (p === 'gt') return GEAR_DEF.T[rest] ?? null;
+  if (p === 'wt') return GEAR_DEF.W[rest] ?? null;
+  if (p === 'am') return GEAR_DEF.A[rest] ?? null;
+  if (p === 'nw') return /_(dmg|st)$/.test(rest) ? 1 : null;
+  const i = rest.lastIndexOf('_'), r = rest.slice(0, i), f = rest.slice(i + 1), R = GEAR_DEF.R[r]; if (!R) return null;
+  return f === 'nMin' ? R.n[0] : f === 'nMax' ? R.n[1] : R[f] ?? null;
+}
+// reset gear tables to defaults, then apply any gear knobs in k ({key: number})
+export function applyGearKnobs(k) {
+  GEAR_DEF ||= snapGear();
+  Object.assign(GEAR_TUNE, GEAR_DEF.T);
+  for (const r in WEAPON_RARITY) Object.assign(WEAPON_RARITY[r], GEAR_DEF.R[r], { n: GEAR_DEF.R[r].n.slice() });
+  for (const t in WEAPON_TYPES) WEAPON_TYPES[t].dmg = GEAR_DEF.W[t];
+  Object.assign(CLASS_ARMOR_MULT, GEAR_DEF.A);
+  for (const x of Object.keys(NAMED_TUNE)) delete NAMED_TUNE[x];
+  for (const [key, raw] of Object.entries(k || {})) {
+    const v = +raw; if (!Number.isFinite(v) || v < 0) continue;
+    const m = key.match(/^(gt|wr|wt|am|nw)_(.+)$/); if (!m) continue;
+    const [, p, rest] = m;
+    if (p === 'gt') { if (rest in GEAR_TUNE) GEAR_TUNE[rest] = v; }
+    else if (p === 'wt') { if (WEAPON_TYPES[rest]) WEAPON_TYPES[rest].dmg = v; }
+    else if (p === 'am') { if (rest in CLASS_ARMOR_MULT) CLASS_ARMOR_MULT[rest] = v; }
+    else if (p === 'nw') { const mm = rest.match(/^(.+)_(dmg|st)$/); if (mm) (NAMED_TUNE[mm[1]] ||= {})[mm[2]] = v; }
+    else { const i = rest.lastIndexOf('_'), R = WEAPON_RARITY[rest.slice(0, i)], f = rest.slice(i + 1); if (!R) continue;
+      if (f === 'nMin') R.n[0] = Math.min(5, Math.round(v)); else if (f === 'nMax') R.n[1] = Math.min(5, Math.round(v)); else if (f in R) R[f] = v; }
+  }
+  for (const r in WEAPON_RARITY) { const n = WEAPON_RARITY[r].n; if (n[1] < n[0]) n[1] = n[0]; }
+  GEAR_TUNE.rollLevels = Math.max(0, Math.round(GEAR_TUNE.rollLevels)); GEAR_TUNE.rollCapX = Math.max(1, GEAR_TUNE.rollCapX); GEAR_TUNE.rollSkew = Math.max(0.1, GEAR_TUNE.rollSkew);
+}
 export const SHIELD_NAMES = ['Buckler', 'Kite Shield', 'Heater Shield', 'Tower Shield', 'Aegis']; // by gear tier
 export const TIERS = [1, 8, 15, 22, 29]; // gear tiers by required level
 export const tierOf = (lv) => { let t = 0; TIERS.forEach((l, i) => { if (lv >= l) t = i; }); return t; };
