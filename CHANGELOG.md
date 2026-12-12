@@ -2,6 +2,10 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.1: Elite auto-hunt, admin Gear table
+- Auto-hunt now goes after elites: it heads to the nearest elite in the zone, kills it and its pack, then moves on to the next one elsewhere in the zone. With no elite up, it hunts normal monsters while moving between camps, and switches back when an elite respawns.
+- Admin portal: new Gear tab to tune weapon damage, rarity multipliers, stat ranges, roll rules, named weapons and the ultra-rare drop chance live, with a preview of every range.
+
 ## 2026-12-12 — v0.12.0: Raid boss Vyrnax, loot v2, off-hand shields
 - New raid: Emberwyrm Vyrnax (Lv 45) in the Caldera. Portal in Ashen Crags opens at Lv 30. Three phases, hard enrage at 10 min. Respawns 24 h after a kill. Each kill drops 2–3 raid pieces for your class: orange Lv 35 weapons and shields, Wyrmforged armor, Hoard jewelry; Raid Embers buy set pieces from the Ember-Warden; 1% Cinderdrake mount.
 - Companions: hire up to 3 (Guardian, Lightbinder, Ranger, Spellblade) from Captain Varek in Thornwick or Sergeant Kira at the caldera camp.

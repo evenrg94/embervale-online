@@ -1118,7 +1118,7 @@ function rollLootInner(e) {
   const brk = dropBracket(Z, lv);
   const ARMOR = ['helmet', 'top', 'pants', 'boots'], heroOr = (p) => (Math.random() < p ? s.cls : pick(Object.keys(D.CLASSES)));
   // loot v2: ultra-rare blue weapon (item level 25) from any Lv18+ monster, x5 elites (knob ultraMult)
-  if (!e.boss && lv >= 18 && !noBlue && r() < D.ULTRA_CHANCE * (e.def.elite ? 5 : 1) * knob('ultraMult')) giveLoot(genUltraWeapon(heroOr(0.8)));
+  if (!e.boss && lv >= 18 && !noBlue && r() < D.GEAR_TUNE.ultraChance * (e.def.elite ? 5 : 1) * knob('ultraMult')) giveLoot(genUltraWeapon(heroOr(0.8)));
   if (e.boss) {
     const tier = Z.setTier;
     if (!noBlue) {
@@ -2013,7 +2013,7 @@ function updateOccluders() {
 // ================= AUTO-PLAY (auto-hunt around an anchor) =================
 let AP = null;
 Object.defineProperty(G, 'autoPlay', { get: () => !!AP, configurable: true });
-G.autoPlayState = () => ({ active: !!AP, mode: AP?.mode || null, step: AP ? (AP.mode === 'quest' ? AP.step || 'Thinking…' : G.target ? `Fighting ${G.target.name}` : 'Hunting') : '', quest: AP?.quest || '', anchor: AP ? { ...AP.anchor } : null, radius: AP?.radius || G.settings.autoRadius, retreating: !!AP?.retreat });
+G.autoPlayState = () => ({ active: !!AP, mode: AP?.mode || null, step: AP ? (AP.mode === 'quest' ? AP.step || 'Thinking…' : G.target ? `Fighting ${G.target.name}` : AP.hstep || 'Hunting') : '', elite: AP?.elite && !AP.elite.dead ? AP.elite.name : null, quest: AP?.quest || '', anchor: AP ? { ...AP.anchor } : null, radius: AP?.radius || G.settings.autoRadius, retreating: !!AP?.retreat });
 Object.defineProperty(G, 'autoPlayMode', { get: () => AP?.mode || null, configurable: true });
 const potCount = (pre) => [1, 2, 3, 4].reduce((n, t) => n + (D.CONSUMABLES[pre + t].lvl <= G.s.level ? G.count('cons', pre + t) : 0), 0);
 function stopAutoPlay(reason, msg) {
@@ -2138,11 +2138,13 @@ function updateAutoPlay(dt) {
   if (p.mp / p.maxMp < 0.25 && G.potCd <= now() && potCount('mp') > 0) G.usePot('m');
   if (quest && hpPct < 30 && potCount('hp') === 0 && canRestock()) AP.needRestock = true;
   if (!AP.retreat && hpPct < 30 && potCount('hp') === 0 && !(quest && canRestock())) { AP.retreat = true; G.target = null; p.auto = false; G.toast('Out of healing potions! Retreating…'); }
-  const A = AP.anchor, dA = Math.hypot(p.pos.x - A.x, p.pos.z - A.z);
-  if (AP.retreat) {
-    if (dA < 2.5) { stopAutoPlay('nopots', 'Auto-play stopped: out of healing potions.'); return false; }
-    return apMoveTo(A, dt);
+  if (AP.retreat) { // back to where auto-play was started (not toward an elite)
+    const R0 = AP.start || AP.anchor;
+    if (Math.hypot(p.pos.x - R0.x, p.pos.z - R0.z) < 2.5) { stopAutoPlay('nopots', 'Auto-play stopped: out of healing potions.'); return false; }
+    return apMoveTo(R0, dt);
   }
+  if (!quest && !AP.dungeon && G.settings.autoElite !== false) eliteRoam(dt);
+  const A = AP.anchor, dA = Math.hypot(p.pos.x - A.x, p.pos.z - A.z);
   // target
   AP.think -= dt;
   let t = G.target && hostile(G.target) && G.target.kind === 'mob' ? G.target : null;
@@ -2155,6 +2157,40 @@ function updateAutoPlay(dt) {
   if (AP.fightOnly || AP.dungeon) return false; // dungeons: wait where we are for the next pack / respawn
   if (dA > 4 || AP.home) { AP.home = dA > 1.5; return AP.home ? apMoveTo(A, dt) : false; }
   return false;
+}
+// Field auto-hunt, elite-first (G.settings.autoElite, default on): go to the nearest live elite the hero can take (<= Lv+3),
+// kill it and its pack (anything within 12 m of it / attacking), then the next elite elsewhere in the zone. With no elite alive,
+// hunt normal monsters while moving between the zone's camps (new camp after 6 kills or 90 s) until an elite respawns.
+function eliteRoam(dt) {
+  const lv = G.s.level, p = G.p;
+  AP.start ||= { ...AP.anchor };
+  const E = AP.elite;
+  if (E && E.dead) { // elite down: finish its pack, then move on
+    AP.packT ||= AP.gt;
+    const left = G.ents.some((e) => e.kind === 'mob' && !e.dead && !e.returning && e.lvl <= lv + 3 && (e.target === 'player' || Math.hypot(e.pos.x - AP.anchor.x, e.pos.z - AP.anchor.z) < 12));
+    if (left && AP.gt - AP.packT < 25) return;
+    AP.lastArea = { ...AP.anchor }; AP.elite = null; AP.packT = 0; AP.ert = 0; AP.eliteKills = (AP.eliteKills || 0) + 1;
+  }
+  AP.ert = (AP.ert || 0) - dt; // re-evaluated every 2 s
+  if (AP.ert > 0 && (!E || !E.dead)) return; AP.ert = 2;
+  if (G.target && G.target.target === 'player' && !G.target.def?.elite) return; // finish the current fight first
+  const cands = G.ents.filter((e) => e.kind === 'mob' && e.def?.elite && !e.dead && !e.boss && e.lvl <= lv + 3 && !(AP.black?.get(e) > AP.gt));
+  const best = cands.sort((a, b) => dist2(a.pos, p.pos) - dist2(b.pos, p.pos))[0];
+  if (best) {
+    if (AP.elite !== best) { AP.elite = best; AP.anchor = { x: best.pos.x, z: best.pos.z }; G.toast(`⚔️ Hunting elite: <b>${best.name}</b>`); }
+    else if (!best.returning && best.target !== 'player') AP.anchor = { x: best.pos.x, z: best.pos.z };
+    AP.radius = 12; AP.focus = new Set([best.key]); AP.roam = null; AP.hstep = `Hunting ${best.name}`; return;
+  }
+  // no elite alive: roam between camps that suit the hero's level
+  AP.focus = null; AP.radius = G.settings.autoRadius;
+  const R = AP.roam;
+  if (!R || AP.gt - R.t > 90 || G.s.kills - R.k0 >= 6) {
+    const all = (G.Z.spawns || []).filter((sp) => sp[1] <= lv + 2), fit = all.filter((sp) => sp[2] >= lv - 6);
+    const camps = (fit.length ? fit : all).map((sp) => ({ x: sp[4], z: sp[5] })).filter((c) => !R || Math.hypot(c.x - R.x, c.z - R.z) > 20); // over-levelled: any camp
+    const c = camps.sort((a, b) => Math.hypot(a.x - p.pos.x, a.z - p.pos.z) - Math.hypot(b.x - p.pos.x, b.z - p.pos.z))[0] || (R ? { x: R.x, z: R.z } : { ...AP.start });
+    AP.roam = { x: c.x, z: c.z, t: AP.gt, k0: G.s.kills }; AP.anchor = { x: c.x, z: c.z }; AP.home = true;
+  }
+  AP.hstep = 'Roaming (no elite up)';
 }
 function huntSellTrip() {
   const T = AP.sellTrip, p = G.p;
