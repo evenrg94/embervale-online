@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.5: Jewelry buff tuning
+- Blue and orange jewelry bonuses (crit, damage, HP % and so on) are now stronger than green ones, not just more numerous.
+
 ## 2026-12-12 — v0.12.4: Jewelry rework — Resist
 - New stat, Resist: every necklace, earring and ring has base Resist that grows with its level. Resist cuts magic damage (caster monsters, boss and elite skills, Vyrnax's breath and meteors, rival skills in the Warfront) by up to 60%. Physical hits still use armor.
 - Each slot has a theme: necklaces roll Max HP / Max MP / HP regen, earrings Crit / Crit damage / Attack speed, rings Damage / Damage reduction / MP regen.
