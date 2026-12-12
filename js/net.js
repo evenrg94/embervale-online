@@ -2,6 +2,7 @@
 // tuning knobs. The sign-in UI lives in js/auth.js; this file has no UI.
 // SQL: supabase/schema.sql + schema_v2.sql + schema_v3.sql (single active session, save_character). Setup: supabase/README-setup.md.
 import { state as G } from './items.js';
+import { applyGearKnobs } from './data.js';
 
 export const SUPABASE_URL = 'https://weqhkwrqthnkaodjbzuf.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_sJWJHfcvHKBAuiwCDpc-aQ_GnGj1H3y'; // publishable key: safe to ship in the page
@@ -76,6 +77,7 @@ async function loadKnobs() {
     const k = {}; for (const r of data || []) if (Number.isFinite(+r.value)) k[r.key] = +r.value;
     // replace contents in place so modules holding a reference to Net.knobs see updates
     Object.keys(Net.knobs).forEach((x) => delete Net.knobs[x]); Object.assign(Net.knobs, k);
+    applyGearKnobs(k); // admin Gear tab overrides (gt_/wr_/wt_/am_/nw_ knobs)
   } catch (e) { console.warn('knobs:', e.message || e); }
 }
 

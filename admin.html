@@ -82,6 +82,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0f0a07;border:1px sol
 .rar{font-weight:800}
 .knob{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line2)}
 .knob input{max-width:130px}
+input.gch{outline:2px solid var(--gold2);outline-offset:-1px}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--soft)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -116,8 +117,10 @@ try {
 } catch (e) { app.innerHTML = `<div class="card login"><h2>Can't reach Supabase</h2><p class="soft">${esc(e.message || e)}</p></div>`; throw e; }
 
 const S = { me: null, tab: (location.hash.slice(1) || 'players'), days: 7, q: '', anon: false, players: null, sel: null, P: null, hist: null, histChar: null, temp: '', pmsg: null,
-  stats: null, drops: null, combat: null, honor: null, hb: 1, hp: 'week', hmsg: null, bugs: null, bugF: 'open', bugSel: null, knobs: null, kmsg: null, err: '' };
-const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning']];
+  stats: null, drops: null, combat: null, honor: null, hb: 1, hp: 'week', hmsg: null, bugs: null, bugF: 'open', bugSel: null, knobs: null, kmsg: null, gd: {}, gcls: 'fighter', gwt: 'sword_shield', gmsg: null, err: '' };
+let I = {};
+try { I = await import('./js/items.js'); } catch (e) { console.warn('items.js not loaded', e); }
+const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear']];
 const KNOWN_KNOBS = {
   xpMult: ['XP multiplier', 'All XP gained. 1 = normal, 2 = double XP event.', 0, 10, 0.05],
   goldMult: ['Gold multiplier', 'Gold from monsters, quests and sales.', 0, 10, 0.05],
@@ -200,8 +203,8 @@ function render() {
   if ($('rf')) $('rf').onclick = () => { S.stats = S.drops = S.combat = null; render(); loadTab(); };
   bind();
 }
-function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, honor: honorH, bugs: bugsH, tuning: tuningH })[S.tab]?.() || ''; }
-function bind() { ({ players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB })[S.tab]?.(); }
+function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, honor: honorH, bugs: bugsH, tuning: tuningH, gear: gearH })[S.tab]?.() || ''; }
+function bind() { ({ players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB })[S.tab]?.(); }
 async function loadTab() {
   try {
     if (S.tab === 'players' && !S.players) S.players = await rpc('admin_players', { p_search: S.q, p_anon: S.anon });
@@ -210,7 +213,7 @@ async function loadTab() {
     if (S.tab === 'combat' && !S.combat) S.combat = await rpc('admin_combat', { p_days: S.days });
     if (S.tab === 'honor' && !S.honor) S.honor = await rpc('admin_honor_board', { p_bracket: S.hb, p_period: S.hp, p_limit: 100 });
     if (S.tab === 'bugs' && !S.bugs) S.bugs = await rpc('admin_bugs', { p_status: S.bugF === 'all' ? null : S.bugF });
-    if (S.tab === 'tuning' && !S.knobs) { const { data, error } = await sb.from('game_knobs').select('key,value,description,updated_at'); if (error) throw error; S.knobs = data || []; }
+    if ((S.tab === 'tuning' || S.tab === 'gear') && !S.knobs) { const { data, error } = await sb.from('game_knobs').select('key,value,description,updated_at'); if (error) throw error; S.knobs = data || []; }
   } catch (e) { S.err = e.message || String(e); }
   render();
 }
@@ -426,7 +429,7 @@ function bugsB() {
 function tuningH() {
   const K = S.knobs; if (!K) return loading;
   const byKey = Object.fromEntries(K.map((k) => [k.key, k]));
-  const keys = [...Object.keys(KNOWN_KNOBS), ...K.map((k) => k.key).filter((k) => !KNOWN_KNOBS[k])];
+  const keys = [...Object.keys(KNOWN_KNOBS), ...K.map((k) => k.key).filter((k) => !KNOWN_KNOBS[k] && !(D.GEAR_KNOB_RE && D.GEAR_KNOB_RE.test(k)))];
   return `<div class="card"><h2>Live tuning</h2><p class="soft small" style="margin-top:0">Numbers the game reads when it starts and every 10 minutes after. 1 = normal. Changes reach every player without an update. Blank / Reset = default.</p>
    ${S.kmsg ? `<div class="msg ${S.kmsg.ok ? 'ok' : 'err'}">${esc(S.kmsg.text)}</div>` : ''}
    ${keys.map((k) => { const kn = KNOWN_KNOBS[k], cur = byKey[k];
@@ -443,6 +446,100 @@ function tuningB() {
   app.querySelectorAll('[data-ks]').forEach((b) => (b.onclick = () => { const k = b.dataset.ks, raw = $('k-' + k).value.trim(), v = raw === '' ? null : +raw; if (v != null && (!isFinite(v) || v < 0)) { S.kmsg = { ok: false, text: 'Enter a number of 0 or more.' }; return render(); } b.disabled = true; save(k, v); }));
   app.querySelectorAll('[data-kr]').forEach((b) => (b.onclick = () => { if (confirm(`Reset ${b.dataset.kr} to its default?`)) save(b.dataset.kr, null); }));
   if ($('nks')) $('nks').onclick = () => { const k = $('nk').value.trim(), v = +$('nv').value; if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k) || $('nv').value === '' || !isFinite(v)) { S.kmsg = { ok: false, text: 'Give a name (letters, digits, _) and a number.' }; return render(); } save(k, v); };
+}
+
+
+// ---------------------------------------------------------------- Gear table (loot v2 numbers, live-editable)
+const GT_LABEL = {
+  gt_rollLevels: ['Roll cap levels', 'A stat can roll up to the value of gear this many levels higher.', 1],
+  gt_rollSkew: ['Roll skew', '1 = every value in the range equally likely. Higher = high rolls rarer (1.5 ≈ average 40% up the range).', 0.1],
+  gt_rollCapX: ['Cap limit (× floor)', 'A cap is never more than this many times the floor.', 0.1],
+  gt_wDmgBase: ['Weapon damage base', 'Green weapon damage = (base + level × per-level) × 1.12 × rarity × weapon type.', 0.1],
+  gt_wDmgLvl: ['Weapon damage per level', '', 0.1],
+  gt_aBase: ['Armor base', 'Armor = (base + level × per-level) × slot × class.', 0.1],
+  gt_aLvl: ['Armor per level', '', 0.1],
+  gt_coef1: ['Bonus stat 1 per level', 'Weapon/shield bonus stats: level × this × rarity stat base. 1st stat is the class main stat.', 0.01],
+  gt_coef2: ['Bonus stat 2 per level', '', 0.01], gt_coef3: ['Bonus stat 3 per level', '', 0.01], gt_coef4: ['Bonus stat 4 per level', '', 0.01],
+  gt_ultraChance: ['Blue ultra-rare chance', 'Per kill from Lv18+ monsters (elites ×5). 0.0005 = 0.05%.', 0.0001],
+};
+const RAR_COLS = [['white', 'White'], ['green', 'Green'], ['unique', 'Green unique'], ['blue', 'Blue (ultra)'], ['orange', 'Orange (raid)']];
+const RAR_FIELDS = [['dmg', 'Damage ×', 0.01], ['st', 'Stat base ×', 0.01], ['nMin', 'Min stats', 1], ['nMax', 'Max stats', 1], ['arm', 'Shield armor ×', 0.01], ['block', 'Shield block %', 1]];
+const PREV_LV = [1, 8, 15, 22, 25, 29, 35];
+const gDef = (k) => D.gearDefault?.(k);
+const gSaved = (k) => { const r = (S.knobs || []).find((x) => x.key === k); return r ? +r.value : null; };
+const gCur = (k) => (k in S.gd ? S.gd[k] : gSaved(k) ?? gDef(k));
+const gIn = (k, step, w = 84) => { const d = gDef(k), v = gCur(k), ch = Math.abs(+v - d) > 1e-9;
+  return `<input type="number" class="gk${ch ? ' gch' : ''}" data-gk="${esc(k)}" step="${step}" min="0" max="1000" value="${esc(v)}" title="Default ${d}" style="width:${w}px;max-width:${w}px">`; };
+const fx = (v) => (Math.abs(v) < 10 && v % 1 ? (+v).toFixed(1) : Math.round(v));
+const rg = ([f, c]) => (f === c ? `${fx(f)}` : `${fx(f)}–${fx(c)}`);
+function gApplyDraft() { const k = {}; for (const r of S.knobs || []) k[r.key] = +r.value; Object.assign(k, Object.fromEntries(Object.entries(S.gd).map(([a, b]) => [a, +b]))); D.applyGearKnobs?.(k); }
+// preview of floor–cap ranges for one weapon (or shield when wt === 'shield')
+function wPrev(cls, rk, lvl, wt, nkey) {
+  const R = I.tunedRarity(rk, nkey), out = {};
+  if (wt === 'shield') { const a = I.shieldArmorAt(lvl, R); out.main = `Armor ${rg(I.rollRange(a, lvl, I.shieldArmorAt(lvl + D.GEAR_TUNE.rollLevels, R)))} · Block ${rg(I.rollRange(R.block, lvl, R.block + 4, true))}%`; }
+  else { const d = I.weaponDmgAt(lvl, R, cls === 'fighter' ? wt : null); out.main = `Dmg ${rg(I.rollRange(d, lvl, I.weaponDmgAt(lvl + D.GEAR_TUNE.rollLevels, R, cls === 'fighter' ? wt : null)))}`; }
+  const st = []; for (let i = 0; i < R.n[1]; i++) st.push(rg(I.rollRange(lvl * I.statCoef(i) * R.st, lvl)));
+  out.stats = R.n[1] ? `${R.n[0] === R.n[1] ? R.n[0] : R.n[0] + '–' + R.n[1]} stats: ${st.join(' / ')}` : 'no stats';
+  return out;
+}
+function gearPrevH() {
+  if (!I.rollRange || !D.applyGearKnobs) return '<p class="soft">Preview needs the game files (js/items.js).</p>';
+  gApplyDraft();
+  const c = S.gcls, shield = S.gwt === 'shield', wt = shield ? 'shield' : S.gwt;
+  const rows = PREV_LV.map((lv) => `<tr><th class="n">Lv ${lv}</th>${RAR_COLS.map(([rk]) => { const o = wPrev(c, rk, lv, wt); const dim = (rk === 'blue' && lv !== 25) || (rk === 'orange' && lv !== 35);
+    return `<td style="${dim ? 'opacity:.45' : ''}"><b>${o.main}</b><div class="tiny soft">${o.stats}</div></td>`; }).join('')}</tr>`).join('');
+  const arm = ['top', 'pants', 'boots', 'helmet'].map((sl) => `<tr><th>${esc(SLOT(sl))}</th>${PREV_LV.map((lv) => `<td class="n">${['white', 'green'].map((r) => rg(I.rollRange(I.armorAt(lv, sl, c, r), lv, I.armorAt(lv + D.GEAR_TUNE.rollLevels, sl, c, r)))).join(' · ')}</td>`).join('')}</tr>`).join('');
+  const named = D.namedList().filter((n) => n.cls === c || (n.cls === 'shield' && D.OFFHAND_CLASSES.includes(c))).map((n) => {
+    const lv = n.lvl || 20, o = wPrev(c, n.rar, lv, n.cls === 'shield' ? 'shield' : (n.wtype || (c === 'fighter' ? 'greatsword' : null)), n.key);
+    return `<tr><td><span style="color:${n.rar === 'orange' ? '#ff8a2a' : n.rar === 'blue' ? '#4fa3ff' : '#ffd86a'}">${esc(n.name)}</span><div class="tiny soft">${esc(n.key)}${n.lvl ? '' : ' · drops at boss level (shown at Lv 20)'}</div></td>
+      <td>${gIn('nw_' + n.key + '_dmg', 0.05, 70)}</td><td>${gIn('nw_' + n.key + '_st', 0.05, 70)}</td><td><b>${o.main}</b><div class="tiny soft">${o.stats}</div></td></tr>`; }).join('');
+  return `<div class="card"><h2>Preview: ${esc(CLS(c))} ${shield ? 'shields' : 'weapons'}</h2><p class="soft tiny" style="margin-top:0">Floor–cap for each roll, using the numbers on this page (unsaved edits included). Faded cells: that rarity doesn't drop at that level (blue is Lv 25, orange Lv 35).</p>
+    <div class="tw"><table><thead><tr><th></th>${RAR_COLS.map(([, n]) => `<th>${n}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>
+   <div class="card"><h2>Named weapons & shields</h2><p class="soft tiny" style="margin-top:0">Extra multipliers on top of the rarity row (1 = no change). Damage × also scales a shield's armor.</p>
+    <div class="tw"><table><thead><tr><th>Item</th><th>Damage ×</th><th>Stats ×</th><th>Range</th></tr></thead><tbody>${named}</tbody></table></div></div>
+   <div class="card"><h2>${esc(CLS(c))} armor (white · green)</h2><div class="tw"><table><thead><tr><th>Slot</th>${PREV_LV.map((l) => `<th class="n">Lv ${l}</th>`).join('')}</tr></thead><tbody>${arm}</tbody></table></div></div>`;
+}
+function gearH() {
+  if (!S.knobs) return loading;
+  if (!D.GEAR_TUNE) return '<div class="card"><p class="soft">This page needs the v0.12 game files.</p></div>';
+  const dirty = Object.keys(S.gd).length, nSaved = (S.knobs || []).filter((k) => D.GEAR_KNOB_RE.test(k.key)).length;
+  const wts = [...(S.gcls === 'fighter' ? Object.keys(D.WEAPON_TYPES).map((k) => [k, D.WEAPON_TYPES[k].name]) : [['main', 'Weapon']]), ...(D.OFFHAND_CLASSES.includes(S.gcls) ? [['shield', 'Shield']] : [])];
+  if (!wts.some(([k]) => k === S.gwt)) S.gwt = wts[0][0];
+  return `<div class="card"><h2>Gear table</h2><p class="soft small" style="margin-top:0">Edit the numbers behind every weapon, shield and stat range. Changed fields are outlined; hover a field for its default. <b>Save</b> sends them to every player within 10 minutes, no update needed. Only new drops use new numbers — items players already own keep their rolls.</p>
+    ${S.gmsg ? `<div class="msg ${S.gmsg.ok ? 'ok' : 'err'}">${esc(S.gmsg.text)}</div>` : ''}
+    <div class="row"><button class="pri" id="gsave" ${dirty ? '' : 'disabled'}>Save ${dirty ? dirty + ' change' + (dirty > 1 ? 's' : '') : ''}</button><button id="gundo" ${dirty ? '' : 'disabled'}>Discard edits</button><button id="greset" ${nSaved ? '' : 'disabled'}>Reset all to defaults${nSaved ? ` (${nSaved} saved)` : ''}</button></div></div>
+   <div class="card"><h2>Rarity rows</h2><div class="tw"><table><thead><tr><th></th>${RAR_COLS.map(([, n]) => `<th>${n}</th>`).join('')}</tr></thead><tbody>
+    ${RAR_FIELDS.map(([f, n, st]) => `<tr><th>${n}</th>${RAR_COLS.map(([rk]) => `<td>${gIn(`wr_${rk}_${f}`, st, 70)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="soft tiny">Damage × and Stat base × are relative to a plain green. Min/Max stats: how many bonus stats roll (max 5).</p></div>
+   <div class="card"><h2>Formulas & rolls</h2>${Object.entries(GT_LABEL).map(([k, [n, d, st]]) => `<div class="knob"><div><b>${n}</b> <span class="soft tiny">${k}</span>${d ? `<div class="soft small">${esc(d)}</div>` : ''}</div>${gIn(k, st, 110)}</div>`).join('')}</div>
+   <div class="card"><h2>Weapon types & class armor</h2>${Object.entries(D.WEAPON_TYPES).map(([k, w]) => `<div class="knob"><div><b>${esc(w.name)} damage ×</b> <span class="soft tiny">wt_${k}</span></div>${gIn('wt_' + k, 0.01)}</div>`).join('')}
+    ${Object.keys(D.CLASS_ARMOR_MULT).map((c) => `<div class="knob"><div><b>${esc(CLS(c))} armor ×</b> <span class="soft tiny">am_${c}</span></div>${gIn('am_' + c, 0.01)}</div>`).join('')}</div>
+   <div class="card"><div class="row"><label for="gcls">Class</label><select id="gcls" style="width:auto">${Object.keys(D.CLASS_ARMOR_MULT).map((c) => `<option value="${c}" ${c === S.gcls ? 'selected' : ''}>${esc(CLS(c))}</option>`).join('')}</select>
+    <label for="gwt">Show</label><select id="gwt" style="width:auto">${wts.map(([k, n]) => `<option value="${k}" ${k === S.gwt ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div></div>
+   <div id="gprev">${gearPrevH()}</div>`;
+}
+function gearB() {
+  if (!$('gcls')) return;
+  const bindInputs = (root) => root.querySelectorAll('[data-gk]').forEach((inp) => (inp.oninput = () => {
+    const k = inp.dataset.gk, v = inp.value.trim(), base = gSaved(k) ?? gDef(k);
+    if (v === '' || !isFinite(+v) || Math.abs(+v - base) < 1e-9) delete S.gd[k]; else S.gd[k] = +v;
+    inp.classList.toggle('gch', Math.abs((v === '' ? base : +v) - gDef(k)) > 1e-9);
+    const n = Object.keys(S.gd).length, b = $('gsave'); b.disabled = !n; b.textContent = n ? `Save ${n} change${n > 1 ? 's' : ''}` : 'Save'; $('gundo').disabled = !n;
+    clearTimeout(gearB.t); gearB.t = setTimeout(() => { const box = $('gprev'); box.innerHTML = gearPrevH(); bindInputs(box); }, 250);
+  }));
+  bindInputs(app);
+  $('gcls').onchange = (e) => { S.gcls = e.target.value; render(); };
+  $('gwt').onchange = (e) => { S.gwt = e.target.value; render(); };
+  $('gundo').onclick = () => { S.gd = {}; S.gmsg = null; render(); };
+  const push = async (pairs, label) => {
+    let ok = 0; try { for (const [k, v] of pairs) { await rpc('set_knob', { p_key: k, p_value: v, p_desc: v == null ? null : 'Gear table: ' + (GT_LABEL[k]?.[0] || k) }); ok++; }
+      S.gd = {}; S.gmsg = { ok: true, text: `${label}. Players get it within 10 minutes; new drops only.` }; }
+    catch (e) { S.gmsg = { ok: false, text: `Saved ${ok} of ${pairs.length}. ${e.message}` }; }
+    S.knobs = null; await loadTab();
+  };
+  $('gsave').onclick = () => { const bad = Object.entries(S.gd).find(([, v]) => v < 0 || v > 1000); if (bad) { S.gmsg = { ok: false, text: `${bad[0]}: use a number from 0 to 1000.` }; return render(); }
+    $('gsave').disabled = true; push(Object.entries(S.gd).map(([k, v]) => [k, Math.abs(v - gDef(k)) < 1e-9 ? null : v]), `Saved ${Object.keys(S.gd).length} change(s)`); };
+  $('greset').onclick = () => { const ks = (S.knobs || []).filter((k) => D.GEAR_KNOB_RE.test(k.key)).map((k) => k.key); if (ks.length && confirm(`Reset all ${ks.length} gear overrides to the built-in defaults?`)) push(ks.map((k) => [k, null]), 'All gear numbers reset to defaults'); };
 }
 
 // cross-links (e.g. from Drops to a player)
