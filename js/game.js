@@ -2271,7 +2271,7 @@ G.salvageItem = (uidv, opts = {}) => {
   UI.bagChanged?.(); G.saveNow();
   return { ok: true, shards: inf.shards };
 };
-// bulk: same filters as bulk sell (rarities, excludeUpgrades, otherClass); precious items are never included
+// bulk: same filters as bulk sell (rarities, excludeUpgrades, otherClass); precious rarities only when picked (UI asks to confirm)
 G.bulkSalvagePreview = (opts = {}) => {
   const pv = G.bulkSellPreview(opts), items = pv.items.filter((u) => G.salvageInfo(u).ok);
   return { items, shards: items.reduce((n, u) => n + G.salvageInfo(u).shards, 0) };
@@ -2285,14 +2285,18 @@ G.bulkSalvage = (opts = {}) => {
   UI.bagChanged?.(); G.saveNow();
   return { ok: true, salvaged: n, shards: sh };
 };
-// opts: {rarities:['white','green'], includeEquippable=true, excludeUpgrades=true, otherClass=true}
+// rarity category of an item for bulk filters: white | green | unique (named green) | blue | orange
+const itemCat = (it) => (it.rarity === 'green' && it.unique ? 'unique' : it.rarity);
+G.itemCat = itemCat;
+G.isPreciousCat = (c) => c === 'unique' || c === 'blue' || c === 'orange';
+// opts: {rarities:['white','green','unique','blue','orange'], includeEquippable=true, excludeUpgrades=true, otherClass=true}
+// precious rarities (unique/blue/orange, incl. set, PvP and raid pieces) are only included when their rarity is picked
 G.bulkSellPreview = (opts = {}) => {
   const s = G.s, rar = opts.rarities || ['white'], inclEq = opts.includeEquippable !== false, keepUp = opts.excludeUpgrades !== false, other = opts.otherClass !== false;
   const items = []; let gold = 0;
   for (const it of s.bag) {
     if (!it || it.type !== 'gear' || it.locked) continue;
-    if (it.rarity === 'blue' || it.rarity === 'orange' || it.set || it.unique || it.raid || it.pvp) continue; // loot v2: never bulk/auto-sell these
-    if (!rar.includes(it.rarity)) continue;
+    if (!rar.includes(itemCat(it))) continue; // auto-sell only ever passes white/green, so precious items are safe there
     const otherCls = !classOk(it, s.cls);
     if (otherCls && !other) continue;
     if (!otherCls && !inclEq) continue;
