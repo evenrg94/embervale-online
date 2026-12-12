@@ -400,7 +400,14 @@ export const Net = {
 
   // ---- account actions (used by auth.js and admin.html) ----
   async signIn(email, password) {
-    const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+    // network hiccups ("Load failed" / "Failed to fetch") are retried twice before giving up
+    const isNet = (e) => /load failed|failed to fetch|networkerror|network request failed|fetch/i.test(String(e?.message || e)) && !e?.status;
+    let data, error;
+    for (let i = 0; i < 3; i++) {
+      try { ({ data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password })); } catch (e) { error = e; }
+      if (!error || !isNet(error)) break;
+      await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+    }
     if (error) throw error;
     user = data.user; session = data.session; await afterLogin(); return user;
   },
