@@ -82,7 +82,7 @@ function friendly(e) {
   if (/password should be at least|weak password/i.test(m)) return `Choose a longer password (at least ${MIN_PW} characters).`;
   if (/should be different/i.test(m)) return 'The new password must be different from the old one.';
   if (/unable to validate email|invalid email|valid email/i.test(m)) return 'That email address doesn\'t look right.';
-  if (/failed to fetch|network/i.test(m)) return 'Can\'t reach the server. Check your connection.';
+  if (/failed to fetch|load failed|network/i.test(m)) return 'Can\'t reach the game server. Try again, or run the connection test: evenrg94.github.io/embervale-online/diag.html';
   if (/session missing|auth session/i.test(m)) return 'Your reset link has expired. Request a new one.';
   return m;
 }

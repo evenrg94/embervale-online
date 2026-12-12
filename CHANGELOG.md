@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.13.1: Login reliability
+- Logging in now retries automatically if the connection drops for a moment, and a failed connection points to the connection test page.
+
 ## 2026-12-12 — v0.13.0: Build focus, auto-equip, enhancement transfer
 - Build focus (character menu): PvE, PvP or Balanced. Upgrade arrows, item comparisons, "keep upgrades" and ring swaps judge gear for your focus. Shows the recommended stat-point split for your class, and Auto-assign spends points that way.
 - Auto-equip (on by default): better gear for your focus is equipped as soon as you get it. "Equip best" equips the best of your bag right away. Locked items and set bonuses are respected.
