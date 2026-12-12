@@ -9,8 +9,9 @@
 // One material per character (the texture is cloned so the expression offset is per character).
 import * as THREE from 'three';
 
-export const EXPR = ['neutral', 'blink', 'happy', 'angry', 'hurt'];
-const ROW = 204 / 1024;
+export const EXPR = ['neutral', 'blink', 'happy', 'angry', 'hurt', 'surprised'];   // 'angry' = determined (v3)
+export const EXPR_ALIAS = { determined: 'angry' };
+const ROW = 170 / 1024;
 
 export function faceMaterial(S, map, o = {}) {
   const tex = map.clone();
@@ -47,7 +48,7 @@ export function faceMaterial(S, map, o = {}) {
 }
 
 export function setExpression(mat, e) {
-  const row = typeof e === 'number' ? e : Math.max(0, EXPR.indexOf(e));
+  const row = typeof e === 'number' ? e : Math.max(0, EXPR.indexOf(EXPR_ALIAS[e] || e));
   mat.userData.face.tex.offset.y = row * ROW;
 }
 export function setIris(mat, hex) { mat.userData.face.U.uIris.value.set(hex); }

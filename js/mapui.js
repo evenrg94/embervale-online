@@ -5,6 +5,11 @@ import * as THREE from 'three';
 import * as D from './data.js';
 import { state as G } from './items.js';
 import { glyphURL, crestURL, itemIconURL } from './icons.js';
+const raidCd = (zone) => { const Z = D.ZONES[zone]; if (!Z || (Z.kind !== 'raid' && zone !== 'caldera')) return null; try { const S = G.raid?.schedule?.(); if (!S) return null; const f = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), mi = Math.floor(s % 3600 / 60); return h ? `${h}:${String(mi).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${mi}:${String(s % 60).padStart(2, '0')}`; }; return S.up ? { up: true, text: `🐉 Awake · ${f(S.secsLeft)} left` } : { up: false, text: `🐉 Wakes in ${f(S.secsToNext)}` }; } catch { return null; } };
+const raidGs = (zone) => { const Z = D.ZONES[zone]; if (!Z || (Z.kind !== 'raid' && zone !== 'caldera') || !G.raid?.recommendedGS) return ''; try { const rec = G.raid.recommendedGS(), gs = G.gearScore?.() ?? 0; return ` · <span class="req ${gs < rec * 0.8 ? 'bad' : ''}">Recommended gear score ${rec} (yours ${gs})</span>`; } catch { return ''; } };
+const rcdHtml = (zone) => { const c = raidCd(zone); return c ? `<span class="rcd ${c.up ? 'up' : ''}" data-rcd="${zone}">${c.text}</span>` : ''; };
+let rcdTimer = 0;
+function rcdStart() { clearInterval(rcdTimer); rcdTimer = setInterval(() => { const els = document.querySelectorAll('[data-rcd]'); if (!els.length) { clearInterval(rcdTimer); return; } els.forEach((e) => { const c = raidCd(e.dataset.rcd); if (c) { e.textContent = c.text; e.classList.toggle('up', c.up); } }); }, 1000); }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const imgs = new Map();
@@ -217,7 +222,7 @@ function tap(e) {
   const hit = V.hits.filter((h) => Math.hypot(h.a - cx, h.b - cy) < h.r).sort((p, q) => Math.hypot(p.a - cx, p.b - cy) - Math.hypot(q.a - cx, q.b - cy))[0];
   if (hit) {
     if (hit.kind === 'npc') { const n = hit.n; V.sel = { a: hit.a, b: hit.b, label: n.name }; card(`<b>${esc(n.name)}</b><small>${esc(n.title)}</small>`, [['Walk here', () => go({ zone: V.key, x: n.x, z: n.z, label: n.name, stopR: 3 })], ['Talk', () => go({ zone: V.key, x: n.x, z: n.z, npc: n.id, label: n.name })]]); }
-    else if (hit.kind === 'portal') { const p = hit.p; V.sel = { a: hit.a, b: hit.b, label: p.label }; card(`<b>⇢ ${esc(p.label)}</b><small>Portal${reqText(p.to, p.lvl)}</small>`, [['Walk here', () => go({ zone: V.key, x: p.x, z: p.z, label: p.label, stopR: 1.5 })]]); }
+    else if (hit.kind === 'portal') { const p = hit.p; V.sel = { a: hit.a, b: hit.b, label: p.label }; rcdStart(); card(`<b>⇢ ${esc(p.label)}</b>${rcdHtml(p.to)}<small>Portal${reqText(p.to, p.lvl)}${raidGs(p.to)}</small>`, [['Walk here', () => go({ zone: V.key, x: p.x, z: p.z, label: p.label, stopR: 1.5 })]]); }
     else if (hit.kind === 'quest') { const q = hit.q; card(`<b>${esc(q.name)}</b><small>${q.ready ? 'Ready to turn in' : 'Quest area'}</small>`, [['Go', () => { G.autoWalkQuest?.(q.qid); V.onClose?.('close'); }]]); }
     return;
   }
@@ -254,7 +259,7 @@ function reqText(zone, plvl, short) {
   return short ? (bad ? ` · <span class="req bad">🔒${need}+</span>` : '') : ` · <span class="req ${bad ? 'bad' : ''}">Recommended Lv ${need}+</span>`;
 }
 // ---------- world map ----------
-const KIND_ICON = { town: () => glyphURL('storage'), field: () => itemIconURL({ type: 'quest', key: 'twig' }), dungeon: () => glyphURL('lock'), pvp: () => glyphURL('honor') };
+const KIND_ICON = { raid: () => '', town: () => glyphURL('storage'), field: () => itemIconURL({ type: 'quest', key: 'twig' }), dungeon: () => glyphURL('lock'), pvp: () => glyphURL('honor') };
 function worldGraph() {
   const keys = Object.keys(D.ZONES), edges = new Set(), adj = {};
   keys.forEach((k) => { adj[k] = new Set(); });
@@ -279,17 +284,18 @@ export function worldMapHtml() {
   const svg = edges.map(([a, b]) => { const [x1, y1] = P(a), [x2, y2] = P(b), known = s.discovered.includes(a) && s.discovered.includes(b); return `<path d="M${x1} ${y1} Q${(x1 + x2) / 2 + (x1 === x2 ? 6 : 0)} ${(y1 + y2) / 2 + (y1 === y2 ? 6 : 0)} ${x2} ${y2}" class="${known ? 'k' : ''}"/>`; }).join('');
   const nodes = Object.entries(D.ZONES).map(([k, Z]) => {
     const [x, y] = P(k), known = s.discovered.includes(k), here = s.zone === k;
-    return `<button class="wnode wk-${Z.kind} ${known ? '' : 'unk'} ${here ? 'here' : ''}" style="left:${x}%;top:${y}%" data-wz="${k}"><span class="wi">${known ? `<img src="${KIND_ICON[Z.kind]?.() || ''}" alt="">` : '?'}</span><b>${known ? esc(Z.name) : '???'}</b><small>Lv ${Z.lvl}${Z.kind === 'dungeon' ? ' · Dungeon' : Z.kind === 'pvp' ? ' · PvP' : Z.kind === 'town' ? ' · Town' : ''}</small>${reqText(k, 0, true)}${here ? '<i class="youhere">You</i>' : ''}</button>`;
+    return `<button class="wnode wk-${Z.kind} ${known ? '' : 'unk'} ${here ? 'here' : ''}" style="left:${x}%;top:${y}%" data-wz="${k}"><span class="wi">${Z.kind === 'raid' ? '🐉' : known ? `<img src="${KIND_ICON[Z.kind]?.() || ''}" alt="">` : '?'}</span><b>${known ? esc(Z.name) : '???'}</b><small>Lv ${Z.lvl}${Z.kind === 'dungeon' ? ' · Dungeon' : Z.kind === 'pvp' ? ' · PvP' : Z.kind === 'raid' ? ' · Raid' : Z.kind === 'town' ? ' · Town' : ''}</small>${reqText(k, 0, true)}${known || G.s.level >= 25 ? rcdHtml(k) : ''}${here ? '<i class="youhere">You</i>' : ''}</button>`;
   }).join('');
   return `<div class="worldmap"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="wroads">${svg}</svg>${nodes}<div class="mapcard hidden" id="wcard"></div></div>
     <p class="soft" style="font-size:12px;margin:6px 2px 0">Tap a place to travel there on foot. Odo the Wayfinder in Thornwick can send you to places you have visited.</p>`;
 }
 export function mountWorldMap(onClose) {
+  rcdStart();
   document.querySelectorAll('[data-wz]').forEach((b) => { b.onclick = (e) => {
     e.stopPropagation(); const k = b.dataset.wz, Z = D.ZONES[k], known = G.s.discovered.includes(k), c = document.getElementById('wcard');
     const sp = Z.kind === 'dungeon' && Z.rooms ? [Z.rooms[0][0], Z.rooms[0][1]] : Z.spawn || [0, 0];
     const canWay = known && Z.kind !== 'dungeon' && k !== G.s.zone && G.s.discovered.includes('town');
-    c.innerHTML = `<div class="mci"><b>${known ? esc(Z.name) : '???'}</b><small>Level ${Z.lvl}${reqText(k, 0)} · ${{ town: 'Town (safe)', field: 'Hunting grounds', dungeon: 'Dungeon · boss respawns every 15–20 min', pvp: 'PvP zone' }[Z.kind]}${k === G.s.zone ? ' · you are here' : ''}</small></div>
+    c.innerHTML = `<div class="mci"><b>${known ? esc(Z.name) : '???'}</b>${rcdHtml(k)}<small>Level ${Z.lvl}${reqText(k, 0)}${raidGs(k)} · ${{ raid: 'Raid arena · world boss', town: 'Town (safe)', field: 'Hunting grounds', dungeon: 'Dungeon · boss respawns every 15–20 min', pvp: 'PvP zone' }[Z.kind]}${k === G.s.zone ? ' · you are here' : ''}</small></div>
       <div class="row">${k !== G.s.zone ? '<button class="btn pri sm" data-wgo="walk">Travel (walk)</button>' : ''}${canWay ? '<button class="btn sm" data-wgo="way">Via Wayfinder</button>' : ''}<button class="btn sm" data-wgo="x">✕</button></div>`;
     c.classList.remove('hidden');
     c.querySelectorAll('[data-wgo]').forEach((x) => { x.onclick = (ev) => { ev.stopPropagation(); const m = x.dataset.wgo;

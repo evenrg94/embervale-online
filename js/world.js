@@ -707,6 +707,7 @@ const STYLES = {
   duskwood: { layers: ['grass:dusk', 'dirt:leaves', 'rock:mossy', 'moss:dusk'], sky: { top: 0x161a3e, cloud: 0x6a5a8a, cloudShade: 0x2e2a4a, clouds: 0.35, mount: 0x232a3e, stars: 1, moon: 1, glow: 0x8a5a8a }, grass: [0x346a52, 0x50886a], fog: [28, 150] },
   ashen: { layers: ['ash', 'dirt:basalt', 'rock:dark', 'lava:cracks'], sky: { top: 0x2a1410, cloud: 0x6a4438, cloudShade: 0x2e1c18, clouds: 0.75, mount: 0x2a1c18, glow: 0xff6a2a }, fog: [40, 175], emit: [2.2, 0.7, 0.15] },
   frostveil: { layers: ['snow', 'snow:packed', 'rock:frost', 'ice'], sky: { top: 0x6aa6dc, cloud: 0xffffff, cloudShade: 0xc0d4ea, clouds: 0.5, mount: 0x9ab4cc, aurora: 0.55 }, fog: [50, 185] },
+  caldera: { layers: ['ash', 'dirt:basalt', 'rock:dark', 'lava:cracks'], sky: { top: 0x1a0604, cloud: 0x5a2a20, cloudShade: 0x1e0c08, clouds: 0.85, mount: 0x1a0c08, glow: 0xff3a10 }, fog: [45, 160], emit: [2.4, 0.7, 0.15] },
   warfront: { layers: ['grass:dry', 'dirt:mud', 'rock:warm', 'scorched'], sky: { top: 0x6a5a6a, cloud: 0xd0a888, cloudShade: 0x8a6a5a, clouds: 0.65, mount: 0x6a5048, glow: 0xffa060 }, grass: [0x7a7a34, 0x9a8a40], fog: [55, 185] },
 };
 
@@ -743,6 +744,7 @@ export function buildZone(key, Z, scene, opts = {}) {
   const pond = key === 'town' ? { x: -40, z: 44, r: 6.5 } : null;
   const lake = key === 'frostveil' ? { x: -45, z: 62, r: 15 } : null;
   const stream = key === 'greenmoor' ? makeStream() : null; STREAM = stream;
+  const raidA = key === 'caldera' || Z.kind === 'raid' ? raidSpec(Z) : null; RAID = raidA;
   if (!isDungeon) {
     flats.push([Z.spawn[0], Z.spawn[1], 14]);
     Z.portals.forEach((p) => flats.push([p.x, p.z, 7]));
@@ -764,11 +766,16 @@ export function buildZone(key, Z, scene, opts = {}) {
   let heightAt;
   if (isDungeon) heightAt = () => 0;
   else {
-    const amp = Z.kind === 'town' ? 2.5 : Z.kind === 'pvp' ? 5 : 9;
+    const amp = Z.kind === 'town' ? 2.5 : Z.kind === 'pvp' ? 5 : raidA ? 3 : 9;
     heightAt = (x, z) => {
       let h = (noise(x / 38 + 50, z / 38 + 50) - 0.45) * amp * 2;
       for (const [fx, fz, fr] of flats) { const d = Math.hypot(x - fx, z - fz); if (d < fr * 1.6) h *= smooth(fr * 0.7, fr * 1.6, d); }
       for (const [ax, az, bx, bz] of roads) { const d = segDist(x, z, ax, az, bx, bz); if (d < 6) h *= 0.4 + 0.6 * smooth(1, 6, d); }
+      if (raidA) { // flat crater floor, rim ridge with a ramp at the entrance
+        const d = Math.hypot(x - raidA.x, z - raidA.z), a = Math.atan2(z - raidA.z, x - raidA.x);
+        h *= smooth(raidA.r - 1, raidA.r + 10, d);
+        h += 7 * Math.exp(-(((d - raidA.ridgeR) / 4.5) ** 2)) * smooth(0.28, 0.6, angDiff(a, raidA.entAng)) * (0.8 + 0.4 * noise(x / 7, z / 7));
+      }
       const edge = Math.max(Math.abs(x), Math.abs(z));
       h += smooth(half - 10, half + 6, edge) * 30 * (0.6 + noise(x / 9, z / 9));
       if (pond) { const d = Math.hypot(x - pond.x, z - pond.z); if (d < pond.r + 2) h -= 1.5 * (1 - smooth(pond.r * 0.4, pond.r + 2, d)); }
@@ -798,6 +805,8 @@ export function buildZone(key, Z, scene, opts = {}) {
     const tagNew = (k) => obstacles.forEach((o) => { o.kind ||= k; });
     if (Z.kind === 'town') buildTown(group, heightAt, obstacles, animated, glows, flames, smokes, pond, low);
     tagNew('structure');
+    var raidCtl = raidA ? buildCaldera(Z, raidA, group, heightAt, obstacles, animated, glows, flames, smokes, R) : null;
+    if (raidA) Z.npcs.forEach((n, i) => { if (/vendor|merchant|quartermaster/i.test(n.id)) stall(group, n.x, n.z - 2.5, 0, heightAt, 0x8a2a1a, obstacles, 'smith', glows); else buildCamp(group, n.x, n.z, heightAt, obstacles, glows, flames, smokes, true, key); });
     if (Z.kind === 'field' || Z.kind === 'pvp') Z.npcs.forEach((n) => buildCamp(group, n.x, n.z, heightAt, obstacles, glows, flames, smokes, Z.kind === 'pvp', key));
     tagNew('camp');
     if (Z.kind === 'pvp') buildWarfront(group, heightAt, obstacles, glows, flames, smokes, rng(Z.seed * 17 + 3));
@@ -807,7 +816,7 @@ export function buildZone(key, Z, scene, opts = {}) {
 
     const spawnClear = (x, z) => !(Z.spawns || []).some(([, , , , cx, cz, r]) => Math.hypot(x - cx, z - cz) < r * 0.55);
     const occupied = (x, z, pad = 0) => flats.some(([fx, fz, fr]) => Math.hypot(x - fx, z - fz) < fr + 3 + pad) || roadAt(x, z) || Math.hypot(x - (Z.portals?.[0]?.x ?? 999), z - (Z.portals?.[0]?.z ?? 999)) < 6
-      || (lake && Math.hypot(x - lake.x, z - lake.z) < lake.r + 2) || (stream && stream.dist(x, z) < 4.5) || pois.some((p) => Math.hypot(x - p.x, z - p.z) < p.clear + 1 + pad) || obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + 1.2 + pad);
+      || (lake && Math.hypot(x - lake.x, z - lake.z) < lake.r + 2) || (raidA && Math.hypot(x - raidA.x, z - raidA.z) < raidA.ridgeR + 5) || (stream && stream.dist(x, z) < 4.5) || pois.some((p) => Math.hypot(x - p.x, z - p.z) < p.clear + 1 + pad) || obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + 1.2 + pad);
     // scatter placements: returns [[x,z,sc,rot]]
     const scatter = (count, minS, maxS, collideR, filter, pad = 0, edgeOK = true) => {
       const out = []; let tries = 0;
@@ -900,7 +909,7 @@ export function buildZone(key, Z, scene, opts = {}) {
       const crystals = scatter(22, 0.6, 1.3, 0.5, null);
       inst(SPECIES.crystal({ lo: 0xa82a08, hi: 0xffb04a, seed: 6 }), vcMat('fireCrystal', { emissive: 0xff4a00, ei: 0.7 }), crystals, { occ: OC.crystal, tilt: 0.3 });
       crystals.forEach(([x, z, sc]) => glows.push([x, heightAt(x, z) + sc, z, 0xff7a2a]));
-      buildLava(group, heightAt, obstacles, animated, glows, smokes, R, half, occupied, spawnClear, special);
+      if (!raidA) buildLava(group, heightAt, obstacles, animated, glows, smokes, R, half, occupied, spawnClear, special);
     } else if (Z.dark) {
       const pines = scatter(low ? 60 : 85, 0.9, 1.7, 0.7, spawnClear);
       { const pp = { bark: 0x2e2420, dark: 0x0e2420, mid: 0x1e3e34, light: 0x2e5a4a }; inst(SPECIES.pine(pp), vcMat('pineDark', { sway: 0.01 }), pines, { occ: OC.pine, sy: true, lo: SPECIES.pine(pp, true) }); }
@@ -1036,7 +1045,13 @@ export function buildZone(key, Z, scene, opts = {}) {
     applyQuality: (q) => applyWorldQuality(group, q, qctl),
     get quality() { return QUALITY.low ? 'low' : 'medium'; },
     // suggested camera yaw on arrival at the zone's spawn (town: frames Elder Maren beside the fountain). null = keep default.
-    spawnView: key === 'town' ? { yaw: 0.22 } : null,
+    spawnView: key === 'town' ? { yaw: 0.22 } : raidA ? { yaw: Math.atan2(Z.spawn[0] - raidA.x, Z.spawn[1] - raidA.z) } : null,
+    // ---- raid arena (Cinder Caldera); null / no-ops elsewhere ----
+    raid: raidCtl ? raidCtl.info : null,                                     // {center, radius, entrance, bossSpawn, pylons[4], lavafall}
+    setRaidPhase: (n, instant) => (raidCtl ? raidCtl.setPhase(n, instant) : null), // 0 idle, 1 ground, 2 sky (rivers widen), 3 enrage
+    setArenaRadius: (r, instant) => (raidCtl ? raidCtl.setRadius(r, instant) : null), // safe radius; lava rises outside it. null = reset
+    lavaAt: (x, z) => (raidCtl ? raidCtl.lavaAt(x, z) : 0),                // 1 if (x,z) is in lava right now (damage check)
+    lavaZones: () => (raidCtl ? raidCtl.zones() : null),
     fadedOccluders: () => OCC.list.filter((o) => OCC.alpha[o.id] < 0.99).map((o) => ({ x: +o.x.toFixed(2), y: +o.y.toFixed(2), z: +o.z.toFixed(2), r: +o.r.toFixed(2), alpha: +OCC.alpha[o.id].toFixed(2) })),
     dispose() { scene.remove(group); group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material?.map) o.material.map.dispose(); }); },
   };
@@ -1072,7 +1087,7 @@ function buildTerrain(Z, style, group, heightAt, roadDist, noise, R, trees, flat
     let wRock = Math.max(smooth(0.42, 0.8, slope + (nz2 - 0.5) * 0.2), smooth(9, 15, y) * 0.8);
     let wSp = 0;
     if (snow) { wSp = smooth(0.62, 0.72, noise(x / 30 + 5, z / 30)) * 0.8; if (lake) { const d = Math.hypot(x - lake.x, z - lake.z); wSp = Math.max(wSp, 1 - smooth(lake.r - 1, lake.r + 3, d + (nz2 - 0.5) * 3)); } }
-    else if (lava) { const v = 1 - Math.abs(noise(x / 26 + 11, z / 26 - 4) - 0.5) * 2; wSp = smooth(0.86, 0.95, v) * (1 - wRoad) * smooth(10, 16, Math.min(...flats.map(([fx, fz, fr]) => Math.hypot(x - fx, z - fz) - fr))); }
+    else if (lava) { const v = 1 - Math.abs(noise(x / 26 + 11, z / 26 - 4) - 0.5) * 2; wSp = smooth(0.86, 0.95, v) * (1 - wRoad) * (RAID ? smooth(RAID.r + 2, RAID.r + 9, Math.hypot(x - RAID.x, z - RAID.z)) : 1) * smooth(10, 16, Math.min(...flats.map(([fx, fz, fr]) => Math.hypot(x - fx, z - fz) - fr))); }
     else if (dark) wSp = smooth(0.55, 0.68, noise(x / 18 - 4, z / 18 + 2)) * 0.9;
     else if (pvp) { wSp = smooth(0.66, 0.74, nz) * 0.7; for (const [cx, cz, cr] of special) wSp = Math.max(wSp, 1 - smooth(cr * 0.6, cr * 1.4, Math.hypot(x - cx, z - cz))); }
     else wSp = smooth(0.56, 0.66, noise(x / 22 - 9, z / 22 + 4)) * 0.95;
@@ -2084,6 +2099,7 @@ function makeEnv(key, Z, style, scene, sky, group, animated, low) {
   const L_NIGHT = { hemi: C(ash ? 0xb08a9a : 0x7a92d4), ground: C(ash ? 0x3a1810 : 0x1a2236), hi: dark ? 0.7 : 0.8, sun: C(0x8aa8ff), si: 0.7 };
   const light = { hemiColor: L_DAY.hemi.clone(), hemiGround: L_DAY.ground.clone(), hemiIntensity: L_DAY.hi, sunColor: L_DAY.sun.clone(), sunIntensity: L_DAY.si, sunDir: new THREE.Vector3(30, 40, 20).normalize(), fogColor: C(Z.fog), time: null, weather: null, wetness: 0 };
   const zoneKind = (key === 'greenmoor' || key === 'duskwood' || key === 'town') ? 'rain' : snow ? 'snow' : ash ? 'ash' : null;
+  const always = Z.kind === 'raid' || key === 'caldera'; // the caldera is always under falling ash
   let time = null, kind = null, target = 0, w = 0, auto = !!zoneKind, autoT = 40 + Math.random() * 80;
   const fogN = style.fog[0], fogF = style.fog[1];
   const tc = new THREE.Color();
@@ -2155,7 +2171,8 @@ function makeEnv(key, Z, style, scene, sky, group, animated, low) {
     return s;
   }
   animated.push({ update: (t, dt, f) => {
-    if (auto) {
+    if (always && !QUALITY.low && target === 0 && auto) { kind = 'ash'; target = 1; }
+    if (auto && !always) {
       autoT -= dt;
       if (autoT <= 0) {
         if (target > 0) { target = 0; autoT = (ash ? 50 : 100) + Math.random() * 140; }
@@ -2556,6 +2573,175 @@ function iceGlints(group, animated, heightAt, R) {
     if (last && Math.hypot(f.x - last.x, f.z - last.z) < 3) return; last = { x: f.x, z: f.z };
     for (const s of sets) { for (let i = 0; i < n; i++) { const W = 50, x = f.x + ((((s.base[i][0] - f.x) % W) + W * 1.5) % W) - W / 2, z = f.z + ((((s.base[i][1] - f.z) % W) + W * 1.5) % W) - W / 2; s.arr.set([x, heightAt(x, z) + 0.12, z], i * 3); } s.g.attributes.position.needsUpdate = true; }
   } });
+}
+
+// =====================================================================
+// Cinder Caldera raid arena: crater bowl, dwarven pillar ring, phase-driven lava rivers, shrinking lava ring
+// =====================================================================
+let RAID = null;
+function raidSpec(Z) { // arena geometry; data.js may override with Z.arena = {x, z, r}
+  const a = Z.arena || { x: 0, z: -5, r: 30 };
+  const sp = Z.spawn || [0, 52], ent = Math.atan2(sp[1] - a.z, sp[0] - a.x);
+  return { x: a.x, z: a.z, r: a.r, entAng: ent, ridgeR: a.r + 8 };
+}
+const angDiff = (a, b) => Math.abs(((a - b + Math.PI * 3) % TAU) - Math.PI);
+function lavaRiverMat() {
+  if (myMats.has('lavaRiver')) return myMats.get('lavaRiver');
+  const m = new THREE.ShaderMaterial({
+    fog: true, side: THREE.DoubleSide,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uHalfW: { value: 0.9 }, uHeat: { value: 0.8 } }]),
+    vertexShader: `#include <common>
+      #include <fog_pars_vertex>
+      attribute float aSide; attribute vec2 aN; uniform float uHalfW, uTime; varying vec2 vUv; varying float vSide;
+      void main() {
+        vUv = uv; vSide = aSide;
+        vec3 p = position; p.xz += aN * aSide * (uHalfW + 0.35);
+        p.y += (1.0 - abs(aSide)) * 0.04 * sin(uTime * 2.0 + uv.y * 3.0);
+        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `#include <common>
+      #include <fog_pars_fragment>
+      uniform float uTime, uHeat, uHalfW; varying vec2 vUv; varying float vSide;
+      float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      void main() {
+        float s = abs(vSide) * (uHalfW + 0.35) / max(uHalfW, 0.01);   // 0 centre .. 1 at the damage edge .. >1 crust lip
+        vec2 q = vec2(vSide * 2.0, vUv.y * 0.9 - uTime * 0.55);
+        float n = vn(q * 2.0) * 0.6 + vn(q * 5.0 + 3.1) * 0.4;
+        float crust = smoothstep(0.55, 0.8, n) * smoothstep(0.2, 0.9, s);
+        vec3 hot = mix(vec3(0.85, 0.16, 0.02), vec3(1.0, 0.62, 0.12), smoothstep(0.45, 0.0, s) * (0.5 + 0.5 * n));
+        vec3 col = mix(hot * (0.75 + uHeat * 0.45), vec3(0.12, 0.05, 0.03), max(crust * 0.8, smoothstep(1.0, 1.25, s)));
+        col *= 0.9 + 0.2 * sin(uTime * 3.0 + vUv.y * 0.7);
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  m.uniforms.uTime = U.time;
+  myMats.set('lavaRiver', m); return m;
+}
+function lavaRingMat() {
+  const m = new THREE.ShaderMaterial({
+    fog: true, side: THREE.DoubleSide,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uR: { value: 99 }, uC: { value: new THREE.Vector2() } }]),
+    vertexShader: `#include <common>
+      #include <fog_pars_vertex>
+      varying vec2 vW;
+      void main() { vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xz; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `#include <common>
+      #include <fog_pars_fragment>
+      uniform float uR, uTime; uniform vec2 uC; varying vec2 vW;
+      float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      void main() {
+        float d = length(vW - uC) - uR;
+        if (d < 0.0) discard;
+        float n = vn(vW * 0.35 + vec2(uTime * 0.12, -uTime * 0.08)) * 0.6 + vn(vW * 1.1 - uTime * 0.2) * 0.4;
+        vec3 col = mix(vec3(0.7, 0.12, 0.01), vec3(1.0, 0.5, 0.08), n);
+        col = mix(col, vec3(0.1, 0.04, 0.02), smoothstep(0.55, 0.85, n) * smoothstep(1.5, 5.0, d) * 0.85);
+        col += vec3(1.0, 0.6, 0.2) * (1.0 - smoothstep(0.0, 0.9, d)) * (0.5 + 0.3 * sin(uTime * 6.0));  // bright rising edge
+        gl_FragColor = vec4(col * 0.95, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  m.uniforms.uTime = U.time;
+  return m;
+}
+function buildCaldera(Z, A, group, heightAt, obstacles, animated, glows, flames, smokes, R) {
+  const dark = texMat('stone', 0x6a5a54), darker = texMat('stone', 0x4a3e3a), bronze = texMat(null, 0xb07a3a), wood = texMat('wood', 0x6a4a2e);
+  // carved arena floor + central rune
+  const fl = new THREE.CircleGeometry(A.r + 1.5, 48); fl.rotateX(-Math.PI / 2); fl.translate(A.x, 0.03, A.z); planarUV(fl, 0.16); group.add(mk(fl, texMat('flagSoot', 0xd8c8c0)));
+  for (const rr of [A.r * 0.42, A.r * 0.75]) { const ring = new THREE.RingGeometry(rr, rr + 0.7, 64); ring.rotateX(-Math.PI / 2); ring.translate(A.x, 0.05, A.z); planarUV(ring, 0.5); group.add(mk(ring, darker)); }
+  const rune = new THREE.Mesh(new THREE.CircleGeometry(7, 40), new THREE.MeshBasicMaterial({ map: runeTex(), color: 0xff6a2a, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+  rune.rotation.x = -Math.PI / 2; rune.position.set(A.x, 0.07, A.z); rune.userData.dyn = true; group.add(rune);
+  // broken dwarven pillar ring (gap at the entrance)
+  const n = 18;
+  for (let k = 0; k < n; k++) {
+    const a = k / n * TAU; if (angDiff(a, A.entAng) < 0.42) continue;
+    const pr = A.r + 1.6, x = A.x + Math.cos(a) * pr, z = A.z + Math.sin(a) * pr, y = heightAt(x, z), broken = k % 3 === 1, h = broken ? 2.5 + R() * 2.5 : 8 + R() * 3;
+    const p = new THREE.Group();
+    p.add(mk(boxT(2.6, 0.9, 2.6, 1.5), darker, 0, 0.3, 0));
+    p.add(mk(boxT(1.9, h, 1.9, 2), dark, 0, h / 2 + 0.7, 0));
+    for (const by of [1.6, h * 0.6]) if (by < h) p.add(mk(boxT(2.05, 0.3, 2.05, 1), bronze, 0, by + 0.7, 0));
+    p.add(mk(new THREE.BoxGeometry(0.5, 0.9, 0.08), mat(0xff6a1a, { emissive: 0xff4a00, ei: 1.2 }), 0, h * 0.45 + 0.7, -0.99));
+    if (!broken) { p.add(mk(boxT(2.5, 0.8, 2.5, 1.5), darker, 0, h + 1.1, 0)); p.add(mk(boxT(1.6, 0.6, 1.6, 1), dark, 0, h + 1.8, 0)); }
+    else { const c = mk(boxT(1.9, 1.6, 1.9, 2), dark, 0, 0, 0); c.rotation.set(0.3, 0.4, 0.5); c.position.set(0, h + 1.2, 0); p.add(c); }
+    p.position.set(x, y, z); p.rotation.y = -a + Math.PI / 2; p.userData.occR = Math.max(2.2, h * 0.45); p.userData.occH = h * 0.5; group.add(p);
+    obstacles.push({ x, z, r: 1.45, kind: 'pillar' });
+    if (broken) { const fx = A.x + Math.cos(a + 0.05) * (pr + 3.2), fz = A.z + Math.sin(a + 0.05) * (pr + 3.2); const fall = mk(boxT(1.9, 1.9, 5, 2), dark, fx, heightAt(fx, fz) + 0.8, fz, 0, -a + 0.5, 0.2); group.add(fall); obstacles.push({ x: fx, z: fz, r: 1.6, kind: 'pillar' }); }
+    glows.push([x - Math.cos(a) * 1.1, y + h * 0.45 + 0.7, z - Math.sin(a) * 1.1, 0xff6a1a]);
+  }
+  // dwarven gate at the entrance
+  { const gr = A.r + 1.6, gx = A.x + Math.cos(A.entAng) * gr, gz = A.z + Math.sin(A.entAng) * gr, gy = heightAt(gx, gz), g = new THREE.Group();
+    for (const s of [-1, 1]) { g.add(mk(boxT(2.4, 11, 2.4, 2), dark, s * 5, 5.5, 0)); g.add(mk(boxT(3, 1, 3, 1.5), darker, s * 5, 0.5, 0)); g.add(mk(boxT(2.6, 0.35, 2.6, 1), bronze, s * 5, 7.5, 0)); }
+    const lint = mk(boxT(9, 1.6, 2.2, 2), dark, -1.4, 11.6, 0, 0, 0, -0.12); g.add(lint);
+    g.add(mk(boxT(3.2, 1.2, 0.3, 1), bronze, -1.2, 11.5, 1.15, 0, 0, -0.12));
+    g.position.set(gx, gy, gz); g.rotation.y = -A.entAng + Math.PI / 2; g.userData.occR = 6; g.userData.occH = 6; group.add(g);
+    const tx = -Math.sin(A.entAng), tz = Math.cos(A.entAng);
+    for (const s of [-1, 1]) obstacles.push({ x: gx + tx * 5 * s, z: gz + tz * 5 * s, r: 1.6, kind: 'pillar' });
+  }
+  // lavafall on the far rim (opposite the entrance) feeding the rivers
+  const fa = A.entAng + Math.PI, lfx = A.x + Math.cos(fa) * (A.r + 3), lfz = A.z + Math.sin(fa) * (A.r + 3);
+  const lavaT = propTex('lavaflow'), fallM = new THREE.MeshBasicMaterial({ map: lavaT, color: 0xffffff });
+  animated.push({ update: (t) => lavaT.offset.set(0, -t * 0.25) });
+  const lf = new THREE.Mesh(new THREE.PlaneGeometry(6, 9, 1, 1), fallM); lf.position.set(lfx, heightAt(lfx, lfz) + 3.5, lfz); lf.rotation.set(-0.35, -fa - Math.PI / 2, 0, 'YXZ'); lf.userData.dyn = true; group.add(lf);
+  glows.push([lfx, heightAt(lfx, lfz) + 3, lfz, 0xff7a2a], [lfx, heightAt(lfx, lfz) + 6, lfz, 0xff5a10]); smokes.push([lfx, heightAt(lfx, lfz) + 6, lfz, 1.6]);
+  // lava rivers (damage zones): from the lavafall, branching left and right to the arena edge
+  const loc = (u, v) => { const ux = Math.cos(fa), uz = Math.sin(fa), vx = -uz, vz = ux; return new THREE.Vector3(A.x + ux * u + vx * v, 0, A.z + uz * u + vz * v); };
+  const rivers = [
+    [loc(A.r + 2, 0), loc(A.r * 0.62, 1.5), loc(A.r * 0.35, -5), loc(A.r * 0.05, -16), loc(-A.r * 0.3, -A.r - 2)],
+    [loc(A.r * 0.62, 1.5), loc(A.r * 0.45, 9), loc(A.r * 0.1, 19), loc(-A.r * 0.25, A.r + 2)],
+    [loc(A.r * 0.1, -A.r - 2), loc(A.r * 0.02, -A.r * 0.62), loc(-A.r * 0.15, -A.r * 0.48)],
+  ].map((pts) => new THREE.CatmullRomCurve3(pts).getSpacedPoints(Math.round(pts.length * 14)));
+  const P = [], N2 = [], S = [], UV = [], I = [];
+  let base = 0;
+  for (const pts of rivers) {
+    let along = 0;
+    pts.forEach((p, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+      if (i) along += p.distanceTo(pts[i - 1]);
+      for (const sd of [-1, 0, 1]) { P.push(p.x, heightAt(p.x, p.z) + 0.07, p.z); N2.push(-dz / L, dx / L); S.push(sd); UV.push(sd, along / 4); }
+      if (i) { const o = base + (i - 1) * 3; I.push(o, o + 3, o + 1, o + 1, o + 3, o + 4, o + 1, o + 4, o + 2, o + 2, o + 4, o + 5); }
+    });
+    base += pts.length * 3;
+  }
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); rg.setAttribute('aN', new THREE.Float32BufferAttribute(N2, 2)); rg.setAttribute('aSide', new THREE.Float32BufferAttribute(S, 1)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); rg.setIndex(I); rg.computeBoundingSphere(); rg.boundingSphere.radius += 6;
+  const rm = lavaRiverMat(), rivMesh = new THREE.Mesh(rg, rm); rivMesh.userData.dyn = true; rivMesh.renderOrder = 1; group.add(rivMesh);
+  rivers.forEach((pts) => pts.forEach((p, i) => { if (i % 7 === 3) glows.push([p.x, 0.9, p.z, 0xff5a10]); }));
+  // rising lava ring (outside the safe radius)
+  const ringM = lavaRingMat(); ringM.uniforms.uC.value.set(A.x, A.z);
+  const ringMesh = new THREE.Mesh(new THREE.RingGeometry(4, A.r + 7, 72, 1), ringM); ringMesh.rotation.x = -Math.PI / 2; ringMesh.position.set(A.x, 0.11, A.z); ringMesh.userData.dyn = true; ringMesh.visible = false; group.add(ringMesh);
+  // pylon sockets (gameplay spawns the Ember Pylons here) + boss spawn
+  const pylons = [0.25, 0.75, 1.25, 1.75].map((f) => { const a = A.entAng + Math.PI * f, x = A.x + Math.cos(a) * A.r * 0.62, z = A.z + Math.sin(a) * A.r * 0.62; group.add(mk(new THREE.CylinderGeometry(1.4, 1.7, 0.45, 8), darker, x, 0.22, z)); group.add(mk(new THREE.TorusGeometry(1.2, 0.08, 4, 16), mat(0xff6a1a, { emissive: 0xff4a00, ei: 1 }), x, 0.47, z, Math.PI / 2, 0, 0)); return { x: +x.toFixed(2), z: +z.toFixed(2) }; });
+  // control: phases + ring radius, smoothly animated
+  const st = { phase: 1, halfW: 0.9, halfWT: 0.9, heat: 0.8, heatT: 0.8, ringR: A.r + 8, ringT: A.r + 8 };
+  const PH = { 0: [0.9, 0.6], 1: [0.9, 0.8], 2: [2.2, 1.3], 3: [2.6, 1.7] };
+  animated.push({ update: (t, dt) => {
+    const k = Math.min(1, dt * 0.8);
+    st.halfW += (st.halfWT - st.halfW) * k; st.heat += (st.heatT - st.heat) * k;
+    const rk = Math.min(1, dt * 1.2); st.ringR += Math.max(-dt * 2.5, Math.min(dt * 2.5, st.ringT - st.ringR)) * (rk > 0 ? 1 : 0);
+    rm.uniforms.uHalfW.value = st.halfW; rm.uniforms.uHeat.value = st.heat;
+    ringM.uniforms.uR.value = st.ringR; ringMesh.visible = st.ringR < A.r + 6.5;
+    rune.material.opacity = 0.35 + 0.15 * Math.sin(t * 1.5) + (st.phase >= 3 ? 0.25 : 0);
+  } });
+  const segD = (x, z) => { let m = 1e9; for (const pts of rivers) for (let i = 1; i < pts.length; i++) m = Math.min(m, segDist(x, z, pts[i - 1].x, pts[i - 1].z, pts[i].x, pts[i].z)); return m; };
+  return {
+    info: { center: { x: A.x, z: A.z }, radius: A.r, entrance: { x: +(A.x + Math.cos(A.entAng) * A.r).toFixed(2), z: +(A.z + Math.sin(A.entAng) * A.r).toFixed(2) }, bossSpawn: { x: +loc(A.r * 0.3, 0).x.toFixed(2), z: +loc(A.r * 0.3, 0).z.toFixed(2) }, pylons, lavafall: { x: +lfx.toFixed(2), z: +lfz.toFixed(2) } },
+    setPhase(p, instant) { st.phase = p; const [w, h] = PH[p] || PH[1]; st.halfWT = w; st.heatT = h; if (instant) { st.halfW = w; st.heat = h; } return p; },
+    setRadius(r, instant) { st.ringT = r == null ? A.r + 8 : Math.max(4, Math.min(A.r + 8, r)); if (instant) st.ringR = st.ringT; return st.ringT; },
+    lavaAt(x, z) { // 0 = safe, 1 = in lava (rivers at their current width, or outside the current safe radius)
+      const dc = Math.hypot(x - A.x, z - A.z);
+      if (dc <= A.r + 4 && dc > st.ringR) return 1;
+      return segD(x, z) < st.halfW ? 1 : 0;
+    },
+    zones() { return { rivers: rivers.map((pts) => ({ points: pts.filter((_, i) => i % 2 === 0 || i === pts.length - 1).map((p) => [+p.x.toFixed(2), +p.z.toFixed(2)]), halfWidth: +st.halfW.toFixed(2), targetHalfWidth: st.halfWT })), ring: { x: A.x, z: A.z, safeRadius: +Math.min(st.ringR, A.r + 4).toFixed(2), targetSafeRadius: st.ringT, outerRadius: A.r + 4 }, phase: st.phase }; },
+  };
 }
 
 // =====================================================================

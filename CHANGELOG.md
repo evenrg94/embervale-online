@@ -2,6 +2,16 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.0: Raid boss Vyrnax, loot v2, off-hand shields
+- New raid: Emberwyrm Vyrnax (Lv 45) in the Caldera. Portal in Ashen Crags opens at Lv 30. Three phases, hard enrage at 10 min. Respawns 24 h after a kill. Each kill drops 2–3 raid pieces for your class: orange Lv 35 weapons and shields, Wyrmforged armor, Hoard jewelry; Raid Embers buy set pieces from the Ember-Warden; 1% Cinderdrake mount.
+- Companions: hire up to 3 (Guardian, Lightbinder, Ranger, Spellblade) from Captain Varek in Thornwick or Sergeant Kira at the caldera camp.
+- Loot v2: weapons now come in White, Green (normal mobs), Green Unique (named dungeon-boss weapons), Blue ultra-rare Lv 25 (drops anywhere, very rare) and Orange raid Lv 35.
+- Every stat on gear rolls between its base and the value of gear 5 levels higher; tooltips show the range, e.g. "+21 STR (21–26)", and a Roll % bar. High rolls are rare.
+- Fighters and Clerics now have a separate Off-hand slot for shields; two-handed weapons take both hands. Old sword-and-shield weapons are split into a sword plus a shield.
+- New weapon and shield models for every rarity, shown on your hero.
+- Fixes: quest auto-play drinks potions while travelling; old saves with removed quests no longer stop quest progress; shield tooltips list the right classes.
+- Performance: towns and fields draw far fewer objects.
+
 ## 2026-12-11 — v0.11.0: Auto-play in dungeons, fixes, faster town, new models beta
 - Auto-play inside a dungeon now hunts the whole dungeon room by room and never walks you out (no sell trips there; waits for respawns). If your quest objective is in the dungeon (like the boss), quest mode works it there.
 - Fixes: gated portals give one clear message; Go warns before sending you to much higher-level objectives; quest potions that don't fit go to storage; PvP gear sell price; quest auto-play skips grey side quests and finishes the current zone first.

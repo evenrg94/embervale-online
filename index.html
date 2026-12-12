@@ -827,6 +827,79 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
 }
 @media (max-height:430px) and (orientation:landscape){#xpPromo{left:calc(160px + var(--sa-l));transform:none;max-width:calc(100vw - 450px)}}
 @media (orientation:portrait) and (max-width:600px){#actions,#actions.hb{bottom:calc(26px + var(--sa-b))}}
+
+/* ================= raid boss frame, party frames, loot ================= */
+#raidFrame{position:absolute;left:50%;transform:translateX(-50%);top:calc(6px + var(--sa-t));width:min(460px,44vw);padding:5px 12px 7px;z-index:2;pointer-events:none;background:linear-gradient(#3a1408f4,#1a0806f4) padding-box,var(--tex-leather) padding-box,conic-gradient(from 200deg,#ffe0a0,#ff7a2a,#5a1206,#ffb04a,#8a2a0a,#ffe0a0) border-box;box-shadow:0 0 0 1px #000,0 0 20px #ff6a2a77}
+#raidFrame.p3{animation:rbrage 1s ease-in-out infinite}
+@keyframes rbrage{50%{box-shadow:0 0 0 1px #000,0 0 30px #ff2a1acc}}
+.rbn{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;font-weight:800;color:#ffe2c0;text-shadow:0 1px 2px #000;white-space:nowrap}
+.rbn b{font-family:Cinzel,serif;font-size:14px;color:#ffd8a0;overflow:hidden;text-overflow:ellipsis}
+.rbn span{overflow:hidden;text-overflow:ellipsis}
+.rbn.sm{font-size:10px;font-weight:700;color:#e8c8a8;min-height:13px}
+.rbbar{position:relative;height:16px;margin:3px 0;border-radius:8px;overflow:hidden;background:linear-gradient(#0a0402,#2a100a);border:1px solid #000;box-shadow:0 0 0 1px #c8763a}
+.rbbar u{position:absolute;inset:0 auto 0 0;background:linear-gradient(#ffd070,#ff6a1a 45%,#8a1a06);transition:width .2s}
+#raidFrame.shield .rbbar u{background:linear-gradient(#e0f4ff,#6ab0ff 45%,#1a3a8a)}
+.rbbar i{position:absolute;top:0;bottom:0;width:2px;background:#fff8;box-shadow:0 0 3px #000}
+.rbbar span{position:absolute;inset:0;text-align:center;font-size:10px;font-weight:800;line-height:15px;text-shadow:0 1px 2px #000,0 0 3px #000}
+.rbbar::after{content:"";position:absolute;left:2px;right:2px;top:1px;height:45%;border-radius:6px;background:linear-gradient(#ffffff55,#ffffff08)}
+.rbcb{height:9px;border-radius:5px;overflow:hidden;background:#000a;box-shadow:0 0 0 1px #ffc84a88}
+.rbcb u{display:block;height:100%;background:linear-gradient(#fff2b0,#ffc84a 50%,#c8861a)}
+#rbCast .rbn{color:#fff2c0;font-size:11px}
+#hud.raidon #target{top:calc(86px + var(--sa-t))}
+#partyFrames{position:absolute;left:calc(6px + var(--sa-l));top:calc(84px + var(--sa-t));margin-top:var(--rstack,0px);display:flex;flex-direction:column;gap:3px;width:150px;cursor:pointer}
+.pfm{display:flex;align-items:center;gap:5px;padding:2px 6px 2px 2px;border-radius:14px 8px 8px 14px;background:linear-gradient(90deg,#1a110be0,#1a110b88);box-shadow:inset 0 0 0 1px #8a6a3a88}
+.pfi{position:relative;width:26px;height:26px;flex:none;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1.5px #e0b25a}
+.pft{flex:1;min-width:0;line-height:1.1}
+.pft b{display:block;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px #000}
+.pft small{display:block;font-size:8.5px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pfb{height:5px;border-radius:3px;background:#000a;overflow:hidden;margin-top:1px}
+.pfb u{display:block;height:100%;background:linear-gradient(#9aff8a,#3ab83a);transition:width .2s}
+.pfm.dead{opacity:.5;filter:grayscale(1)}.pfm.away{opacity:.6}
+#hud #tracker{margin-top:var(--pstack,0px)}
+.li.rare{border-color:#ffb02a;box-shadow:0 0 12px #ffb02a66}
+.lootwin{text-align:center}
+.dmrow{display:grid;grid-template-columns:96px 1fr auto;gap:8px;align-items:center;font-size:12px;padding:2px 0}
+.dmrow span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dmbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:#0008}
+.dmbar u{background:linear-gradient(#ffb04a,#d8501a)}.dmbar i{background:#5ad84a}
+.wnode.wk-raid .wi{background:radial-gradient(circle at 50% 35%,#ffb04a,#6a1206) padding-box,conic-gradient(from 200deg,#ffe0a0,#ff7a2a,#5a1206,#ffb04a,#8a2a0a,#ffe0a0) border-box;font-size:22px}
+.wnode .rcd{display:block;font-size:10px;font-weight:800;border-radius:5px;padding:0 5px;margin-top:1px;background:#3a1408e8;color:#ffc88a;white-space:nowrap;position:relative;z-index:1}
+.wnode .rcd.up{background:#c8301ae8;color:#fff;animation:pulse 1.4s infinite}
+.mapcard .rcd{display:block;font-weight:800;color:#a8300a;margin-bottom:4px}
+@media (orientation:portrait) and (max-width:600px){
+ #raidFrame{left:calc(6px + var(--sa-l));right:calc(6px + var(--sa-r));width:auto;transform:none;top:calc(70px + var(--sa-t));padding:4px 10px 6px}
+ #hud.raidon #target{top:calc(6px + var(--sa-t))}
+ #partyFrames{top:calc(70px + var(--sa-t));width:132px}
+}
+@media (max-height:430px) and (orientation:landscape){
+ #raidFrame{width:min(400px,42vw);padding:3px 10px 5px}.rbbar{height:13px}.rbbar span{line-height:12px}
+ #partyFrames{top:calc(66px + var(--sa-t));width:128px}.pfi{width:22px;height:22px}
+ #hud.raidon #target{top:calc(78px + var(--sa-t))}
+}
+@media (orientation:portrait) and (max-width:600px){
+ #raidFrame{right:calc(140px + var(--sa-r));padding:3px 8px 5px}
+ #raidFrame .rbn:first-child{flex-direction:column;align-items:flex-start;gap:0}
+ #raidFrame .rbn b{font-size:12px;max-width:100%}
+ #raidFrame #rbPhase{font-size:10px;color:#ffc88a}
+ #raidFrame .rbn.sm{font-size:9px}
+}
+#hud.raidtg #target{display:none!important}
+@media (max-height:430px) and (orientation:landscape){#raidFrame{width:min(340px,38vw);left:54%}}
+
+/* loot v2: orange raid rarity, unique star, stat roll bars, off-hand slot */
+.slot.r-orange{border-color:#ff9a2a;background:radial-gradient(circle at 50% 40%,#6a3410,#1a0a04 75%);box-shadow:inset 0 0 0 1px #000,inset 0 0 16px #ff8a2a77,0 0 10px #ff8a2a88;animation:oglow 2s ease-in-out infinite}
+@keyframes oglow{50%{box-shadow:inset 0 0 0 1px #000,inset 0 0 20px #ffb04aaa,0 0 16px #ffa03acc}}
+.ustb{position:absolute;left:2px;top:0;z-index:2;font-size:11px;color:#ffd84a;text-shadow:0 0 3px #000,0 0 2px #000}
+.ustar{color:#ffd84a;text-shadow:0 0 6px #ffb02a}
+.it-name.uniq{text-shadow:0 1px 2px #000,0 0 10px #ffd84a55}
+.rng{color:#9a8a70;font-weight:700;font-size:12px}
+.rbar{display:inline-block;width:42px;height:5px;margin-left:6px;vertical-align:2px;border-radius:3px;background:#0008;box-shadow:inset 0 0 0 1px #5a4430;overflow:hidden}
+.rbar u{display:block;height:100%}
+.it-line.rollall{font-weight:800}
+.it-line.rollall .rbar{width:70px;height:6px}
+.eq.off2h .slot{opacity:.45;filter:grayscale(1)}
+.twoh{position:absolute;inset:auto 0 2px 0;text-align:center;font-size:9px;font-weight:900;color:#ffb0a8;text-shadow:0 0 3px #000}
+.doll .col .eq:nth-child(n){min-width:0}
 #rotate{display:none}
 </style>
 

@@ -368,14 +368,50 @@ function gearOpts(it, cls) {
   o.accent = o.set ? '#4ab0ff' : o.rarity === 'green' ? '#3ad86a' : ['#d84a3a', '#4a8ad8', '#4ab0ff', '#c46aff', '#ff7a2a'][o.t];
   return o;
 }
+// ---- shields (offhand): wooden round → iron kite → steel kite → darksteel tower → emberforged; rarity adds trims ----
+function pShield(x, o) {
+  const t = o.t, m = o.metal, face = o.cls === 'cleric' ? (o.ultra ? '#2a5ad8' : '#f2ede0') : o.cc, rim = t >= 2 ? '#e8b850' : dk(m, 0.1);
+  if (t === 0) {
+    x.beginPath(); circ(x, 32, 32, 25); ink(x, rad(x, 32, 30, 2, 26, [[0, '#c8904a'], [0.7, '#8a5a2a'], [1, '#5a3418']], -5, -6), 4);
+    for (let i = -2; i <= 2; i++) line(x, [[32 + i * 9, 10], [32 + i * 9, 54]], 'rgba(60,30,10,.45)', 1.4);
+    x.beginPath(); circ(x, 32, 32, 25); x.strokeStyle = metal(x, 7, 7, 57, 57, m); x.lineWidth = 3.4; x.stroke();
+    x.beginPath(); circ(x, 32, 32, 7); ink(x, metal(x, 25, 25, 39, 39, m), 3); hilite(x, [[14, 40], [12, 28], [18, 16]], 0.45, 1.6); return;
+  }
+  const body = t >= 3
+    ? (x) => { x.moveTo(12, 6); x.lineTo(52, 6); x.lineTo(54, 44); x.quadraticCurveTo(48, 56, 32, 61); x.quadraticCurveTo(16, 56, 10, 44); x.closePath(); }
+    : (x) => { x.moveTo(32, 4); x.quadraticCurveTo(48, 8, 56, 8); x.quadraticCurveTo(57, 40, 32, 61); x.quadraticCurveTo(7, 40, 8, 8); x.quadraticCurveTo(16, 8, 32, 4); x.closePath(); };
+  x.beginPath(); body(x); ink(x, metal(x, 8, 0, 56, 0, rim), 4);
+  x.save(); x.translate(32, 33); x.scale(0.82, 0.84); x.translate(-32, -33);
+  x.beginPath(); body(x); x.fillStyle = rad(x, 30, 26, 2, 34, [[0, lt(face, 0.35)], [0.6, face], [1, dk(face, 0.5)]], -6, -8); x.fill();
+  x.restore();
+  // emblem
+  if (o.cls === 'cleric') { shape(x, (x) => { x.moveTo(29, 16); x.lineTo(35, 16); x.lineTo(35, 27); x.lineTo(45, 27); x.lineTo(45, 33); x.lineTo(35, 33); x.lineTo(35, 50); x.lineTo(29, 50); x.lineTo(29, 33); x.lineTo(19, 33); x.lineTo(19, 27); x.lineTo(29, 27); x.closePath(); }, metal(x, 19, 16, 45, 50, '#e8b850'), 2.4); }
+  else { line(x, [[32, 10], [32, 56]], dk(face, 0.4), 2.4); line(x, [[13, 26], [51, 26]], dk(face, 0.4), 2.4); x.beginPath(); circ(x, 32, 28, 8); ink(x, metal(x, 24, 20, 40, 36, rim), 2.6); }
+  if (t >= 3) for (const [a, b] of [[16, 12], [48, 12], [14, 42], [50, 42]]) { x.beginPath(); circ(x, a, b, 2.2); ink(x, metal(x, a - 2, b - 2, a + 2, b + 2, '#c8d0d8'), 1.6); }
+  if (t >= 2 || o.rarity !== 'white') gem(x, 32, o.cls === 'cleric' ? 30 : 28, t >= 3 ? 3.6 : 2.8, o.accent);
+  if (t >= 4) { line(x, [[10, 44], [32, 61], [54, 44]], 'rgba(255,150,50,.85)', 1.6); }
+  hilite(x, [[12, 14], [11, 34], [18, 48]], 0.45, 1.6);
+}
+// ---- ultra-rare (blue) and raid (orange) weapon dressing: drawn behind/over the class weapon so they read at a glance ----
+function weaponAura(x, it, before) {
+  const v = hashStr(it.name || '') % 3;
+  if (it.rarity === 'orange') {
+    if (before) { halo(x, 32, 32, 34, '#ff7a1a', 0.7); x.save(); x.globalAlpha = 0.55; for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + v; x.beginPath(); x.moveTo(32 + Math.cos(a) * 14, 32 + Math.sin(a) * 14); x.quadraticCurveTo(32 + Math.cos(a + 0.35) * 30, 32 + Math.sin(a + 0.35) * 30, 32 + Math.cos(a + 0.15) * 31, 32 + Math.sin(a + 0.15) * 31); x.strokeStyle = i % 2 ? '#ffd070' : '#ff5a1a'; x.lineWidth = 3; x.stroke(); } x.restore(); }
+    else { for (const [a, b, r] of [[52, 10, 4.6], [10, 52, 3.4], [54, 46, 2.6], [12, 14, 2.4]]) star(x, a, b, r, r > 4 ? '#fff2c0' : '#ffb04a'); }
+  } else if (it.rarity === 'blue' && !it.set) {
+    if (before) { halo(x, 32, 32, 34, ['#3a9aff', '#6a5aff', '#2ad8ff'][v], 0.6); x.beginPath(); circ(x, 32, 32, 26); x.strokeStyle = 'rgba(190,230,255,.55)'; x.lineWidth = 1.4; x.setLineDash([3, 3]); x.stroke(); x.setLineDash([]); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + v; star(x, 32 + Math.cos(a) * 26, 32 + Math.sin(a) * 26, 2.4, '#bfe4ff', 0.9); } }
+    else { star(x, 52, 10, 4.6, '#e8f6ff'); star(x, 12, 50, 3.2, '#bfe4ff'); }
+  }
+}
 const ACC_PAINT = { necklace: pNecklace, earring: pEarring, ring: pRing };
-const GEAR_PAINT = { weapon: { fighter: pSword, cleric: pMace, archer: pBow, mage: pStaff }, helmet: { fighter: pHelm, cleric: pCoif, archer: pHood, mage: pHat }, top: pTop, pants: pPants, boots: pBoots };
+const GEAR_PAINT = { weapon: { fighter: pSword, cleric: pMace, archer: pBow, mage: pStaff }, helmet: { fighter: pHelm, cleric: pCoif, archer: pHood, mage: pHat }, top: pTop, pants: pPants, boots: pBoots, offhand: pShield, shield: pShield };
 
 function itemKey(it) {
   if (it.type === 'cons') return 'c:' + it.key;
   if (it.type === 'quest') return 'q:' + it.key;
   const t = D.tierOf(it.lvl || 1);
-  return `g:${it.slot}:${it.cls || '-'}:${it.wtype || ''}:${t}:${it.rarity}:${it.set ? it.set : ''}:${it.unique ? hashStr(it.name) % 5 : ''}`;
+  const named = it.unique || ((it.rarity === 'blue' || it.rarity === 'orange') && !it.set);
+  return `g:${it.slot}:${it.cls || '-'}:${it.wtype || ''}:${t}:${it.rarity}:${it.set ? it.set : ''}:${named ? hashStr(it.name) % 5 : ''}`;
 }
 const hashStr = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
@@ -394,19 +430,27 @@ function paintItem(it) {
   const slot = it.slot === 'ring1' || it.slot === 'ring2' ? 'ring' : it.slot;
   const rar = it.rarity || 'white';
   // rarity aura behind the object
-  if (rar === 'blue') { halo(x, 32, 32, 34, '#3a9aff', 0.55); }
-  else if (rar === 'green') halo(x, 32, 32, 30, '#3ad86a', 0.28);
+  const fancyW = slot === 'weapon' && (rar === 'orange' || (rar === 'blue' && !it.set));
+  if (fancyW) weaponAura(x, it, true);
+  else if (rar === 'orange') halo(x, 32, 32, 34, '#ff8a2a', 0.6);
+  else if (rar === 'blue') { halo(x, 32, 32, 34, '#3a9aff', 0.55); }
+  else if (rar === 'green') halo(x, 32, 32, 30, it.unique ? '#c8d86a' : '#3ad86a', it.unique ? 0.4 : 0.28);
   if (ACC_PAINT[slot]) {
     const t = D.tierOf(it.lvl || 1);
     const o = { t, metal: it.unique ? '#ffd47a' : ACC_METAL[t], gem: it.unique ? ['#ff3a6a', '#3ae0ff', '#c46aff', '#ffb02a', '#5aff9a'][hashStr(it.name) % 5] : ACC_GEM[slot][t], unique: !!it.unique };
     ACC_PAINT[slot](x, o);
   } else {
     const o = gearOpts(it);
+    if (rar === 'orange') { o.t = 4; o.accent = '#ffd24a'; }
+    else if (fancyW) { o.t = Math.max(o.t, 3); o.metal = ['#bfe4ff', '#c8b8ff', '#9af0ff'][hashStr(it.name || '') % 3]; o.accent = '#4ab0ff'; o.ultra = true; }
+    if (slot === 'offhand' || slot === 'shield') { o.cls = it.cls || 'fighter'; o.cc = CLS[o.cls].c; o.ultra = rar === 'blue'; if (rar === 'orange') o.cc = '#c8401a'; }
     const p = GEAR_PAINT[slot]; if (!p) return null;
     (typeof p === 'function' ? p : p[o.cls])(x, o);
   }
-  if (rar === 'blue') { star(x, 52, 10, 4.2, '#dff2ff'); star(x, 10, 50, 3, '#bfe4ff', 0.9); }
-  else if (rar === 'green') star(x, 53, 10, 3, '#d8ffd8', 0.9);
+  if (fancyW) weaponAura(x, it, false);
+  else if (rar === 'orange') { star(x, 52, 10, 4.4, '#fff2c0'); star(x, 10, 50, 3, '#ffb04a'); }
+  else if (rar === 'blue') { star(x, 52, 10, 4.2, '#dff2ff'); star(x, 10, 50, 3, '#bfe4ff', 0.9); }
+  else if (rar === 'green') star(x, 53, 10, it.unique ? 4.2 : 3, it.unique ? '#ffe27a' : '#d8ffd8', 0.95);
   return c;
 }
 export function itemIconURL(it) {
@@ -425,7 +469,7 @@ export const questIconHtml = (key, fb = '', cls = 'ico') => itemIconHtml({ type:
 export function slotGhostURL(slot, cls) {
   const k = 'ghost:' + slot + cls; if (cache.has(k)) return cache.get(k);
   const s = slot === 'ring1' || slot === 'ring2' ? 'ring' : slot;
-  const it = ['necklace', 'earring', 'ring'].includes(s) ? { type: 'gear', slot: s, lvl: 1, rarity: 'white' } : { type: 'gear', slot: s, lvl: 1, rarity: 'white', cls };
+  const it = ['necklace', 'earring', 'ring'].includes(s) ? { type: 'gear', slot: s, lvl: 1, rarity: 'white' } : { type: 'gear', slot: s, lvl: s === 'offhand' ? 8 : 1, rarity: 'white', cls };
   const [c, x] = canvas(64); const src = paintItem(it);
   if (src) { x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 0.9; x.filter = 'grayscale(1) brightness(0.55) contrast(0.8)'; x.drawImage(src, 0, 0, 64, 64); }
   const u = c.toDataURL(); cache.set(k, u); return u;

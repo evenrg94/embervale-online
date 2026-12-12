@@ -201,18 +201,21 @@ function tileOf(tex) {
 }
 const U = { uTime: { value: 0 }, uTile: { value: new THREE.Vector2(1 / 16, 1 / 8) } };
 let MAIN = null, OUTL = null;
-function mainMat() {
-  if (MAIN) return MAIN;
-  MAIN = new THREE.MeshToonMaterial({ color: 0xffffff, map: atlas().tex, gradientMap: toonRamp, vertexColors: true });
-  MAIN.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U);
+const BOOST1 = { value: 1 };
+// shared main material; a boss may get a private copy with its own uBoost (emissive multiplier, e.g. enrage)
+function mainMat(boost) {
+  if (MAIN && !boost) return MAIN;
+  const M = new THREE.MeshToonMaterial({ color: 0xffffff, map: atlas().tex, gradientMap: toonRamp, vertexColors: true });
+  const ub = boost || BOOST1; if (!boost) MAIN = M;
+  M.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U); sh.uniforms.uBoost = ub;
     sh.vertexShader = 'attribute vec4 aTile;\nattribute vec4 aEmis;\nvarying vec4 vTile;\nvarying vec4 vEmis;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vTile = aTile; vEmis = aEmis;');
-    sh.fragmentShader = 'uniform float uTime;\nuniform vec2 uTile;\nvarying vec4 vTile;\nvarying vec4 vEmis;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform float uTime;\nuniform float uBoost;\nuniform vec2 uTile;\nvarying vec4 vTile;\nvarying vec4 vEmis;\n' + sh.fragmentShader
       .replace('#include <map_fragment>', 'vec2 fu = fract(vMapUv); vec2 gx = dFdx(vMapUv) * uTile, gy = dFdy(vMapUv) * uTile; vec2 tu = (0.02 + fu * 0.96) * uTile;\n  diffuseColor *= textureGrad(map, vTile.xy + tu, gx, gy);')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vEmis.rgb * textureGrad(map, vTile.zw + tu, gx, gy).rgb * (1.0 + vEmis.w * sin(uTime * 2.5));');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vEmis.rgb * textureGrad(map, vTile.zw + tu, gx, gy).rgb * (1.0 + vEmis.w * sin(uTime * 2.5)) * uBoost;');
   };
-  MAIN.customProgramCacheKey = () => 'emberMonsterMain';
-  return MAIN;
+  M.customProgramCacheKey = () => 'emberMonsterMain';
+  return M;
 }
 function outlineMat() {
   if (OUTL) return OUTL;
@@ -314,7 +317,7 @@ function skinBuild(body, outline) {
     body.add(sm); sm.updateMatrixWorld(); sm.bind(skel, new THREE.Matrix4());
     sm.boundingSphere = geo.boundingSphere.clone(); sm.boundingSphere.radius *= 1.35; return sm;
   };
-  mk(mergeSk(main, true), mainMat(), true).userData.main = true;
+  mk(mergeSk(main, true), mainMat(body.userData.boost), true).userData.main = true;
   if (outl.length) mk(mergeSk(outl, false), outlineMat(), false).userData.lodDetail = true;
   // all translucent glow shells -> ONE additive skinned mesh (vertex colour = colour * opacity), shared material
   if (extra.length) { const geo = mergeSk(extra.map((e) => ({ ...e, col: new THREE.Color(e.col).multiplyScalar(e.a), tile: [0, 0, 0, 0], emis: [0, 0, 0, 0] })), true); const sm = mk(geo, glowShellMat(), false); sm.userData.lodDetail = true; sm.userData.fxNear = true; }
@@ -1271,6 +1274,7 @@ BUILD.drake = (ctx) => {
 
 // ---------- NEW KINDS: orcs, pixies, bandit crew ----------
 // Spawnable kinds (model id = key). Any def may set elite:true for the elite look (gold trim, golden aura, +15% size).
+const VY_DEF = { name: 'Emberwyrm Vyrnax', model: 'vyrnax', color: 0x241c1e, accent: 0xff5a1a, glow: 0xff7a2a, scale: 1, boss: true, attack: 'melee' };
 export const MONSTER_KINDS = {
   orc_grunt: { name: 'Orc Grunt', model: 'orc_grunt', color: 0x6f9a3c, accent: 0x8a3a2a, scale: 1.1, attack: 'melee' },
   orc_shaman: { name: 'Orc Shaman', model: 'orc_shaman', color: 0x7aa04a, accent: 0x5a3a7a, glow: 0xa070ff, scale: 1.0, attack: 'caster', ranged: true },
@@ -1280,10 +1284,12 @@ export const MONSTER_KINDS = {
   pixie_queen: { name: 'Pixie Queen', model: 'pixie_queen', color: 0xffd0ec, accent: 0xa070ff, glow: 0xffa8ff, scale: 1.35, elite: true, attack: 'caster', ranged: true },
   bandit_cutthroat: { name: 'Bandit Cutthroat', model: 'bandit_cutthroat', color: 0x4a3a30, accent: 0xa82a2a, scale: 1.0, attack: 'melee' },
   bandit_archer: { name: 'Bandit Archer', model: 'bandit_archer', color: 0x4a5a36, accent: 0x8a5a2a, scale: 1.0, attack: 'ranged', ranged: true },
+  vyrnax: VY_DEF, ember_spawn: { name: 'Ember Spawn', model: 'ember_spawn', color: 0x3a2a26, accent: 0xff6a1a, glow: 0xff6a1a, scale: 0.9, attack: 'melee' },
+  ember_pylon: { name: 'Ember Pylon', model: 'ember_pylon', color: 0x3a3236, accent: 0xff6a1a, glow: 0xff6a1a, scale: 1, attack: 'none', static: true },
   bandit_captain: { name: 'Bandit Captain', model: 'bandit_captain', color: 0x6a1e24, accent: 0xd4a440, scale: 1.12, elite: true, attack: 'melee' },
 };
 export const KIND_ALIAS = { pixie_thorn: 'thornpixie', thorn_pixie: 'thornpixie', pixie: 'pixie_sprite', cutthroat: 'bandit_cutthroat', captain: 'bandit_captain' };
-const KIND_STYLE = { orc_grunt: 'orc', orc_shaman: 'orc_shaman', orc_brute: 'orc_brute', pixie_sprite: 'pixie', thornpixie: 'thornpixie', pixie_queen: 'pixie_queen', bandit_cutthroat: 'bandit', bandit_archer: 'bandit_archer', bandit_captain: 'captain' };
+const KIND_STYLE = { vyrnax: 'vyrnax', ember_spawn: 'drake', ember_pylon: 'pylon', orc_grunt: 'orc', orc_shaman: 'orc_shaman', orc_brute: 'orc_brute', pixie_sprite: 'pixie', thornpixie: 'thornpixie', pixie_queen: 'pixie_queen', bandit_cutthroat: 'bandit', bandit_archer: 'bandit_archer', bandit_captain: 'captain' };
 const GOLD = () => tm(0xe8b84a), GOLDGLOW = () => tm(0x6a4a10, { emissive: 0xffc84a, ei: 0.5 });
 
 // ---- orcs ----
@@ -1586,6 +1592,143 @@ function eliteAura(ctx, h) {
   sparks(body, 14, [R0 * 2, h * 0.7, R0 * 2, 0, 0.1, 0], 0xffd86a, 0.1 * ctx.S, 91, 0.5);
 }
 
+// ---------- RAID: Emberwyrm Vyrnax, Ember Spawn, Ember Pylon ----------
+const membraneTex = (base, glow) => rep(paint(`mmemb${base}${glow}`, 128, 128, (x, w, h) => {
+  const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(lighten(base, 0.12))); g.addColorStop(1, css(base, 0.7)); x.fillStyle = g; x.fillRect(0, 0, w, h);
+  x.strokeStyle = css(darken(base, 0.5)); x.lineWidth = 2; const r = R(77);
+  for (let i = 0; i < 10; i++) { let px = r() * w, py = 0; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 6; k++) { px += (r() - 0.5) * 22; py += h / 6; x.lineTo(px, py); } x.stroke(); }
+}));
+const fineScaleTex = (base) => rep(paint(`mfscale${base}`, 128, 128, (x, w, h) => {
+  x.fillStyle = css(base); x.fillRect(0, 0, w, h);
+  for (let row = 0; row < 26; row++) for (let i = 0; i < 17; i++) { const cx = i * 8 + (row % 2) * 4, cy = row * 5; x.fillStyle = css(lighten(base, 0.14)); x.beginPath(); x.arc(cx, cy, 4, 0, Math.PI); x.fill(); x.strokeStyle = css(base, 0.5); x.lineWidth = 1; x.stroke(); }
+}));
+const veinTex = (seed) => rep(paint(`mvein${seed}`, 128, 128, (x, w, h) => { // emissive vein mask (white = glowing)
+  x.fillStyle = '#000'; x.fillRect(0, 0, w, h); const lines = crackLines(seed, w, h);
+  x.strokeStyle = '#5a2006'; drawCracks(x, lines.slice(0, 6), 4); x.strokeStyle = '#ffc890'; drawCracks(x, lines.slice(0, 6), 1.5);
+}));
+
+BUILD.vyrnax = (ctx) => {
+  const { body, parts, def } = ctx, S = ctx.S, g = def.glow ?? 0xff7a2a;
+  body.userData.boost = ctx.boost = { value: 1 };
+  const sc = tm(0xffffff, { map: fineScaleTex(def.color), emap: veinTex(41), emissive: g, ei: 0.75 }), scD = tm(0xffffff, { map: fineScaleTex(darken(def.color, 0.75)) });
+  const belly = tm(0xffffff, { map: bandTex(0x5a3a2a, 0x3a2620, 8, 'vy'), emap: veinTex(43), emissive: g, ei: 0.6 }), obs = tm(0x161012, { flat: true }), horn = tm(0x2e2626), hornT = tm(0x6a5a52);
+  const glowM = gl(g, 1.3), hot = gl(0xffd27a, 1.4), memb = tm(0xffffff, { map: membraneTex(0x3a1e1a, g), side: DS }), edge = gl(0xff6a20, 1.2), tooth = tm(0xf0e2c8), eye = gl(0xffe07a, 1.8);
+  // ---- torso ----
+  P(body, Q.sph(1.0, 20, 14), sc, 0, 2.3, 0.15, 0, 0, 0, 1.05, 0.95, 1.7);
+  P(body, Q.sph(0.85, 18, 12), sc, 0, 2.45, 1.25, 0, 0, 0, 1.05, 1.0, 1.0); // chest
+  P(body, Q.sph(0.85, 18, 12), belly, 0, 1.95, 0.55, 0, 0, 0, 0.85, 0.75, 1.6);
+  P(body, Q.sph(0.8, 16, 12), sc, 0, 2.2, -1.2, 0, 0, 0, 1.05, 0.95, 1.0); // hips
+  for (let i = 0; i < 9; i++) { const z = 1.7 - i * 0.42, y = 3.15 - Math.abs(z - 0.4) * 0.18; P(body, hornGeo(0.13, 0.55 - Math.abs(i - 3) * 0.04, 0.5), obs, 0, y, z, -0.3, 0, 0); N(P(body, Q.sph(0.05, 6, 4), glowM, 0, y + 0.42 - Math.abs(i - 3) * 0.03, z - 0.16)); }
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) P(body, rockGeo(0.22, 140 + i + (s > 0 ? 9 : 0), 0, 1.3, 0.5, 1), obs, s * 0.95, 2.5 - i * 0.05, 1.0 - i * 0.7, 0, 0, s * 0.6);
+  // ---- legs (front pair clawed, hind pair digitigrade) ----
+  for (const [x, z, front] of [[-0.85, 1.25, 1], [0.85, 1.25, 1], [-0.8, -1.15, 0], [0.8, -1.15, 0]]) {
+    const l = pv(body, x, 2.0, z); parts.legs.push(l); const s = Math.sign(x);
+    P(l, Q.sph(0.45, 14, 10), sc, s * 0.1, 0, 0, 0, 0, 0, 1, 1.25, 1.1);
+    seg(l, [s * 0.12, -0.1, 0], [s * 0.18, -1.05, front ? 0.3 : -0.25], 0.36, 0.25, sc, 10);
+    seg(l, [s * 0.18, -1.05, front ? 0.3 : -0.25], [s * 0.15, -1.85, front ? 0.15 : 0.1], 0.24, 0.18, scD, 9);
+    P(l, Q.rbox(0.5, 0.22, 0.62, 0.1), scD, s * 0.15, -1.92, front ? 0.35 : 0.28);
+    claws(l, s * 0.15, -1.95, front ? 0.7 : 0.62, 3, tooth, 0.06, 0.3, 0.16, 1.85);
+    for (let i = 0; i < 2; i++) P(l, Q.cone(0.07, 0.3, 5), obs, s * 0.35, -0.6 - i * 0.35, front ? 0.1 : -0.35, 0, 0, -s * 1.3);
+  }
+  // ---- neck chain + head ----
+  const n1 = pv(body, 0, 2.85, 1.75, 'neck1'); seg(n1, [0, 0, 0], [0, 0.75, 0.6], 0.62, 0.5, sc, 12);
+  for (let i = 0; i < 3; i++) P(n1, hornGeo(0.1, 0.42, 0.5), obs, 0, 0.35 + i * 0.25, -0.1 + i * 0.22, -0.6, 0, 0);
+  P(n1, Q.sph(0.45, 12, 10), belly, 0, 0.3, 0.45, 0, 0, 0, 0.9, 1.2, 0.6);
+  const n2 = pv(n1, 0, 0.75, 0.6, 'neck2'); seg(n2, [0, 0, 0], [0, 0.55, 0.65], 0.5, 0.42, sc, 12); P(n2, Q.sph(0.5, 12, 10), sc, 0, 0, 0);
+  for (let i = 0; i < 2; i++) P(n2, hornGeo(0.09, 0.38, 0.5), obs, 0, 0.3 + i * 0.25, 0.05 + i * 0.3, -0.7, 0, 0);
+  const H = parts.head = pv(n2, 0, 0.6, 0.7);
+  P(H, Q.sph(0.5, 16, 12), sc, 0, 0.12, 0, 0, 0, 0, 1.0, 0.85, 1.1);
+  P(H, Q.rbox(0.62, 0.36, 1.0, 0.14), sc, 0, 0.08, 0.7, 0.08, 0, 0); // snout
+  P(H, Q.rbox(0.5, 0.12, 0.6, 0.05), obs, 0, 0.3, 0.75, 0.15, 0, 0); // nose plate
+  for (const s of [-1, 1]) {
+    N(P(H, Q.sph(0.04, 6, 4), glowM, s * 0.13, 0.22, 1.18)); // nostril glow
+    P(H, Q.rbox(0.3, 0.1, 0.12, 0.04), obs, s * 0.24, 0.33, 0.32, 0, s * 0.3, -s * 0.35); // brow ridge
+    N(P(H, Q.sph(0.07, 10, 8), eye, s * 0.26, 0.24, 0.42, 0, s * 0.4, -s * 0.4, 1.4, 0.45, 0.6));
+    P(H, tubeGeo('vyhorn' + s, [[s * 0.25, 0.35, 0.0], [s * 0.45, 0.6, -0.5], [s * 0.5, 0.65, -1.1], [s * 0.42, 0.95, -1.55]], 0.13, 16, 7, 0.92), horn); // main swept horns
+    P(H, hornGeo(0.07, 0.55, 0.6), hornT, s * 0.42, 0.1, -0.1, -1.2, 0, -s * 0.7);
+    for (let i = 0; i < 3; i++) P(H, hornGeo(0.05, 0.3 - i * 0.05, 0.4), obs, s * (0.38 + i * 0.03), -0.05 - i * 0.12, 0.25 - i * 0.18, -0.4, 0, -s * 1.4); // cheek frills
+  }
+  for (let i = 0; i < 5; i++) P(H, hornGeo(0.06, 0.5 - Math.abs(i - 2) * 0.08, 0.7), obs, (i - 2) * 0.1, 0.42, -0.05 - Math.abs(i - 2) * 0.05, -0.7, 0, -(i - 2) * 0.2); // crest
+  for (let i = 0; i < 6; i++) N(P(H, Q.cone(0.035, 0.14, 4), tooth, (i % 2 ? 1 : -1) * (0.26 - Math.floor(i / 2) * 0.02), -0.08, 0.5 + Math.floor(i / 2) * 0.22, PI, 0, 0));
+  const J = pv(H, 0, -0.08, 0.15, 'jaw');
+  P(J, Q.rbox(0.54, 0.18, 1.0, 0.08), scD, 0, -0.08, 0.52);
+  for (let i = 0; i < 6; i++) N(P(J, Q.cone(0.03, 0.12, 4), tooth, (i % 2 ? 1 : -1) * (0.22 - Math.floor(i / 2) * 0.02), 0.04, 0.4 + Math.floor(i / 2) * 0.22));
+  for (const s of [-1, 1]) P(J, hornGeo(0.05, 0.3, 0.4), obs, s * 0.24, -0.15, 0.1, -2.4, 0, s * 0.3);
+  const MG = pv(H, 0, -0.02, 0.75, 'mouthGlow'); N(P(MG, Q.sph(0.26, 12, 10), hot, 0, 0, 0, 0, 0, 0, 1, 0.6, 1.6)); // breath charge (bone scale 0..1)
+  const FL = pv(H, 0, -0.05, 1.15, 'flame'); // breath plume (bone scale 0..1), points +Z
+  N(P(FL, gk('vyflame', () => { const gg = new THREE.ConeGeometry(1.0, 6, 12, 4, true); gg.rotateX(-PI / 2); gg.translate(0, 0, 3); return gg; }), tm(0x220400, { emissive: 0xff4a08, ei: 1.0, side: DS })));
+  N(P(FL, gk('vyflame2', () => { const gg = new THREE.ConeGeometry(0.55, 5, 10, 2, true); gg.rotateX(-PI / 2); gg.translate(0, 0, 2.5); return gg; }), tm(0x331000, { emissive: 0xffa020, ei: 1.1, side: DS })));
+  // ---- wings: arm bone + tip bone, membranes, ember-lit trailing edge ----
+  for (const s of [-1, 1]) {
+    const W = pv(body, s * 0.75, 3.05, 0.9, s < 0 ? 'wingL' : 'wingR'), w = grp(W); w.scale.x = s;
+    seg(w, [0, 0, 0], [2.2, 0.55, -0.3], 0.22, 0.15, sc, 9); P(w, Q.sph(0.2, 10, 8), sc, 2.2, 0.55, -0.3);
+    P(w, hornGeo(0.09, 0.45, 0.3), obs, 2.25, 0.65, -0.25, -0.3, 0, -0.9);
+    N(P(w, shapeGeo('vymemb1', [[0, 0.3], [2.2, 0.3], [1.9, 1.4, 1.55, 2.4], [0.9, 2.1, 0.2, 2.4], [0, 1.6]]), memb, 0, 0.1, 0, 0, 0, 0.25, 1, 1, -1));
+    seg(w, [0.2, 0.05, -2.6], [1.55, 0.35, -2.7], 0.05, 0.05, edge, 5); seg(w, [1.55, 0.35, -2.7], [2.2, 0.55, -0.6], 0.05, 0.05, edge, 5);
+    const T = pv(W, s * 2.2, 0.55, -0.3, s < 0 ? 'wingTipL' : 'wingTipR'), t = grp(T); t.scale.x = s;
+    seg(t, [0, 0, 0], [2.4, 0.3, 0.3], 0.14, 0.06, sc, 8);
+    const fingers = [[2.4, 0.3, 0.3], [2.6, 0.0, -1.0], [2.0, -0.2, -2.1], [1.0, -0.3, -2.7]];
+    for (const f of fingers) seg(t, [0, 0, 0], f, 0.09, 0.03, scD, 6);
+    P(t, hornGeo(0.08, 0.35, 0.3), obs, 2.4, 0.3, 0.3, -0.5, 0, -1.3);
+    N(P(t, shapeGeo('vymemb2', [[0, -0.3], [2.4, -0.3], [2.75, 0.4, 2.6, 1.0], [2.5, 1.6, 2.0, 2.1], [1.6, 2.3, 1.0, 2.7], [0.5, 2.3, 0, 2.6]]), memb, 0, 0, 0, 0, 0, 0, 1, 1, -1));
+    for (let i = 0; i < 3; i++) { const a = fingers[i + 1], b = fingers[i]; seg(t, [a[0], a[1], a[2]], [(a[0] + b[0]) / 2 + 0.25, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 - 0.25], 0.045, 0.045, edge, 4); seg(t, [(a[0] + b[0]) / 2 + 0.25, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 - 0.25], [b[0], b[1], b[2]], 0.045, 0.045, edge, 4); }
+  }
+  // ---- tail chain: 3 bones, spiked ember club ----
+  let tp = body, base = [0, 2.25, -1.85]; const radii = [[0.55, 0.42], [0.42, 0.28], [0.28, 0.16]];
+  for (let i = 0; i < 3; i++) {
+    const T = pv(tp, base[0], base[1], base[2], i ? 'tail' + (i + 1) : 'tail'); tp = T; base = [0, -0.15 - i * 0.05, -1.45];
+    seg(T, [0, 0, 0], base, radii[i][0], radii[i][1], sc, 10);
+    for (let k = 0; k < 2; k++) P(T, hornGeo(0.09 - i * 0.02, 0.38 - i * 0.07, 0.5), obs, 0, radii[i][0] * 0.8 - k * 0.05, -0.4 - k * 0.6, -0.5, 0, 0);
+  }
+  P(tp, rockGeo(0.42, 151, 1, 1, 0.85, 1.3), tm(0xffffff, { map: stoneTex(0x2a2224, 51), emap: veinTex(45), emissive: g, ei: 1.4, flat: true }), 0, -0.25, -1.75);
+  for (let i = 0; i < 7; i++) { const a = (i / 7) * PI * 2; P(tp, hornGeo(0.09, 0.45, 0), obs, Math.cos(a) * 0.32, -0.25 + Math.sin(a) * 0.3, -1.75 - (i % 2) * 0.25, 0, 0, a - PI / 2); }
+  P(tp, hornGeo(0.12, 0.6, 0), obs, 0, -0.3, -2.2, -PI / 2, 0, 0);
+  // ---- enrage drips (bone scale 0 -> 1) ----
+  const D = pv(body, 0, 0, 0, 'drips');
+  for (let i = 0; i < 10; i++) { const a = -1.3 + (i % 5) * 0.65, z = i < 5 ? 0.9 : -0.7; P(D, L([[0.0, 0], [0.05, 0.05], [0.035, 0.22], [0.0, 0.3]], 8), glowM, Math.sin(a) * 1.0, 1.75 - Math.abs(Math.sin(a)) * 0.25, z + Math.cos(a) * 0.2, PI, 0, 0, 1, 0.7 + (i % 3) * 0.4, 1); }
+  // embers (single fx object)
+  sparks(body, 36, [4.5, 4.5, 6, 0, 0.6, 0], g, 0.22 * S, 101, 0.15);
+  return 4.4;
+};
+
+BUILD.ember_spawn = (ctx) => { // small magma whelp add
+  const { body, parts, def } = ctx, g = def.glow ?? 0xff6a1a;
+  const sk = tm(0xffffff, { map: stoneTex(0x3a2a26, 61), emap: veinTex(61), emissive: g, ei: 1.2, flat: true }), obs = tm(0x161012, { flat: true }), hot = gl(0xffb04a, 1.3), belly = tm(0x5a2a1a, { emissive: g, ei: 0.35 });
+  P(body, Q.sph(0.4, 14, 10), sk, 0, 0.62, 0, 0, 0, 0, 0.9, 0.82, 1.35);
+  P(body, Q.sph(0.3, 12, 8), belly, 0, 0.52, 0.18, 0, 0, 0, 0.9, 0.7, 1.2);
+  for (let i = 0; i < 5; i++) P(body, hornGeo(0.06, 0.22, 0.5), obs, 0, 0.95 - i * 0.02, 0.3 - i * 0.18, -0.4, 0, 0);
+  const H = parts.head = pv(body, 0, 0.82, 0.55);
+  P(H, Q.sph(0.28, 14, 10), sk, 0, 0, 0, 0, 0, 0, 1, 0.85, 1.1); P(H, Q.rbox(0.28, 0.16, 0.42, 0.07), sk, 0, -0.02, 0.32); P(H, Q.rbox(0.24, 0.08, 0.36, 0.04), obs, 0, -0.14, 0.3, 0.2, 0, 0);
+  N(P(H, Q.box(0.2, 0.04, 0.26), hot, 0, -0.09, 0.32, 0.1, 0, 0)); for (const s of [-1, 1]) N(P(H, Q.sph(0.025, 6, 4), hot, s * 0.06, 0.04, 0.53));
+  for (const s of [-1, 1]) { N(P(H, Q.sph(0.06, 8, 6), gl(0xffe07a, 1.6), s * 0.13, 0.08, 0.25, 0, 0, -s * 0.3, 1.2, 0.7, 0.6)); P(H, hornGeo(0.05, 0.28, 0.6), obs, s * 0.12, 0.18, -0.05, -0.6, 0, -s * 0.3); }
+  parts.wingL = pv(body, -0.2, 0.9, 0.15); parts.wingR = pv(body, 0.2, 0.9, 0.15);
+  for (const [w, s] of [[parts.wingL, -1], [parts.wingR, 1]]) batWing(grp(w, 0, 0, 0, 0, s * 0.2, s * 0.3), s, 0.55, tm(0x5a1e14, { emissive: g, ei: 0.25, side: DS }), obs);
+  for (const [x, z] of [[-0.22, 0.3], [0.22, 0.3], [-0.22, -0.3], [0.22, -0.3]]) { const l = pv(body, x, 0.5, z); P(l, Q.cap(0.08, 0.18, 8), sk, 0, -0.17, 0); P(l, Q.rbox(0.13, 0.06, 0.16, 0.025), obs, 0, -0.34, 0.04); parts.legs.push(l); }
+  const tp = pv(body, 0, 0.62, -0.5, 'tail'), tb = grp(tp, 0, -0.62, 0.5);
+  P(tb, tubeGeo('estail', [[0, 0.62, -0.5], [0, 0.5, -0.85], [0.1, 0.35, -1.1]], 0.13, 10, 7, 0.85), sk); N(P(tb, Q.cone(0.08, 0.25, 6), hot, 0.1, 0.38, -1.2, -1.6, 0, 0));
+  sparks(body, 10, [0.8, 0.9, 1.2, 0, 0.5, 0], g, 0.12 * ctx.S, 102, 0.6);
+  return 1.25;
+};
+
+BUILD.ember_pylon = (ctx) => { // crystal obelisk that channels a beam to the boss
+  const { body, parts, def } = ctx, g = def.glow ?? 0xff6a1a;
+  const stone = tm(0xffffff, { map: stoneTex(0x3a3236, 71), flat: true }), obs = tm(0x1a1416, { flat: true }), rune = gl(g, 1.3);
+  const crystal = tm(0x3a1206, { emissive: g, ei: 1.0, flat: true, pulse: [0.3, 3] }), crysL = tm(0x6a2a10, { emissive: 0xffb04a, ei: 1.2, flat: true });
+  P(body, Q.cyl(1.0, 1.2, 0.4, 8), stone, 0, 0.2, 0); P(body, Q.cyl(0.75, 0.9, 0.35, 8), stone, 0, 0.55, 0);
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * PI * 2 + PI / 8; N(P(body, Q.box(0.18, 0.06, 0.04), rune, Math.cos(a) * 1.06, 0.25, Math.sin(a) * 1.06, 0, -a + PI / 2, 0)); }
+  for (let i = 0; i < 4; i++) { const a = (i / 4) * PI * 2 + 0.4; P(body, hornGeo(0.16, 1.3, 0.25), obs, Math.cos(a) * 0.75, 0.6, Math.sin(a) * 0.75, Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35); }
+  const C = parts.head = pv(body, 0, 2.3, 0, 'crystal'); // floating crystal (bobs/spins; shatters on death)
+  P(C, gk('pylcrys', () => { const gg = new THREE.OctahedronGeometry(0.6, 0); gg.scale(0.75, 2.0, 0.75); return gg; }), crystal);
+  for (let i = 0; i < 4; i++) { const a = (i / 4) * PI * 2; P(C, gk('pylcrys2', () => { const gg = new THREE.OctahedronGeometry(0.22, 0); gg.scale(0.7, 1.8, 0.7); return gg; }), crysL, Math.cos(a) * 0.55, -0.3, Math.sin(a) * 0.55, Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3); }
+  const ring = pv(body, 0, 2.3, 0, 'ring'); ring.userData.spin = 0.8;
+  P(ring, Q.tor(0.95, 0.05, 4, 24), stone, 0, 0, 0, PI / 2, 0, 0); for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2; N(P(ring, Q.box(0.12, 0.12, 0.06), rune, Math.cos(a) * 0.95, 0, Math.sin(a) * 0.95, 0, -a, 0)); }
+  const B = pv(body, 0, 2.3, 0, 'beam'); // unit beam along +Z, aimed + stretched by animateMonster(st.beamTo)
+  N(P(B, gk('pylbeam', () => { const gg = new THREE.CylinderGeometry(0.12, 0.12, 1, 8, 1, true); gg.rotateX(PI / 2); gg.translate(0, 0, 0.5); return gg; }), tm(0x331100, { emissive: 0xffa040, ei: 1.5, side: DS })));
+  N(P(B, gk('pylbeam2', () => { const gg = new THREE.CylinderGeometry(0.05, 0.05, 1, 6, 1, true); gg.rotateX(PI / 2); gg.translate(0, 0, 0.5); return gg; }), tm(0x442200, { emissive: 0xffe8b0, ei: 1.6 })));
+  sparks(body, 16, [1.6, 2.8, 1.6, 0, 0.6, 0], g, 0.16 * ctx.S, 103, 0.7);
+  return 3.4;
+};
+
 // ---------- dispatch / template / instancing ----------
 function pick(def) {
   const n = (def.name || '').toLowerCase();
@@ -1624,7 +1767,7 @@ function build(def) {
   const inverses = skinBuild(body, def.outline !== false);
   body.scale.setScalar(sc);
   const flags = {}; if (parts.float) flags.float = true; if (parts.humanoid || parts.legL) flags.humanoid = true;
-  return { root, kind: def.model, height: h * sc, flags, inverses, style, boss: !!def.boss, elite, ranged: !!def.ranged, S: sc };
+  return { root, kind: def.model, height: h * sc, flags, inverses, style, boss: !!def.boss, elite, ranged: !!def.ranged, S: sc, boost: ctx.boost || null };
 }
 const FX_FAR = 16, OUTLINE_FAR = 22, _lodV = new THREE.Vector3();
 function instantiate(t) {
@@ -1651,7 +1794,7 @@ function instantiate(t) {
     if (near.length && near[0].visible !== fx) for (const o of near) o.visible = fx; // re-checked each frame so the game's applyLod can't leave them on
     if (ol.length && ol[0].visible !== on) for (const o of ol) o.visible = on;
   };
-  root.userData = { parts, kind: t.kind, height: t.height, body, lod: { detail, fxFar: FX_FAR, outlineFar: OUTLINE_FAR }, style: t.style, boss: t.boss, elite: t.elite, ranged: t.ranged, baseScale: t.S, fx };
+  root.userData = { parts, kind: t.kind, height: t.height, body, lod: { detail, fxFar: FX_FAR, outlineFar: OUTLINE_FAR }, boost: t.boost, bones: bones.filter((b) => b !== body), style: t.style, boss: t.boss, elite: t.elite, ranged: t.ranged, baseScale: t.S, fx };
   return root;
 }
 export function buildMonster(def) {
@@ -1667,9 +1810,10 @@ const PI = Math.PI, sin = Math.sin, cos = Math.cos, abs = Math.abs, clamp01 = (x
 const BONE_KEYS = ['head', 'armL', 'armR', 'legL', 'legR', 'wingL', 'wingR', 'tail'];
 const GOLEMS = { golem: 1, vulkra: 1 }, TREES = { sapling: 1, grimmoss: 1 }, HEAVY = { golem: 1, vulkra: 1, troll: 1, snowmaul: 1, grimmoss: 1, sapling: 1, orc_brute: 1 };
 const GHOSTS = { wisp: 1, wraith: 1, shade: 1, pixie: 1, thornpixie: 1, pixie_queen: 1 };
-function resetPose(P, B, S) {
+function resetPose(P, B, S, bones) {
   B.position.set(0, 0, 0); B.rotation.set(0, 0, 0); B.scale.setScalar(S);
-  for (let i = 0; i < BONE_KEYS.length; i++) { const o = P[BONE_KEYS[i]]; if (o) { o.rotation.set(0, 0, 0); o.scale.setScalar(1); } }
+  if (bones) for (let i = 0; i < bones.length; i++) { bones[i].rotation.set(0, 0, 0); bones[i].scale.setScalar(1); }
+  else for (let i = 0; i < BONE_KEYS.length; i++) { const o = P[BONE_KEYS[i]]; if (o) { o.rotation.set(0, 0, 0); o.scale.setScalar(1); } }
   for (let i = 0; i < P.legs.length; i++) P.legs[i].rotation.set(0, 0, 0);
 }
 function deathPose(u, P, B, S, d) {
@@ -1700,7 +1844,9 @@ function deathPose(u, P, B, S, d) {
 }
 export function animateMonster(root, st) {
   const u = root.userData, P = u.parts, B = u.body, S = u.baseScale || 1, sty = u.style, t = st.t;
-  resetPose(P, B, S);
+  resetPose(P, B, S, u.bones);
+  if (sty === 'vyrnax') return animVyrnax(u, P, B, S, st);
+  if (sty === 'pylon') return animPylon(u, P, B, S, st, root);
   if (u.fx) for (let i = 0; i < u.fx.length; i++) u.fx[i].scale.setScalar(1);
   if (st.dead) { deathPose(u, P, B, S, st.deadT ?? 1); return; }
   const mv = !!st.moving, p = st.atk || 0, h = st.hit || 0, boss = u.boss;
@@ -1872,5 +2018,92 @@ export function animateMonster(root, st) {
     if (P.head) P.head.rotation.x -= 0.35 * j;
     if (P.armL) { P.armL.rotation.z -= 0.35 * j; P.armR.rotation.z += 0.35 * j; }
     if (P.wingL) { P.wingL.rotation.z += 0.5 * j; P.wingR.rotation.z -= 0.5 * j; }
+  }
+}
+
+// ---------- raid animation ----------
+// Vyrnax st: {t, moving, atk 0..1, action: 'breath'|'tail'|'claw'|'roar'|'takeoff'|'land'|'dive', flying, enraged, air (0..1 override), hit, dead, deadT}
+const _tv = new THREE.Vector3(), _ts = new THREE.Vector3();
+function animVyrnax(u, P, B, S, st) {
+  const t = st.t, p = st.atk || 0, act = p > 0 ? (st.action || 'claw') : null, mv = !!st.moving, enr = !!st.enraged, H = u.height / S;
+  const ph = (a, b) => ease((p - a) / (b - a)); // phase ramp inside the action
+  let air = st.air ?? (st.flying ? 1 : 0); if (act === 'takeoff') air = ease(p); if (act === 'land') air = 1 - ease(p);
+  if (u.boost) u.boost.value = (enr ? 1.9 + 0.35 * sin(t * 6) : 1 + 0.12 * sin(t * 1.7)) * (st.dead ? Math.max(0.15, 1 - (st.deadT || 0) * 0.6) : 1);
+  if (P.drips) P.drips.scale.set(1, enr && !st.dead ? 0.85 + 0.15 * sin(t * 3) : 0.001, 1);
+  if (P.mouthGlow) P.mouthGlow.scale.setScalar(0.001); if (P.flame) P.flame.scale.setScalar(0.001);
+  const spd = enr ? 1.35 : 1, legs = P.legs, tails = [P.tail, P.tail2, P.tail3];
+  if (st.dead) { // fall out of the sky / collapse onto the side, wings splay, glow fades
+    const d = st.deadT || 0, k = ease(d / 1.2), fall = Math.max(0, 1 - d * d * 1.4);
+    B.position.y = air * H * 1.1 * fall; B.rotation.z = k * 1.35; B.rotation.x = 0.15 * k;
+    if (P.neck1) { P.neck1.rotation.x = 0.9 * k; P.neck2.rotation.x = 0.5 * k; P.head.rotation.x = 0.4 * k; } if (P.jaw) P.jaw.rotation.x = 0.5 * k;
+    if (P.wingL) { P.wingL.rotation.z = -0.2 + 0.5 * k; P.wingR.rotation.z = 0.2 - 1.1 * k; P.wingL.rotation.y = -0.4; P.wingR.rotation.y = 0.4; }
+    legs.forEach((l, i) => { l.rotation.x = (i % 2 ? 0.4 : -0.3) * k; });
+    tails.forEach((o, i) => o && (o.rotation.y = 0.25 * k * (i + 1)));
+    return;
+  }
+  // ---- base idle / walk / hover ----
+  const br = sin(t * 1.4 * spd);
+  B.scale.set(S * (1 + 0.012 * br), S * (1 + 0.015 * br), S);
+  const fl = sin(t * 5.5 * spd);
+  B.position.y = air * (H * 1.1 + fl * 0.25);
+  B.rotation.x = -0.12 * air + (mv ? 0.05 : 0);
+  if (P.wingL) {
+    const fold = 1 - air, flap = air * (0.1 + fl * 0.7) + fold * (0.05 + br * 0.03);
+    P.wingR.rotation.z = flap; P.wingL.rotation.z = -P.wingR.rotation.z; P.wingR.rotation.y = 1.05 * fold + 0.1 * air; P.wingL.rotation.y = -P.wingR.rotation.y;
+    const tip = fold * 0.55 + air * sin(t * 5.5 * spd - 0.9) * 0.45; P.wingTipR.rotation.z = tip; P.wingTipL.rotation.z = -tip;
+    P.wingTipR.rotation.y = fold * 2.2; P.wingTipL.rotation.y = -fold * 2.2;
+  }
+  legs.forEach((l, i) => { l.rotation.x = air * (i < 2 ? -0.7 : 0.9) + (1 - air) * (mv ? sin(t * 6 * spd + (i % 2) * PI + (i > 1 ? 1.3 : 0)) * 0.45 : 0); });
+  if (mv && air < 0.5) B.position.y += abs(sin(t * 6 * spd)) * 0.08;
+  if (P.neck1) { P.neck1.rotation.x = sin(t * 0.9) * 0.06 - 0.1 * air; P.neck2.rotation.x = sin(t * 0.9 - 0.6) * 0.06; P.neck1.rotation.y = sin(t * 0.45) * 0.18; P.head.rotation.y = sin(t * 0.6) * 0.15; P.head.rotation.x = sin(t * 1.1) * 0.05 + 0.1 * air; }
+  if (P.jaw) P.jaw.rotation.x = Math.max(0, sin(t * 0.7)) * 0.08 + (enr ? 0.1 + 0.05 * sin(t * 8) : 0);
+  tails.forEach((o, i) => { if (o) { o.rotation.y = sin(t * 1.2 * spd - i * 0.7) * (0.12 + i * 0.06); o.rotation.x = 0.05 + air * 0.15 * (i + 1) * 0.5 + sin(t * 0.8 - i) * 0.04; } });
+  // ---- actions ----
+  if (act === 'breath') { // telegraph: head dips, jaw parts, mouth glow builds (0..0.55); fire (0.55..0.9); recover
+    const w = ph(0, 0.55), f = p > 0.55 ? ph(0.55, 0.62) * (1 - ph(0.88, 1)) : 0;
+    P.neck1.rotation.x += 0.35 * w - 0.25 * f; P.neck2.rotation.x += 0.25 * w - 0.1 * f; P.head.rotation.x += -0.3 * w + 0.25 * f; P.neck1.rotation.y = sin(t * 2) * 0.25 * f;
+    B.rotation.x += 0.08 * w; P.jaw.rotation.x = 0.15 * w + 0.55 * f;
+    P.mouthGlow.scale.setScalar(0.001 + w * (1.1 + 0.15 * sin(t * 18)) * (1 - f * 0.5));
+    P.flame.scale.set(f * (1 + 0.08 * sin(t * 23)), f * (1 + 0.08 * sin(t * 19)), f * (1 + 0.05 * sin(t * 13)));
+  } else if (act === 'tail') { // wind up, then a wide rear sweep with the club
+    const w = ph(0, 0.35), k = ph(0.35, 0.6), r = ph(0.75, 1), a = 0.45 * w - 1.6 * k * (1 - r) + 0 * r;
+    B.rotation.y = a * 0.55; tails.forEach((o, i) => { if (o) o.rotation.y = -a * (0.35 + i * 0.2); });
+    legs.forEach((l, i) => { l.rotation.x += (i < 2 ? -0.15 : 0.15) * k * (1 - r); });
+  } else if (act === 'claw') { // rear the right forelimb, rake down
+    const w = ph(0, 0.4), k = ph(0.4, 0.55) * (1 - ph(0.75, 1)), hold = p < 0.4 ? w : 1 - ph(0.4, 0.55);
+    const L1 = legs[1]; L1.rotation.x = -1.6 * hold + 0.5 * k; L1.rotation.z = -0.3 * hold; B.rotation.x += -0.15 * hold + 0.12 * k; B.position.z = 0.6 * k; B.rotation.y = 0.15 * hold - 0.2 * k;
+    P.neck1.rotation.x += -0.2 * hold + 0.2 * k; P.jaw.rotation.x = 0.35 * hold;
+  } else if (act === 'roar') { // rear up, wings flare, throat glows
+    const k = ph(0, 0.25) * (1 - ph(0.8, 1));
+    B.rotation.x += -0.35 * k; B.position.y += 0.4 * k; P.neck1.rotation.x -= 0.5 * k; P.neck2.rotation.x -= 0.3 * k; P.head.rotation.x -= 0.25 * k + sin(t * 30) * 0.03 * k; P.jaw.rotation.x = 0.7 * k;
+    if (P.wingL) { P.wingR.rotation.z = 0.25 * k + P.wingR.rotation.z * (1 - k); P.wingL.rotation.z = -P.wingR.rotation.z; P.wingR.rotation.y *= 1 - k; P.wingL.rotation.y *= 1 - k; P.wingTipR.rotation.y *= 1 - k; P.wingTipL.rotation.y *= 1 - k; P.wingTipR.rotation.z = 0.2 * k; P.wingTipL.rotation.z = -0.2 * k; }
+    legs[0].rotation.x -= 0.5 * k; legs[1].rotation.x -= 0.5 * k; P.mouthGlow.scale.setScalar(0.001 + 0.6 * k);
+  } else if (act === 'dive') { // climb, tuck wings, plunge forward to the ground
+    const w = ph(0, 0.35), k = ph(0.35, 0.75), r = ph(0.85, 1);
+    B.position.y = (H * 1.1 + 1.2 * w) * (1 - k) + 0.2 * k * (1 - r); B.position.z = 5 * k * (1 - r);
+    B.rotation.x = -0.35 * w * (1 - k) + 0.75 * k * (1 - ph(0.75, 0.85));
+    if (P.wingL) { const tuck = k * (1 - r); P.wingR.rotation.z = P.wingR.rotation.z * (1 - tuck) + 0.6 * tuck; P.wingL.rotation.z = -P.wingR.rotation.z; P.wingR.rotation.y = 1.2 * tuck; P.wingL.rotation.y = -1.2 * tuck; }
+    legs.forEach((l, i) => { l.rotation.x = (i < 2 ? -1.0 : 0.3) * k * (1 - r); }); P.jaw.rotation.x = 0.5 * k;
+  } else if (act === 'takeoff' || act === 'land') { // crouch/push + heavy beats
+    const c = sin(p * PI); B.position.y -= 0.3 * c * (act === 'takeoff' ? (1 - air) : air); if (P.wingL) { const big = sin(t * 9) * 0.9 * c; P.wingR.rotation.z += big; P.wingL.rotation.z -= big; P.wingR.rotation.y *= 1 - c; P.wingL.rotation.y *= 1 - c; P.wingTipR.rotation.y *= 1 - c; P.wingTipL.rotation.y *= 1 - c; }
+  }
+  if (st.hit > 0) { const j = st.hit * st.hit; B.rotation.x -= 0.06 * j; if (P.neck1) P.neck1.rotation.x -= 0.2 * j; if (P.jaw) P.jaw.rotation.x += 0.2 * j; }
+}
+// Pylon st: {t, beamTo: THREE.Vector3 (world point, e.g. boss chest) or null, hit, dead, deadT}
+function animPylon(u, P, B, S, st, root) {
+  const t = st.t, C = P.head, Bm = P.beam, R0 = P.ring;
+  if (st.dead) { // crystal cracks, drops and shrinks; ring falls
+    const d = st.deadT || 0, k = ease(d / 0.8);
+    if (C) { C.position.y = 2.3 - 1.9 * k * k; C.rotation.z = 0.8 * k; C.scale.setScalar(Math.max(0.001, 1 - 0.85 * k)); }
+    if (R0) { R0.position.y = 2.3 - 2.0 * k; R0.rotation.x = 0.4 * k; } if (Bm) Bm.scale.setScalar(0.001); return;
+  }
+  if (C) { C.position.y = 2.3 + sin(t * 1.6) * 0.12; C.rotation.y = t * 0.6; if (st.hit > 0) { C.position.x = sin(t * 60) * 0.06 * st.hit; C.scale.setScalar(1 + 0.12 * st.hit); } else C.position.x = 0; }
+  if (R0) R0.position.y = 2.3 + sin(t * 1.6 + 1) * 0.06;
+  if (Bm) {
+    if (st.beamTo && st.beamTo.isVector3) {
+      Bm.position.y = C ? C.position.y : 2.3; Bm.updateWorldMatrix(true, false); Bm.lookAt(st.beamTo);
+      Bm.getWorldPosition(_tv); root.getWorldScale(_ts); const len = _tv.distanceTo(st.beamTo) / (_ts.x * S || 1), wv = 1 + 0.25 * sin(t * 14);
+      Bm.scale.set(wv, wv, Math.max(0.001, len));
+    } else Bm.scale.setScalar(0.001);
   }
 }

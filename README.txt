@@ -1,9 +1,6 @@
 Embervale Online - Chapter I: The Ember Wakes
 A 3D fantasy MMORPG that runs in the browser, on desktop or phone.
 
-Play: https://evenrg94.github.io/embervale-online/
-Model gallery: https://evenrg94.github.io/embervale-online/gallery.html
-
 Files:
   index.html             page, HUD and styles
   js/game.js             engine: movement, combat, AI, bosses, loot, quests, saving
