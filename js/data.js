@@ -199,14 +199,46 @@ export const SET_SKILLS = {
 
 // ---------- GEAR ----------
 export const BAG_SIZE = 64; // two pages of 32
-export const SLOTS = ['weapon', 'helmet', 'top', 'pants', 'boots', 'necklace', 'earring', 'ring1', 'ring2'];
-export const SLOT_NAMES = { weapon: 'Weapon', helmet: 'Head', top: 'Top', pants: 'Pants', boots: 'Boots', necklace: 'Necklace', earring: 'Earring', ring1: 'Ring', ring2: 'Ring' };
-export const SLOT_ICONS = { weapon: '🗡️', helmet: '⛑️', top: '🥋', pants: '👖', boots: '🥾', necklace: '📿', earring: '💎', ring1: '💍', ring2: '💍', ring: '💍' };
+export const SLOTS = ['weapon', 'offhand', 'helmet', 'top', 'pants', 'boots', 'necklace', 'earring', 'ring1', 'ring2'];
+export const SLOT_NAMES = { weapon: 'Weapon', offhand: 'Off-hand', helmet: 'Head', top: 'Top', pants: 'Pants', boots: 'Boots', necklace: 'Necklace', earring: 'Earring', ring1: 'Ring', ring2: 'Ring' };
+export const SLOT_ICONS = { weapon: '🗡️', offhand: '🛡️', helmet: '⛑️', top: '🥋', pants: '👖', boots: '🥾', necklace: '📿', earring: '💎', ring1: '💍', ring2: '💍', ring: '💍' };
 export const RARITY = {
   white: { name: 'Normal', color: '#e6e1d6' },
   green: { name: 'Fine', color: '#5fd068' },
-  blue: { name: 'Set', color: '#4fa3ff' },
+  blue: { name: 'Rare', color: '#4fa3ff' }, // set armor, PvP/raid sets, ultra-rare weapons
+  orange: { name: 'Raid', color: '#ff8a2a' }, // raid signature weapons/shields (Vyrnax, item level 35)
 };
+// ---------- LOOT v2 (tools/DESIGN-loot-v2.md) ----------
+// weapon/shield rarity tiers: dmg = base damage vs green, st = stat base multiplier, n = [min,max] bonus stats.
+// 'unique' = green named items from dungeon bosses (item.rarity 'green' + item.unique).
+export const WEAPON_RARITY = {
+  white: { dmg: 0.9, st: 1, n: [0, 0], arm: 1, block: 12 },
+  green: { dmg: 1.0, st: 1, n: [2, 3], arm: 1.1, block: 13 },
+  unique: { dmg: 1.15, st: 1.2, n: [2, 3], arm: 1.2, block: 14 },
+  blue: { dmg: 1.3, st: 1.45, n: [3, 4], arm: 1.35, block: 15 },
+  orange: { dmg: 1.5, st: 1.75, n: [3, 4], arm: 1.5, block: 16 },
+};
+export const ROLL_LEVELS = 5; // cap = value at item level + 5 (max floor x2; floor+2 for single-digit values)
+export const OFFHAND_CLASSES = ['fighter', 'cleric'];
+export const TWO_HANDED = ['greatsword', 'greataxe'];
+export const ULTRA_LVL = 25, ULTRA_CHANCE = 0.0005; // ultra-rare blue weapons: per kill from Lv18+ monsters (x5 elites), knob ultraMult
+// named green weapons/shields from dungeon bosses (one per class + a shield per boss)
+export const UNIQUE_WEAPONS = {
+  grimmoss: { fighter: 'Barrowlord\'s Cleaver', cleric: 'Mossgrave Censer-Mace', archer: 'Gravewind Longbow', mage: 'Staff of the Restless Dead', shield: 'Barrow-Lid Aegis' },
+  vulkra: { fighter: 'Forgemother\'s Brand', cleric: 'Slagheart Maul', archer: 'Emberstring Recurve', mage: 'Crucible Spire', shield: 'Anvilwall Bulwark' },
+  hollowfrost: { fighter: 'Rimefang Executioner', cleric: 'Hollowfrost Sceptre', archer: 'Wintersigh Warbow', mage: 'Undying Icewand', shield: 'Sepulcher Gate' },
+};
+// ultra-rare blue weapons (item level 25): 2 per class, own names + model keys (item.model) for a distinct look
+export const ULTRA_WEAPONS = {
+  fighter: [{ name: 'Dawnbreaker', model: 'ultra_dawnbreaker', wtype: 'greatsword' }, { name: 'Oathkeeper', model: 'ultra_oathkeeper', wtype: 'sword_shield' }],
+  cleric: [{ name: 'Hammer of the First Light', model: 'ultra_firstlight' }, { name: 'Lantern-Mace of Saint Ione', model: 'ultra_lanternmace' }],
+  archer: [{ name: 'Skysplitter', model: 'ultra_skysplitter' }, { name: 'Whisperwind', model: 'ultra_whisperwind' }],
+  mage: [{ name: 'Starfall Spire', model: 'ultra_starfall' }, { name: 'Eye of the Maelstrom', model: 'ultra_maelstrom' }],
+};
+// blue ultra-rare shields (boss-only) and orange raid shields — names/model keys match tools/WEAPON-ART.md
+export const ULTRA_SHIELDS = [{ name: 'Moonward Aegis', model: 'ultra_moonward' }, { name: 'Bastion of Dawn', model: 'ultra_bastion' }];
+export const RAID_SHIELDS = { fighter: { name: 'Scaleguard of Vyrnax', model: 'raid_scaleguard' }, cleric: { name: 'Ember-Warden Aegis', model: 'raid_emberwarden' } };
+export const SHIELD_NAMES = ['Buckler', 'Kite Shield', 'Heater Shield', 'Tower Shield', 'Aegis']; // by gear tier
 export const TIERS = [1, 8, 15, 22, 29]; // gear tiers by required level
 export const tierOf = (lv) => { let t = 0; TIERS.forEach((l, i) => { if (lv >= l) t = i; }); return t; };
 
@@ -603,7 +635,7 @@ export const PROMOTIONS = {
 export const classTitle = (s) => (s && s.promo > 0 ? PROMOTIONS[s.cls]?.[s.promo - 1]?.name : null) || CLASSES[s?.cls]?.name || '';
 // Fighter weapon styles (item.wtype on fighter weapons; promotion lets the Gladiator pick one)
 export const WEAPON_TYPES = {
-  sword_shield: { name: 'Sword & Shield', dmg: 0.9, def: 0.12, block: 12, desc: '+12% defense, 12% chance to block half of a hit.' },
+  sword_shield: { name: 'Sword & Shield', dmg: 0.9, desc: 'One-handed sword: equip a shield in the off-hand for armor and block chance.' },
   greatsword: { name: 'Greatsword', dmg: 1.05, crit: 3, desc: 'Balanced two-hander: +3% critical chance.' },
   greataxe: { name: 'Greataxe', dmg: 1.18, spd: 1.12, desc: 'Highest damage, 12% slower swings.' },
 };
@@ -708,3 +740,24 @@ export const QUESTS = {
   ...promoQuests(),
 };
 
+// ================= RAID (owner: raid engineer, js/raid.js + js/companions.js; see tools/CONTRACT-raid.md) =================
+MONSTERS.vyrnax = { name: 'Emberwyrm Vyrnax', kind: 'vyrnax', model: 'vyrnax', color: 0x241c1e, accent: 0xff5a1a, glow: 0xff7a2a, scale: 1.8, boss: true };
+MONSTERS.ember_spawn = { name: 'Ember Spawn', kind: 'ember_spawn', model: 'ember_spawn', color: 0x3a2a26, accent: 0xff6a1a, glow: 0xff6a1a, scale: 0.9 };
+MONSTERS.ember_pylon = { name: 'Ember Pylon', kind: 'ember_pylon', model: 'ember_pylon', color: 0x3a3236, accent: 0xff6a1a, glow: 0xff6a1a, scale: 1, passive: true };
+NPCS.mercenary = { name: 'Captain Varek', title: 'Mercenary Captain', look: { robe: 0x5a3a2a, armor: true, hair: 0x2a2018, beard: true, trim: 0xc8a040 }, services: ['mercs'], greet: 'Swords for hire. Shields, bows and healing hands too. Coin up front.' };
+NPCS.raidmerc = { name: 'Sergeant Kira', title: 'Mercenary Captain', look: { robe: 0x7a2a1a, armor: true, hair: 0xd8d8d8, trim: 0xffa040 }, services: ['mercs'], greet: 'Nobody walks into that crater alone and walks out. Hire my people.' };
+NPCS.raidvendor = { name: 'Ember-Warden Dagny', title: 'Raid Quartermaster', look: { robe: 0x3a1a14, armor: true, hair: 0xff7a3a, trim: 0xffc840 }, services: ['raidshop'], greet: 'Bring me Raid Embers from the wyrm\'s hoard and I\'ll forge you something worth dying for.' };
+ZONES.town.npcs.push({ id: 'mercenary', x: -24, z: -14 });
+ZONES['caldera'] = {
+  name: 'Cinder Caldera', kind: 'raid', raid: true, size: 140, spawns: [], lvl: '30–35 · Raid', minLevel: 30,
+  sky: 0x2a0a06, fog: 0x3a140c, ground: [0x3a2a24, 0x4a3226, 0x241a16], seed: 61, lava: true,
+  spawn: [0, 52], arena: { x: 0, z: -5, r: 30 },
+  portals: [{ to: 'ashen', x: 0, z: 61, label: 'Ashen Crags' }],
+  npcs: [{ id: 'raidmerc', x: -9, z: 50 }, { id: 'raidvendor', x: 9, z: 50 }],
+};
+// Portal from Ashen Crags (gated Lv 30 by Z.minLevel; the m9 story gate is intentionally NOT required — see CONTRACT-raid.md)
+if (!ZONES.ashen.portals.some((p) => p.to === 'caldera')) ZONES.ashen.portals.push({ to: 'caldera', x: 40, z: -102, label: 'Cinder Caldera (Raid)', lvl: 30 });
+ZONE_MAP_POS['caldera'] = [0.6, 0.22];
+// Raid loot sets (piece-count bonuses through the existing JEWEL_SETS/bonus-set system)
+JEWEL_SETS.wyrmforged = { name: 'Wyrmforged', pieces: ['helmet', 'top', 'pants', 'boots'], size: 4, bonus: { 2: { hpPct: 8, dr: 3 }, 4: { dmgPct: 12, crit: 4 } }, raid: true, skill: 'Wyrmfire (4): critical hits erupt in wyrmfire around the target (every 6 s)' };
+JEWEL_SETS.hoard = { name: "Vyrnax's Hoard", pieces: ['necklace', 'earring', 'ring', 'ring'], size: 4, bonus: { 2: { crit: 5, critDmg: 16 }, 4: { dmgPct: 12, dr: 5 } }, raid: true };

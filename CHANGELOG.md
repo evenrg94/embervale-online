@@ -2,6 +2,29 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.0: Raid boss Vyrnax, loot v2, off-hand shields
+- New raid: Vyrnax the Cinderwyrm (Lv 45) in the Caldera. Portal in Ashen Crags opens at Lv 30. Three phases, hard enrage at 10 min. Respawns 24 h after a kill. Each kill drops 2–3 raid pieces for your class: orange Lv 35 weapons and shields, Wyrmforged armor, Hoard jewelry; Raid Embers buy set pieces from the Ember-Warden; 1% Cinderdrake mount.
+- Companions: hire up to 3 (Guardian, Lightbinder, Ranger, Spellblade) from Captain Varek in Thornwick or Sergeant Kira at the caldera camp.
+- Loot v2: weapons now come in White, Green (normal mobs), Green Unique (named dungeon-boss weapons), Blue ultra-rare Lv 25 (drops anywhere, very rare) and Orange raid Lv 35.
+- Every stat on gear rolls between its base and the value of gear 5 levels higher; tooltips show the range, e.g. "+21 STR (21–26)", and a Roll % bar. High rolls are rare.
+- Fighters and Clerics now have a separate Off-hand slot for shields; two-handed weapons take both hands. Old sword-and-shield weapons are split into a sword plus a shield.
+- New weapon and shield models for every rarity, shown on your hero.
+- Fixes: quest auto-play drinks potions while travelling; old saves with removed quests no longer stop quest progress; shield tooltips list the right classes.
+- Performance: towns and fields draw far fewer objects.
+
+## 2026-12-11 — v0.11.0: Auto-play in dungeons, fixes, faster town, new models beta
+- Auto-play inside a dungeon now hunts the whole dungeon room by room and never walks you out (no sell trips there; waits for respawns). If your quest objective is in the dungeon (like the boss), quest mode works it there.
+- Fixes: gated portals give one clear message; Go warns before sending you to much higher-level objectives; quest potions that don't fit go to storage; PvP gear sell price; quest auto-play skips grey side quests and finishes the current zone first.
+- Phone performance: town and fields draw far fewer objects; Low quality is much lighter and quality changes apply instantly; mirrored signpost text fixed.
+- New character models (beta): Settings → "New character models (beta)" swaps in the new modelled heroes (work in progress, off by default, not used on Low).
+
+## 2026-12-11 — v0.10.2: Memory fix
+- Fixed graphics memory building up every time you changed zones or swapped gear, which could slow down or crash the game on phones after a long session.
+
+## 2026-12-11 — v0.10.1: Fix for older saves
+- Heroes from before the dungeon gates were added are no longer locked out of Mossgrave Barrow, the Forge or the Sepulcher: earlier story steps you skipped past are now counted as done.
+- Honor earned before PvP brackets now counts toward your bracket rank.
+
 ## 2026-12-11 — v0.10.0: PvP brackets, honor ranks, XP lock, dungeon gates, quest log
 - Quest log now has Active / Available / Completed tabs. Available lists every quest you can pick up, by zone, with a Go button; upcoming quests show greyed with their level.
 - Warfront PvP brackets (Lv 1–9 / 10–17 / 18–25 / 26–35) with honor ranks Recruit → Warlord and weekly / all-time leaderboards (Menu → Leaderboards).

@@ -71,10 +71,11 @@ const embers = S.emberField({ count: 70, radius: 7, height: 5, color: S.PAL.ambe
 const heroLook = (cls, tier, o = {}) => { const C = D.CLASSES[cls], set = tier >= 0 ? D.SETS[cls][tier] : null; return { top: set ? set.color : C.color, pants: set ? set.color : 0x4a3a2a, boots: set ? new THREE.Color(set.color).multiplyScalar(0.7).getHex() : 0x3a2a1a, trim: C.trim, armor: C.armor, head: tier >= 0 ? C.head : null, headColor: set ? set.color : null, weapon: C.weapon, weaponColor: [0x9a9a9a, 0xb0b8c0, 0xd0d8e0][tier + 1] ?? 0xb0b8c0, weaponGlow: tier >= 1 ? 0xff4a8a : null, shoulders: true, cape: 0x8a1a1a, outline: true, ...o }; };
 const N = D.NPCS.lissa;
 const npcLook = { top: N.look.robe, pants: 0x3a2a1a, hair: N.look.hair, beard: N.look.beard, hat: N.look.hat, hood: N.look.hood, apron: N.look.apron, robe: !N.look.armor && !N.look.short, trim: N.look.trim, outline: true, seed: 5, hairStyle: 'long' };
-const before = { hide: buildHumanoid(heroLook('fighter', -1, { hair: 0xd8322a, hairStyle: 'spiky', seed: 0 })), set: buildHumanoid(heroLook('fighter', 1, { hair: 0xd8322a, hairStyle: 'spiky', seed: 0 })), npc: buildHumanoid(npcLook),
+const GLBM = qs.has('glb');
+const before = GLBM ? {} : { hide: buildHumanoid(heroLook('fighter', -1, { hair: 0xd8322a, hairStyle: 'spiky', seed: 0 })), set: buildHumanoid(heroLook('fighter', 1, { hair: 0xd8322a, hairStyle: 'spiky', seed: 0 })), npc: buildHumanoid(npcLook),
   archer: buildHumanoid(heroLook('archer', 1, { hair: 0x5a3420, hairStyle: 'pony', seed: 2, cape: null, shoulders: false })), mage: buildHumanoid(heroLook('mage', 1, { hair: 0xd8dce8, hairStyle: 'long', seed: 3, cape: 0x3a1a6a, shoulders: false })),
   orc: buildMonster({ ...D.MONSTERS.orc_brute, outline: true }) };
-const after = { hide: buildHero({ kind: 'fighterHide' }), set: buildHero({ kind: 'fighterSet' }), npc: buildHero({ kind: 'healer' }), archer: buildHero({ kind: 'archer' }), mage: buildHero({ kind: 'mage' }), orc: buildHero({ kind: 'orc' }) };
+const after = GLBM ? {} : { hide: buildHero({ kind: 'fighterHide' }), set: buildHero({ kind: 'fighterSet' }), npc: buildHero({ kind: 'healer' }), archer: buildHero({ kind: 'archer' }), mage: buildHero({ kind: 'mage' }), orc: buildHero({ kind: 'orc' }) };
 
 for (const o of [...Object.values(before), ...Object.values(after)]) o.traverse((m) => { if (m.isMesh && !m.userData.isOutline && !m.userData.noOutline) m.castShadow = true; });
 const stall = marketStall(), tree = hearthTree(), post = lanternPost();
@@ -95,7 +96,8 @@ const VIEWS = {
   phone: { split: false, cam: [0.5, 3.1, 8.0], look: [0, 1.5, 0.8], place: { hide: [-1.2, 0, 3.0, 0.4], set: [1.0, 0, 3.3, -0.2], npc: [0.3, 0, 1.6, -0.1], archer: [-0.1, 0, 3.6, 0.1] }, props: true, fov: 62 },
   night: { split: false, cam: [1.2, 3.0, 9.8], look: [0, 1.4, 0], place: { hide: [-1.5, 0, 3.0, 0.4], set: [1.4, 0, 3.4, -0.3], npc: [0.5, 0, 1.6, -0.1], archer: [-0.3, 0, 3.5, 0.1], mage: [2.6, 0, 2.2, -0.5] }, props: true, night: true },
 };
-let view = qs.get('view') || 'heroes', V;
+VIEWS.glbv = { split: true, cam: [0, 1.4, 5], look: [0, 1.1, 0], place: {} };
+let view = GLBM ? 'glbv' : qs.get('view') || 'heroes', V;
 const cam = new THREE.PerspectiveCamera(36, 1, 0.1, 400);
 function setNight(on) {
   const Z = S.ZONE[on ? 'duskwood' : 'town'];
@@ -142,6 +144,48 @@ function render() {
 }
 function resize() { renderer.setSize(innerWidth, innerHeight); }
 addEventListener('resize', resize); resize(); render();
+// ---------- glTF review mode: ?glb=<url>[&anim=<clip>][&cam=front|three|back|face][&rot=deg] ----------
+// left: raw export (PBR as authored, game rig), right: S.toonifyGLTF (Embervale toon + rim + outline). Used to review the
+// modelled characters from /home/claude/assetpipe.
+if (qs.has('glb')) {
+  const [{ GLTFLoader }, { DRACOLoader }, { MeshoptDecoder }, SU] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/DRACOLoader.js'), import('three/addons/libs/meshopt_decoder.module.js'), import('three/addons/utils/SkeletonUtils.js')]);
+  const ld = new GLTFLoader(); const dr = new DRACOLoader(); dr.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/'); ld.setDRACOLoader(dr); ld.setMeshoptDecoder(MeshoptDecoder);
+  const gl = await ld.loadAsync(qs.get('glb'));
+  let animG = null; if (qs.has('animglb')) animG = await ld.loadAsync(qs.get('animglb'));
+  const clips = [...gl.animations, ...(animG?.animations || [])];
+  for (const k of Object.keys(after)) { B.remove(before[k]); A.remove(after[k]); Dn.remove(after[k]); }
+  for (const o of [stall, tree, post]) o.visible = false;
+  // files that bundle LODs (nodes named *_LOD0/1/2): show one level only (?lod=N, default 0), otherwise they z-fight
+  const lodN = Number(qs.get('lod') || 0); gl.scene.traverse((o) => { const m = /_LOD(\d)$/.exec(o.name); if (m) o.visible = Number(m[1]) === lodN; });
+  const raw = gl.scene, toon = SU.clone(gl.scene); B.add(raw); A.add(toon);
+  const info2 = S.toonifyGLTF(toon, {});
+  // skeleton-only files (animation libraries): show capsule proxies along every bone so poses can be reviewed
+  for (const r of [raw, toon]) { let has = false; r.traverse((o) => { if (o.isMesh) has = true; }); if (has) continue;
+    const pm = S.toonMat(0xd8c8b8, { ao: undefined }), jm = S.toonMat(0x2fb3a6), list = [];
+    r.traverse((o) => { if (o === r || o.isMesh || /^sock/.test(o.name) || o.children.length === 0) return; for (const c of o.children) { if (/^sock/.test(c.name) || c.isMesh) continue; const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8), /L$/.test(o.name) ? jm : pm); m.userData.noOutline = true; r.parent.add(m); list.push([o, c, m]); } });
+    const a = new THREE.Vector3(), b2 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const upd = () => { for (const [o, c, m] of list) { o.getWorldPosition(a); c.getWorldPosition(b2); const d = b2.clone().sub(a), L = d.length(); m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(up, d.normalize()); const w = /spine|chest|hips|pelvis/i.test(o.name) ? 0.09 : /thigh|upperArm|neck/.test(o.name) ? 0.05 : 0.035; m.scale.set(w, L, w); } };
+    setInterval(upd, 16); r.userData.proxy = upd; }
+  let bb = new THREE.Box3().setFromObject(raw); if (!isFinite(bb.max.y)) { bb = new THREE.Box3(); raw.updateMatrixWorld(true); raw.traverse((o) => { if (o !== raw) bb.expandByPoint(o.getWorldPosition(new THREE.Vector3())); }); bb.min.y = 0; bb.max.y += 0.25; }
+  const H = bb.max.y - bb.min.y, rot = (Number(qs.get('rot') || 20)) * Math.PI / 180;
+  raw.rotation.y = toon.rotation.y = rot;
+  const mixers = [raw, toon].map((r) => new THREE.AnimationMixer(r)); const clip = clips.find((c) => c.name === qs.get('anim')) || clips[0];
+  if (clip) mixers.forEach((m) => m.clipAction(clip).play());
+  const camK = qs.get('cam') || 'three', cy = bb.min.y;
+  // centre on the asset (weapons/gear may be authored at their socket position, not the origin); size by the largest extent
+  const ctr = bb.getCenter(new THREE.Vector3()), ext = bb.getSize(new THREE.Vector3()), Hc = Math.max(ext.y, ext.x * 0.8, ext.z * 0.8, 0.05), cx = ctr.x, cz = ctr.z, base = ctr.y - Hc / 2;
+  const CAMS = { front: [[cx, base + Hc * 0.62, cz + Hc * 1.75], [cx, base + Hc * 0.5, cz]], three: [[cx + Hc * 0.75, base + Hc * 0.65, cz + Hc * 1.55], [cx, base + Hc * 0.5, cz]], back: [[cx, base + Hc * 0.65, cz - Hc * 1.75], [cx, base + Hc * 0.5, cz]], face: [[cx, cy + H * 0.9, cz + H * 0.42], [cx, cy + H * 0.9, cz]], side: [[cx + Hc * 1.9, base + Hc * 0.55, cz + 0.0001], [cx, base + Hc * 0.5, cz]] };
+  if (ext.y < 1.5) { // props/weapons: frame the bounding sphere in the half-width view
+    const rS = bb.getBoundingSphere(new THREE.Sphere()).radius, asp = (innerWidth / 2) / innerHeight, d = rS / Math.sin(Math.atan(Math.tan(18 * Math.PI / 180) * Math.min(1, asp))) * 1.08;
+    const dir = { front: [0, 0.15, 1], three: [0.6, 0.35, 0.75], back: [0, 0.15, -1], side: [1, 0.15, 0], face: [0, 0.15, 1] }[camK] || [0, 0.15, 1], L = Math.hypot(...dir);
+    for (const k of Object.keys(CAMS)) CAMS[k] = [[ctr.x + dir[0] / L * d, ctr.y + dir[1] / L * d, ctr.z + dir[2] / L * d], [ctr.x, ctr.y, ctr.z]];
+  }
+  V = { split: true, cam: CAMS[camK][0], look: CAMS[camK][1], place: {} }; cam.fov = 36; cam.position.set(...V.cam); cam.lookAt(...V.look); cam.updateProjectionMatrix();
+  $('tL').textContent = 'RAW EXPORT'; $('tR').textContent = 'S.toonifyGLTF';
+  const clock2 = new THREE.Clock(); const t0 = qs.has('t') ? Number(qs.get('t')) : null;
+  setInterval(() => { const dt = clock2.getDelta(); mixers.forEach((m) => t0 != null ? m.setTime(t0) : m.update(dt)); }, 16);
+  window.__GLB = { roles: Object.fromEntries(info2.roles), clips: clips.map((c) => c.name), H, stats: S.stats(toon) };
+}
 window.__AL = { setView, info, S, before, after, stall, tree, post, stats: () => Object.fromEntries([...Object.entries(before).map(([k, v]) => ['before_' + k, S.stats(v)]), ...Object.entries(after).map(([k, v]) => ['after_' + k, S.stats(v)]), ['stall', S.stats(stall)], ['tree', S.stats(tree)], ['post', S.stats(post)], ['dungeon', S.stats(dun)]]) };
 </script>
 </body>

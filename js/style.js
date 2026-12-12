@@ -37,7 +37,12 @@ export const SHADE = {
   foliage: 0x9fe0d4,// nature: teal shade (Embervale signature: amber light, teal shadow)
   stone: 0xc8d4ff,  // stone: cool blue-violet
   monster: 0xe0c0e8,
+  painted: 0xffc8b8,     // v3: soft warm peach shadow for painted albedo (skin, cloth, leather)
+  paintedHair: 0xf0b8c8, // v3: warm rose shadow on hair
+  paintedMetal: 0xd8c8f0,// v3: light lilac shadow on painted metal (no chrome)
 };
+/** v3 painted mode (ART-DIRECTION-v3): 2 soft bands, warm shadow, gentle rim, no plastic specular, painted metal, crisp hair ring */
+export const PAINTED = { ramp: 'painted', rim: 0.22, hairRing: { width: 0.016, strength: 0.85, color: 0xfffaf0 }, metal: { lo: 0.9, hi: 1.12, size: 0.965, spec: 0.35 }, outline: 0.012, outlineColor: 0x4a2418 };
 /** per-class identity: primary cloth/armour, secondary, trim metal, gem, hair suggestions, eye colours */
 export const CLASS_PAL = {
   fighter: { primary: 0xc8322a, secondary: 0x3a2a3a, cloth: 0x8a1e24, trim: 0xf2c040, gem: 0xff6a2a, steel: 0xd0d6e2, leather: 0x8a5432, hair: [0xd8322a, 0xff8a3a, 0x3a2420], eyes: [0xffa040, 0xd83a2a] },
@@ -96,8 +101,9 @@ ZONE.dungeon = ZONE.barrow; // fallback
 export function toonRamp(kind = 'soft') {
   return once('ramp' + kind, () => {
     const N = 128, d = new Uint8Array(N * 4);
-    const bands = { soft: [[0, 0.42], [0.38, 0.6], [0.49, 0.84], [0.6, 1.0]], crisp: [[0, 0.46], [0.42, 0.68], [0.52, 0.9], [0.62, 1.0]], foliage: [[0, 0.52], [0.36, 0.7], [0.46, 0.88], [0.56, 1.0]] }[kind];
-    const edge = kind === 'crisp' ? 0.01 : kind === 'soft' ? 0.04 : 0.025; // soft: painterly 4-band falloff, not hard cel steps
+    // painted (v3 default for textured glTF): 2 soft bands only - the albedo carries the painting, light just adds a gentle shade step
+    const bands = { painted: [[0, 0.72], [0.44, 1.0]], soft: [[0, 0.42], [0.38, 0.6], [0.49, 0.84], [0.6, 1.0]], crisp: [[0, 0.46], [0.42, 0.68], [0.52, 0.9], [0.62, 1.0]], foliage: [[0, 0.52], [0.36, 0.7], [0.46, 0.88], [0.56, 1.0]] }[kind];
+    const edge = kind === 'crisp' ? 0.01 : kind === 'soft' ? 0.04 : kind === 'painted' ? 0.06 : 0.025; // soft: painterly 4-band falloff, not hard cel steps
     for (let i = 0; i < N; i++) {
       const x = i / (N - 1); let v = bands[0][1];
       for (let b = 1; b < bands.length; b++) { const [x0, val] = bands[b]; const t = THREE.MathUtils.smoothstep(x, x0 - edge, x0 + edge); v = v + (val - v) * t; }
@@ -177,6 +183,7 @@ vSPos = position;`;
  *         emissive, ei, emissiveMap, vertexColors, side, transparent, opacity, alphaTest, flat (flatShading),
  *         metal: {spec, lo, hi, size} (stylised metal), hair: {ringY, width, strength, zig, color} (sheen band),
  *         ao: [y0, y1, min] (grounding darkness from object-space y0 (min) to y1 (none); e.g. [0, 0.9, 0.55] on a 2.3 m hero),
+ *         normalMap, normalScale [x,y], aoMap, aoIntensity, alphaMap (glTF textures pass straight through),
  *         fog (default true), depthWrite, patch (fn(shader) run after the style patch) + patchKey (string, REQUIRED with patch:
  *         it keys the cache and the program) }
  */
@@ -184,6 +191,9 @@ export function toonMat(color = 0xffffff, opts = {}) {
   const key = 'tm' + color + JSON.stringify(opts, (k, v) => (v && v.isTexture ? v.uuid : typeof v === 'function' ? undefined : v));
   return once(key, () => {
     const m = new THREE.MeshToonMaterial({ color, gradientMap: toonRamp(opts.ramp || 'soft'), map: opts.map || null, vertexColors: !!opts.vertexColors });
+    if (opts.normalMap) { m.normalMap = opts.normalMap; if (opts.normalScale) m.normalScale.set(opts.normalScale[0], opts.normalScale[1]); }
+    if (opts.aoMap) { m.aoMap = opts.aoMap; m.aoMapIntensity = opts.aoIntensity ?? 1; }
+    if (opts.alphaMap) m.alphaMap = opts.alphaMap;
     if (opts.emissive != null || opts.emissiveMap) { m.emissive = C(opts.emissive ?? 0xffffff); m.emissiveIntensity = opts.ei ?? 0.6; if (opts.emissiveMap) m.emissiveMap = opts.emissiveMap; }
     if (opts.side) m.side = opts.side;
     if (opts.transparent || opts.opacity != null) { m.transparent = true; m.opacity = opts.opacity ?? 1; }
@@ -191,7 +201,7 @@ export function toonMat(color = 0xffffff, opts = {}) {
     if (opts.depthWrite === false) m.depthWrite = false;
     if (opts.flat) m.flatShading = true;
     if (opts.fog === false) m.fog = false;
-    if (opts.polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -2; }
+    if (opts.polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -8; } // decals: win against the skin even at grazing angles
     const rim = opts.rim === false ? [0, 0, 0.6] : opts.rim || [0xfff0d8, 0.35, 0.55];
     const U = { uShade: { value: C(opts.shade ?? SHADE.warm) }, uRimColor: { value: C(rim[0]) }, uRim: { value: new THREE.Vector2(rim[2] ?? 0.55, rim[1]) } };
     const defs = {};
@@ -263,7 +273,7 @@ export function outlineMat(width = OUTLINE.hero, color = PAL.ink) {
         vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
         vec3 n = normalize(normalMatrix * objectNormal);
         float d = -mvPosition.z;
-        mvPosition.xyz += n * uW * clamp(d / 8.0, 0.7, 2.2); // ~constant pixel width between 5.6 m and 17.6 m
+        mvPosition.xyz += n * uW * clamp(d / 8.0, 0.3, 2.2); // ~constant pixel width between 2.4 m and 17.6 m (thin on close-ups/portraits)
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
@@ -281,13 +291,16 @@ export function outlineMat(width = OUTLINE.hero, color = PAL.ink) {
  * meshes flagged userData.noOutline). Hulls are pushed into root.userData.lod.detail so the game's LOD hides them far away.
  * opts: { width, color, minRadius }
  */
+const NO_INK = new THREE.MeshBasicMaterial({ visible: false });
 export function addOutline(root, opts = {}) {
   const width = opts.width ?? OUTLINE.hero, color = opts.color ?? PAL.ink, minR = opts.minRadius ?? 0.06;
   const lod = (root.userData.lod ||= { detail: [] }); lod.detail ||= [];
   const list = [];
-  root.traverse((o) => { if (o.isMesh && !o.userData.noOutline && !o.userData.isOutline && !o.material.transparent && o.geometry.attributes.normal) { o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius > minR) list.push(o); } });
+  root.traverse((o) => { if (o.isMesh && !o.userData.noOutline && !o.userData.isOutline && (Array.isArray(o.material) || !o.material.transparent) && o.geometry.attributes.normal) { o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius > minR) list.push(o); } });
   for (const o of list) {
-    const om = outlineMat(o.userData.outlineW ?? width, o.userData.outlineC ?? color);
+    let om = outlineMat(o.userData.outlineW ?? width, o.userData.outlineC ?? color);
+    // multi-material (joined) meshes: per-group hull material; face decals, glows, gems and transparent groups get no ink
+    if (Array.isArray(o.material)) om = o.material.map((m) => (m.transparent || m.userData.noOutline ? NO_INK : om));
     let h;
     if (o.isSkinnedMesh) { h = new THREE.SkinnedMesh(o.geometry, om); h.position.copy(o.position); h.quaternion.copy(o.quaternion); h.scale.copy(o.scale); o.parent.add(h); h.bind(o.skeleton, o.bindMatrix); }
     else { h = new THREE.Mesh(o.userData.hullGeo || o.geometry, om); h.matrixAutoUpdate = false; o.add(h); }
@@ -613,6 +626,94 @@ export function emberField(opts = {}) {
   if (opts.center) pts.position.set(...opts.center);
   pts.update = (t) => { m.uniforms.uTime.value = t; };
   return pts;
+}
+
+// =====================================================================================
+// glTF: convert loaded (Blender-exported) characters / props to the Embervale toon look
+// =====================================================================================
+/**
+ * Material role from (in priority order): material.userData.toon.role (glTF extras {"toon":{"role":"hair"}}),
+ * the material NAME prefix (see STYLE-GUIDE "glTF material contract"), then PBR hints (metalness, emissive, alpha).
+ */
+export function gltfRole(m) {
+  const ex = m.userData?.toon?.role; if (ex) return ex;
+  const n = (m.name || '').toLowerCase();
+  for (const [role, re] of [['face', /^(face|eye|eyes|brow|mouth|lash)/], ['skin', /^(skin|body)/], ['hair', /^hair/], ['gem', /^(gem|crystal|jewel)/], ['glow', /^(glow|emit|rune|fx)/],
+    ['gold', /^gold/], ['metal', /^(metal|steel|iron|silver|bronze|plate|armor|armour)/], ['leather', /^(leather|hide|fur)/], ['cloth', /^(cloth|fabric|robe|cape|silk)/], ['wood', /^wood/], ['stone', /^(stone|rock)/], ['foliage', /^(leaf|leaves|foliage|grass)/]]) if (re.test(n)) return role;
+  if ((m.metalness ?? 0) > 0.5) return 'metal';
+  if (m.emissive && m.emissive.getHex() !== 0 && (m.emissiveIntensity ?? 1) > 0.4) return 'glow';
+  return 'cloth';
+}
+/**
+ * Replace every material under a loaded glTF scene with the cached Embervale toon equivalent and add outlines.
+ * Works on SkinnedMesh (skinning/morphs are automatic in three). Base colour = map x color (+ vertex colours), emissive kept.
+ * IMPORTANT: call it on the ASSEMBLED character (body + head + hair + gear), or pass opts.height = character height; the hair ring
+ * and AO are placed relative to the character's height, so converting a hair .glb on its own puts the ring in the wrong place.
+ * opts: { outline: S.OUTLINE.hero (false = none), shadows: true, hairRing: y (object space; default auto from hair bbox),
+ *         height: character height in metres (default from bbox), roles: { materialName: role } overrides, ao: S.AO_HERO|null }
+ * Returns { root, materials: Map(name -> toon material), roles: Map(name -> role) }.
+ */
+export function toonifyGLTF(root, opts = {}) {
+  root.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(root), H = opts.height ?? Math.max(0.01, bb.max.y - bb.min.y);
+  const PM = (opts.mode ?? globalThis.EMBER_TOON_MODE) !== 'v2';
+  if (PM && opts.outline === OUTLINE.hero) opts = { ...opts, outline: PAINTED.outline }; // v3: callers passing the v2 hero width get the thin v3 line // v3 painted-albedo-first is the default; pass mode:'v2' for the old 4-band chrome look
+  const out = new Map(), roles = new Map(), done = new Map(), cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2;
+  const toLocalY = (o, yw) => o.worldToLocal(new THREE.Vector3(cx, yw, cz)).y; // object-space (bind pose) height of a world height
+  root.traverse((o) => {
+    if (!o.isMesh || o.userData.isOutline) return;
+    const list = Array.isArray(o.material) ? o.material : [o.material];
+    const localAO = (ao) => { const y0 = toLocalY(o, bb.min.y + ao[0] * H / 2.36), y1 = toLocalY(o, bb.min.y + ao[1] * H / 2.36); return [Math.round(y0 * 1000) / 1000, Math.round(y1 * 1000) / 1000, ao[2]]; };
+    const conv = list.map((m) => {
+      if (done.has(m)) return done.get(m);
+      const role = opts.roles?.[m.name] || gltfRole(m); roles.set(m.name, role);
+      const ex = m.userData?.toon || {};
+      const base = { map: m.map || undefined, normalMap: m.normalMap || undefined, aoMap: m.aoMap || undefined, alphaMap: m.alphaMap || undefined, vertexColors: !!m.vertexColors,
+        side: m.side === THREE.DoubleSide ? THREE.DoubleSide : undefined, alphaTest: m.alphaTest || (m.transparent && role !== 'glow' ? 0.5 : undefined), transparent: m.transparent && (role === 'glow' || role === 'face') ? true : undefined,
+        emissive: m.emissive && m.emissive.getHex() ? m.emissive.getHex() : undefined, emissiveMap: m.emissiveMap || undefined, ei: m.emissiveIntensity ?? undefined, ao: opts.ao === null ? undefined : (role === 'skin' || role === 'cloth' || role === 'leather' || role === 'metal' || role === 'gold') ? localAO(opts.ao || AO_HERO) : undefined };
+      if (base.normalMap && m.normalScale) base.normalScale = [m.normalScale.x, m.normalScale.y];
+      const col = m.color ? m.color.getHex() : 0xffffff, rimC = ex.rim != null ? [ex.rimColor ?? 0xfff0d8, ex.rim, 0.55] : undefined;
+      let t;
+      if (PM) { // ---- v3 painted: albedo-first, 2 soft bands, warm shade, gentle rim, painted (non-chrome) metal, crisp angel ring
+        const pr = (c) => rimC || [c, PAINTED.rim, 0.6], P0 = { ...base, ramp: 'painted', ao: base.ao ? [base.ao[0], base.ao[1], 0.82] : undefined };
+        switch (role) {
+          case 'face': t = toonMat(col, { ...P0, shade: SHADE.painted, rim: false, emissive: 0xffffff, emissiveMap: m.map || undefined, ei: 0.35, polygonOffset: true }); break;
+          case 'hair': { const hb = new THREE.Box3().setFromObject(o); let ry = ex.ring ?? opts.hairRing; if (ry == null) ry = toLocalY(o, hb.max.y - (H / 6.0) * 0.3);
+            const k = Math.abs(toLocalY(o, bb.min.y + H) - toLocalY(o, bb.min.y)) / H || 1;
+            t = toonMat(col, { ...P0, ao: undefined, shade: ex.shade ?? SHADE.paintedHair, rim: pr(0xfff0e0), hair: { ringY: ry, width: (ex.ringWidth ?? PAINTED.hairRing.width) * k, strength: ex.sheen ?? PAINTED.hairRing.strength, zig: 3.6, color: ex.sheenColor ?? PAINTED.hairRing.color } }); break; }
+          case 'gem': t = toonMat(lighten(col, 0.2), { ...P0, ao: undefined, flat: true, shade: 0xc0a8ff, emissive: base.emissive ?? col, ei: Math.max(0.7, base.ei ?? 0.7), rim: [0xffffff, 0.5, 0.5] }); break;
+          case 'glow': t = toonMat(col, { ...P0, ao: undefined, rim: false, shade: 0xffffff, emissive: base.emissive ?? col, ei: base.ei ?? 1 }); break;
+          case 'gold': case 'metal': { const M = PAINTED.metal; t = toonMat(col, { ...P0, shade: SHADE.paintedMetal, rim: pr(role === 'gold' ? 0xfff4c8 : 0xffffff), metal: { spec: mix(col, 0xffffff, 0.7), lo: Math.max(ex.metalLo ?? M.lo, 0.85), hi: Math.min(ex.metalHi ?? M.hi, 1.15), size: Math.max(ex.spec ?? M.size, 0.96) } }); break; } // clamped: v3 forbids chrome/plastic // painted glints live in the albedo; shader adds only a faint sky lift + small soft glint
+          default: t = toonMat(col, { ...P0, shade: ex.shade ?? (role === 'skin' ? SHADE.painted : role === 'foliage' ? SHADE.foliage : SHADE.painted), rim: pr(0xfff0d8) });
+        }
+        if (role === 'face' || role === 'glow' || role === 'gem') t.userData.noOutline = true;
+        done.set(m, t); out.set(m.name, t); return t;
+      }
+      switch (role) {
+        case 'skin': t = toonMat(col, { ...base, shade: ex.shade ?? SHADE.skin, rim: rimC || [0xffe0d0, 0.3, 0.6] }); break;
+        case 'face': t = toonMat(col, { ...base, shade: SHADE.skin, rim: false, emissive: 0xffffff, emissiveMap: m.map || undefined, ei: 0.3, polygonOffset: true }); break; // eyes keep a brightness floor
+        case 'hair': { const hb = new THREE.Box3().setFromObject(o); let ry = ex.ring ?? opts.hairRing; if (ry == null) ry = toLocalY(o, hb.max.y - (H / 6.75) * 0.32);
+          const k = Math.abs(toLocalY(o, bb.min.y + H) - toLocalY(o, bb.min.y)) / H || 1; // local units per metre
+          t = toonMat(col, { ...base, shade: SHADE.hair, rim: rimC || [lighten(col, 0.5), 0.45, 0.5], hair: { ringY: ry, width: ex.ringWidth ?? Math.min(H * 0.0095, 0.022) * k, strength: ex.sheen ?? (base.map ? 0.42 : 0.6), zig: 3.2, color: ex.sheenColor ?? (base.map ? 0xffeedd : lighten(col, 0.7)) } }); break; } // thin warm ring; never a wide grey band
+        case 'gem': t = toonMat(lighten(col, 0.15), { ...base, flat: true, ramp: 'crisp', shade: 0x8a6aff, emissive: base.emissive ?? col, ei: Math.max(0.8, base.ei ?? 0.8), rim: [0xffffff, 0.8, 0.45], metal: { spec: 0xffffff, lo: 0.75, hi: 1.25, size: 0.8 } }); break;
+        case 'glow': t = toonMat(col, { ...base, rim: false, shade: 0xffffff, emissive: base.emissive ?? col, ei: base.ei ?? 1 }); break;
+        case 'gold': case 'metal': { const gold = role === 'gold'; t = toonMat(col, { ...base, shade: SHADE.metal, ramp: 'crisp', rim: rimC || [gold ? 0xfff4c0 : 0xffffff, 0.35, 0.55], metal: { spec: gold ? 0xfff4c0 : mix(col, 0xffffff, 0.6), lo: ex.metalLo ?? (gold ? 0.5 : 0.55), hi: ex.metalHi ?? (gold ? 1.45 : 1.3), size: ex.spec ?? (m.roughness != null ? 0.84 + 0.1 * m.roughness : 0.88) } }); break; }
+        case 'foliage': t = toonMat(col, { ...base, ramp: 'foliage', shade: SHADE.foliage, rim: rimC || [0xfff0a0, 0.3, 0.5] }); break;
+        case 'stone': t = toonMat(col, { ...base, ramp: 'crisp', shade: SHADE.stone, rim: rimC || [0xffffff, 0.15, 0.6] }); break;
+        default: t = toonMat(col, { ...base, shade: ex.shade ?? SHADE.warm, rim: rimC });
+      }
+      if (role === 'face' || role === 'glow' || role === 'gem') t.userData.noOutline = true;
+      done.set(m, t); out.set(m.name, t); return t;
+    });
+    o.material = Array.isArray(o.material) ? conv : conv[0];
+    if (opts.shadows !== false) { o.castShadow = !o.material.transparent; o.receiveShadow = true; }
+    if (o.isSkinnedMesh) o.frustumCulled = false; // skinned bounds come from the bind pose; animated limbs leave them
+    const r0 = roles.get((Array.isArray(o.material) ? list[0] : list[0]).name);
+    if (r0 === 'face' || r0 === 'glow' || r0 === 'gem') o.userData.noOutline = true;
+    if (r0 === 'hair') o.userData.outlineW = (opts.outline || (PM ? PAINTED.outline : OUTLINE.hero)) * 0.8;
+  });
+  if (opts.outline !== false) addOutline(root, { width: opts.outline || (PM ? PAINTED.outline : OUTLINE.hero), color: PM ? PAINTED.outlineColor : PAL.ink, minRadius: 0.03 }); // v3: thin warm outline
+  return { root, materials: out, roles };
 }
 
 // =====================================================================================
