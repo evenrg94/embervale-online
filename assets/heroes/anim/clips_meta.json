@@ -1,0 +1,457 @@
+{
+ "walk": {
+  "dur": 0.9,
+  "loop": true,
+  "speed": 1.6,
+  "cycle": 0.9,
+  "stride": 1.4400000000000002,
+  "kind": "loco",
+  "gait": "walk"
+ },
+ "walk_f": {
+  "dur": 0.9,
+  "loop": true,
+  "speed": 1.6,
+  "cycle": 0.9,
+  "stride": 1.4400000000000002,
+  "kind": "loco",
+  "gait": "walk"
+ },
+ "jog": {
+  "dur": 0.7,
+  "loop": true,
+  "speed": 4.0,
+  "cycle": 0.7,
+  "stride": 2.8,
+  "kind": "loco",
+  "gait": "jog"
+ },
+ "jog_f": {
+  "dur": 0.7,
+  "loop": true,
+  "speed": 4.0,
+  "cycle": 0.7,
+  "stride": 2.8,
+  "kind": "loco",
+  "gait": "jog"
+ },
+ "run": {
+  "dur": 0.6,
+  "loop": true,
+  "speed": 7.2,
+  "cycle": 0.6,
+  "stride": 4.32,
+  "kind": "loco",
+  "gait": "run"
+ },
+ "run_f": {
+  "dur": 0.6,
+  "loop": true,
+  "speed": 7.2,
+  "cycle": 0.6,
+  "stride": 4.32,
+  "kind": "loco",
+  "gait": "run"
+ },
+ "sprint": {
+  "dur": 0.54,
+  "loop": true,
+  "speed": 10.0,
+  "cycle": 0.54,
+  "stride": 5.4,
+  "kind": "loco",
+  "gait": "sprint"
+ },
+ "walk_sh": {
+  "dur": 0.9,
+  "loop": true,
+  "speed": 1.6,
+  "cycle": 0.9,
+  "stride": 1.4400000000000002,
+  "kind": "loco",
+  "gait": "walk",
+  "weapon": "shield"
+ },
+ "jog_sh": {
+  "dur": 0.7,
+  "loop": true,
+  "speed": 4.0,
+  "cycle": 0.7,
+  "stride": 2.8,
+  "kind": "loco",
+  "gait": "jog",
+  "weapon": "shield"
+ },
+ "run_sh": {
+  "dur": 0.6,
+  "loop": true,
+  "speed": 7.2,
+  "cycle": 0.6,
+  "stride": 4.32,
+  "kind": "loco",
+  "gait": "run",
+  "weapon": "shield"
+ },
+ "sprint_sh": {
+  "dur": 0.54,
+  "loop": true,
+  "speed": 10.0,
+  "cycle": 0.54,
+  "stride": 5.4,
+  "kind": "loco",
+  "gait": "sprint",
+  "weapon": "shield"
+ },
+ "walk_2h": {
+  "dur": 0.9,
+  "loop": true,
+  "speed": 1.6,
+  "cycle": 0.9,
+  "stride": 1.4400000000000002,
+  "kind": "loco",
+  "gait": "walk",
+  "weapon": "2h"
+ },
+ "jog_2h": {
+  "dur": 0.7,
+  "loop": true,
+  "speed": 4.0,
+  "cycle": 0.7,
+  "stride": 2.8,
+  "kind": "loco",
+  "gait": "jog",
+  "weapon": "2h"
+ },
+ "run_2h": {
+  "dur": 0.6,
+  "loop": true,
+  "speed": 7.2,
+  "cycle": 0.6,
+  "stride": 4.32,
+  "kind": "loco",
+  "gait": "run",
+  "weapon": "2h"
+ },
+ "idle": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "idle"
+ },
+ "idle_f": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "idle"
+ },
+ "idle_sh": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "idle"
+ },
+ "idle_f_sh": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "idle"
+ },
+ "idle_fidget1": {
+  "dur": 3.2,
+  "loop": false,
+  "kind": "fidget"
+ },
+ "idle_fidget2": {
+  "dur": 3.6,
+  "loop": false,
+  "kind": "fidget"
+ },
+ "idle_2h": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "idle"
+ },
+ "atk_sword_1": {
+  "dur": 0.75,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "sword_shield",
+  "hit": [
+   0.3
+  ]
+ },
+ "atk_sword_2": {
+  "dur": 0.72,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "sword_shield",
+  "hit": [
+   0.28
+  ]
+ },
+ "atk_sword_3": {
+  "dur": 1.1,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "sword_shield",
+  "hit": [
+   0.27,
+   0.6
+  ],
+  "heavy": true
+ },
+ "block": {
+  "dur": 2.0,
+  "loop": true,
+  "kind": "block",
+  "weapon": "sword_shield"
+ },
+ "atk_greatsword_1": {
+  "dur": 1.2,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "greatsword",
+  "hit": [
+   0.58
+  ],
+  "heavy": true
+ },
+ "atk_greatsword_2": {
+  "dur": 1.1,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "greatsword",
+  "hit": [
+   0.52
+  ],
+  "heavy": true
+ },
+ "atk_greataxe_1": {
+  "dur": 1.3,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "greataxe",
+  "hit": [
+   0.62
+  ],
+  "heavy": true
+ },
+ "atk_greataxe_2": {
+  "dur": 1.2,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "greataxe",
+  "hit": [
+   0.55
+  ],
+  "heavy": true
+ },
+ "atk_mace_1": {
+  "dur": 0.95,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "mace",
+  "hit": [
+   0.42
+  ],
+  "heavy": true
+ },
+ "atk_mace_2": {
+  "dur": 0.85,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "mace",
+  "hit": [
+   0.36
+  ]
+ },
+ "atk_bow_1": {
+  "dur": 1.05,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "bow",
+  "hit": [
+   0.64
+  ],
+  "release": 0.64
+ },
+ "atk_bow_2": {
+  "dur": 0.8,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "bow",
+  "hit": [
+   0.4
+  ],
+  "release": 0.4
+ },
+ "atk_staff_1": {
+  "dur": 0.75,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "staff",
+  "hit": [
+   0.24
+  ],
+  "release": 0.24
+ },
+ "atk_staff_2": {
+  "dur": 0.8,
+  "loop": false,
+  "kind": "attack",
+  "weapon": "staff",
+  "hit": [
+   0.28
+  ],
+  "release": 0.28
+ },
+ "cast_channel": {
+  "dur": 1.6,
+  "loop": true,
+  "kind": "cast",
+  "weapon": "staff"
+ },
+ "cast": {
+  "dur": 1.15,
+  "loop": false,
+  "kind": "spell",
+  "weapon": "any",
+  "hit": [
+   0.6
+  ],
+  "release": 0.6
+ },
+ "buff": {
+  "dur": 1.25,
+  "loop": false,
+  "kind": "spell",
+  "weapon": "any",
+  "hit": [
+   0.6
+  ],
+  "release": 0.6
+ },
+ "heal": {
+  "dur": 1.2,
+  "loop": false,
+  "kind": "spell",
+  "weapon": "any",
+  "hit": [
+   0.6
+  ],
+  "release": 0.6
+ },
+ "hit_front": {
+  "dur": 0.5,
+  "loop": false,
+  "kind": "react"
+ },
+ "hit_back": {
+  "dur": 0.5,
+  "loop": false,
+  "kind": "react"
+ },
+ "stagger": {
+  "dur": 1.2,
+  "loop": false,
+  "kind": "react"
+ },
+ "death": {
+  "dur": 1.6,
+  "loop": false,
+  "kind": "death",
+  "ground": 0.74
+ },
+ "dead": {
+  "dur": 1.0,
+  "loop": true,
+  "kind": "dead"
+ },
+ "mount": {
+  "dur": 2.0,
+  "loop": true,
+  "kind": "mount"
+ },
+ "mount_move": {
+  "dur": 0.5,
+  "loop": true,
+  "kind": "mount"
+ },
+ "emote_wave": {
+  "dur": 1.9,
+  "loop": false,
+  "kind": "emote"
+ },
+ "emote_bow": {
+  "dur": 2.2,
+  "loop": false,
+  "kind": "emote"
+ },
+ "emote_cheer": {
+  "dur": 2.0,
+  "loop": false,
+  "kind": "emote"
+ },
+ "jump": {
+  "dur": 1.15,
+  "loop": false,
+  "kind": "jump",
+  "takeoff": 0.3,
+  "land": 0.72,
+  "height": 0.42
+ },
+ "turn_L": {
+  "dur": 0.62,
+  "loop": false,
+  "kind": "turn",
+  "angle": 90
+ },
+ "turn_R": {
+  "dur": 0.62,
+  "loop": false,
+  "kind": "turn",
+  "angle": -90
+ },
+ "run_stop": {
+  "dur": 0.6,
+  "loop": false,
+  "kind": "stop"
+ },
+ "idle_cleric": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "idle",
+  "cls": "cleric"
+ },
+ "idle_archer": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "idle",
+  "cls": "archer"
+ },
+ "idle_mage": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "idle",
+  "cls": "mage"
+ },
+ "npc_shopkeeper": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "npc"
+ },
+ "npc_guard": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "npc"
+ },
+ "npc_elder": {
+  "dur": 4.0,
+  "loop": true,
+  "kind": "npc"
+ },
+ "_info": {
+  "file": "hero_anim.glb (baked on rig_m) / hero_anim_f.glb (baked on rig_f)",
+  "fps": 30,
+  "units": "seconds; speed in game units/s",
+  "hit": "seconds from clip start to each impact frame (apply damage there); release = projectile spawn",
+  "loco": "phase 0 = left heel strike, 0.5 = right; timeScale = speed/clip.speed. Weapon sets: *_sh = shield carry (sword_shield, mace); walk_2h/jog_2h (shoulder carry), run_2h (low trail), idle_2h (low guard) for greatsword/greataxe",
+  "idle": "idle / idle_f = fist-on-hip personality idles (v3); idle_sh / idle_f_sh for shield users; idle_cleric/archer/mage per class; npc_* for NPCs; cape/hair sway is procedural (js/sway.js)"
+ }
+}
