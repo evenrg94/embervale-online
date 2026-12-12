@@ -340,7 +340,7 @@ function renderPanel() {
 const slotTile = (it, act, data = '', extra = '') => {
   if (!it) return `<button class="slot empty" data-act="${act}" ${data}>${extra}</button>`;
   const bad = it.type === 'gear' && !canEquip(it, G.s);
-  return `<button class="slot r-${it.rarity || 'white'} ${bad ? 'bad' : ''}" data-act="${act}" ${data} aria-label="${esc(itemName(it))}">${ico(it)}${it.plus ? `<span class="pl">+${it.plus}</span>` : ''}${it.qty > 1 ? `<span class="qt">${it.qty}</span>` : ''}${act === 'eqview' ? '' : upMark(it)}${it.locked ? '<span class="lck">🔒</span>' : ''}${it.unique && it.rarity === 'green' ? '<span class="ustb">★</span>' : ''}</button>`;
+  return `<button class="slot r-${it.rarity || 'white'} ${bad ? 'bad' : ''}" data-act="${act}" ${data} data-tip="${esc(it.uid || '')}" aria-label="${esc(itemName(it))}">${ico(it)}${it.plus ? `<span class="pl">+${it.plus}</span>` : ''}${it.qty > 1 ? `<span class="qt">${it.qty}</span>` : ''}${act === 'eqview' ? '' : upMark(it)}${it.locked ? '<span class="lck">🔒</span>' : ''}${it.unique && it.rarity === 'green' ? '<span class="ustb">★</span>' : ''}</button>`;
 };
 // ---- bulk sell (G.bulkSellPreview / G.bulkSell when present, local fallback otherwise) ----
 const bulk = { open: false, r: { white: true, green: false, blue: false }, keep: true };
@@ -780,6 +780,34 @@ function rollTxt(it, k, v, m = 1, unit = '') {
   return ` <span class="rng">(${f(lo)}–${f(hi)}${unit})</span>${rollBar(p)}`;
 }
 const nameHtml = (it) => `${it.unique && it.rarity === 'green' ? '<span class="ustar" title="Unique">★</span> ' : ''}${esc(itemName(it))}`;
+// ---- hover details (mouse / trackpad only; touch keeps tap-to-open) ----
+const HOVER_OK = typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+let hoverEl = null;
+function hideHoverTip() { if (hoverEl) hoverEl.style.display = 'none'; }
+function hoverTipFor(it) {
+  const col = it.type === 'gear' ? RAR(it.rarity).color : '#e6e1d6';
+  const val = itemValue(it);
+  return `<div class="it-name ${it.unique ? 'uniq' : ''}" style="color:${it.unique && it.rarity === 'green' ? '#ffd86a' : col};font-size:15px">${nameHtml(it)}${it.qty > 1 ? ' ×' + it.qty : ''}</div>${itemLines(it)}${Number.isFinite(val) ? `<div class="it-line soft">Sells for ${fmt(val)}g${it.qty > 1 ? ' each' : ''}</div>` : ''}${compareLine(it)}`;
+}
+if (HOVER_OK && typeof document !== 'undefined') {
+  document.addEventListener('mouseover', (e) => {
+    const b = e.target.closest?.('[data-tip]');
+    if (!b || !b.dataset.tip || !G.findItem) return;
+    const it = G.findItem(b.dataset.tip); if (!it) return hideHoverTip();
+    if (!hoverEl) { hoverEl = document.createElement('div'); hoverEl.id = 'hoverTip'; document.body.appendChild(hoverEl); }
+    try { hoverEl.innerHTML = hoverTipFor(it); } catch { return hideHoverTip(); }
+    hoverEl.style.display = 'block';
+    const r = b.getBoundingClientRect(), w = hoverEl.offsetWidth, h = hoverEl.offsetHeight;
+    let x = r.right + 10, y = r.top;
+    if (x + w > innerWidth - 8) x = r.left - w - 10;
+    if (x < 8) x = Math.max(8, Math.min(innerWidth - w - 8, r.left));
+    if (y + h > innerHeight - 8) y = Math.max(8, innerHeight - h - 8);
+    hoverEl.style.left = x + 'px'; hoverEl.style.top = y + 'px';
+  });
+  document.addEventListener('mouseout', (e) => { const b = e.target.closest?.('[data-tip]'); if (b && !b.contains(e.relatedTarget)) hideHoverTip(); });
+  document.addEventListener('pointerdown', hideHoverTip, true);
+  addEventListener('scroll', hideHoverTip, true);
+}
 function compareLine(it) {
   if (it.type !== 'gear' || !canEquip(it, G.s)) return '';
   const slot = eqSlotFor(it, G.s.equip, G.s.cls), cur = G.s.equip[slot];
