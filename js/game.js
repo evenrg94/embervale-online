@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
-import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, pruneRoll, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit } from './items.js';
+import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, pruneRoll, addBaseResist, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
 import * as HERO from './assets.js';
@@ -509,6 +509,8 @@ function migrateChar(s) {
     if (pending) s.loot2 = 0;
     if (s.cls === 'cleric' && !s.equip.offhand) s.equip.offhand = genShield({ lvl: Math.max(1, (s.level || 1) - 2), rarity: 'white' });
   }
+  // accessories v2: jewelry made before Resist existed gets its base Resist floor (once)
+  if (!s.res1) { s.res1 = 1; [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || [])].forEach((it) => addBaseResist(it)); }
   s.v = 2;
   return s;
 }
@@ -1020,6 +1022,9 @@ function skillHit(e, sk, pow, mult = sk.mult) {
   return true;
 }
 G.hurtEnemy = (e, amount, o) => hurtEnemy(e, amount, o); // tests/debug
+// Resist curve: res / (res + resK x attacker level), capped at resCap (admin Gear tab gt_resK / gt_resCap)
+const resistRed = (res, lv) => Math.min(D.GEAR_TUNE.resCap, res / (res + D.GEAR_TUNE.resK * Math.max(1, lv)));
+G.resistRed = resistRed;
 function hurtPlayer(raw, src, o = {}) {
   const p = G.p; if (p.dead || G.Z.safe) return;
   p.lastCombat = now();
@@ -1030,7 +1035,10 @@ function hurtPlayer(raw, src, o = {}) {
   if (!o.sure && G.st.block && Math.random() * 100 < G.st.block) { raw *= 0.5; floater(p.pos, 'Block', 'miss'); }
   const lv = src?.lvl || G.s.level;
   if (src && src.debuffs) raw *= 1 - debuffVal(src, 'weaken');
-  let dmg = raw * (1 - G.st.def / (G.st.def + 40 + 14 * lv)) * (1 - G.st.dr / 100) * (1 - Math.min(0.7, buffSum('dr')));
+  // physical: armor. magic (caster monsters, monster/boss skills & telegraphs, rival skills): part of armor + Resist (accessories)
+  const armorRed = G.st.def / (G.st.def + 40 + 14 * lv);
+  const mit = o.magic ? (1 - armorRed * D.GEAR_TUNE.magicArmor) * (1 - resistRed(G.st.res || 0, lv)) : 1 - armorRed;
+  let dmg = raw * mit * (1 - G.st.dr / 100) * (1 - Math.min(0.7, buffSum('dr')));
   dmg = Math.max(1, Math.round(dmg * rand(0.9, 1.1)));
   // absorb shields (Divine Aegis, Blessed Barrier, Frost Armor, Unbreakable)
   for (const sh of G.buffs) {
@@ -1504,9 +1512,10 @@ function updateEnemy(e, dt, t) {
         e.atkT = e.st.atkCd; e.anim.atk = 0.001;
         const ranged = e.st.range > 5;
         let dmg = e.st.dmg * (e.enraged ? 1.3 : 1);
-        if (e.kind === 'rival' && !(e.silence > 0)) { e.skillT -= e.st.atkCd; if (e.skillT <= 0) { dmg *= 2.2; e.skillT = rand(5, 9); burst(e.pos, D.CLASSES[e.cls].trim, 8, 4); } }
-        if (ranged) projectile(e.pos, p, e.def.glow || e.def.accent || 0xff8a5a, () => hurtPlayer(dmg, e), { speed: 22, arrow: e.cls === 'archer' });
-        else G.after(0.2, () => { if (dist2(e.pos, p.pos) < e.st.range + 1.5) hurtPlayer(dmg, e); });
+        let magic = !!e.def?.magic || (e.kind === 'rival' && e.cls === 'mage'); // caster monsters / rival mages
+        if (e.kind === 'rival' && !(e.silence > 0)) { e.skillT -= e.st.atkCd; if (e.skillT <= 0) { dmg *= 2.2; magic = true; e.skillT = rand(5, 9); burst(e.pos, D.CLASSES[e.cls].trim, 8, 4); } } // rival skills = magic (Warfront PvP)
+        if (ranged) projectile(e.pos, p, e.def.glow || e.def.accent || 0xff8a5a, () => hurtPlayer(dmg, e, { magic }), { speed: 22, arrow: e.cls === 'archer' });
+        else G.after(0.2, () => { if (dist2(e.pos, p.pos) < e.st.range + 1.5) hurtPlayer(dmg, e, { magic }); });
       }
     }
     if (e.boss && !(e.silence > 0)) bossAbilities(e, dt);
@@ -1553,13 +1562,13 @@ function bossAbilities(e, dt) {
   if (ab === 'slam') {
     const c = e.pos.clone(), r = 7.5;
     telegraph(c, r, 1.6); G.log(`<span style="color:#ff8a7a">${e.name} raises its arms…</span>`);
-    G.after(1.6, () => { if (e.dead) return; ring(c, r, e.def.glow, 0.5, 1); burst(c, e.def.glow, 30, 10, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 2.6, e, { sure: true }); });
+    G.after(1.6, () => { if (e.dead) return; ring(c, r, e.def.glow, 0.5, 1); burst(c, e.def.glow, 30, 10, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 2.6, e, { sure: true, magic: true }); });
   } else {
     for (let k = 0; k < (e.hp < e.maxHp * 0.5 ? 3 : 1); k++) {
       G.after(k * 0.5, () => {
         const c = p.pos.clone(), r = 3.8;
         telegraph(c, r, 1.4);
-        G.after(1.4, () => { if (e.dead) return; burst(c, e.def.glow, 22, 8, 0.3); pillar(c, e.def.glow, 6); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 2.2, e, { sure: true }); });
+        G.after(1.4, () => { if (e.dead) return; burst(c, e.def.glow, 22, 8, 0.3); pillar(c, e.def.glow, 6); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 2.2, e, { sure: true, magic: true }); });
       });
     }
   }
@@ -2322,7 +2331,7 @@ function eliteAbilities(e, dt) {
   e.eliteT = rand(8, 11);
   const c = e.pos.clone(), r = 4.5;
   telegraph(c, r, 1.3, 0xff8a2a);
-  G.after(1.3, () => { if (e.dead) return; ring(c, r, 0xff8a2a, 0.5, 1); burst(c, e.def.glow || 0xffa060, 20, 8, 0.3); if (dist2(G.p.pos, c) < r) hurtPlayer(e.st.dmg * 1.8, e, { sure: true }); });
+  G.after(1.3, () => { if (e.dead) return; ring(c, r, 0xff8a2a, 0.5, 1); burst(c, e.def.glow || 0xffa060, 20, 8, 0.3); if (dist2(G.p.pos, c) < r) hurtPlayer(e.st.dmg * 1.8, e, { sure: true, magic: true }); });
 }
 
 

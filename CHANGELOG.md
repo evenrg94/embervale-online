@@ -2,6 +2,12 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.4: Jewelry rework — Resist
+- New stat, Resist: every necklace, earring and ring has base Resist that grows with its level. Resist cuts magic damage (caster monsters, boss and elite skills, Vyrnax's breath and meteors, rival skills in the Warfront) by up to 60%. Physical hits still use armor.
+- Each slot has a theme: necklaces roll Max HP / Max MP / HP regen, earrings Crit / Crit damage / Attack speed, rings Damage / Damage reduction / MP regen.
+- Jewelry stats by rarity: white 1, green 2, blue 3, orange 4 of STR/END/DEX/INT/SPR. Blue and orange pieces are much stronger than green. Raid Hoard jewelry is now orange.
+- Jewelry you already own gets its Resist added automatically.
+
 ## 2026-12-12 — v0.12.3: Salvage, hover details
 - Salvage: break down gear you don't need into Forge Shards from the item view, or use Bulk salvage in the bag (same filters as bulk sell, with a shard preview). Higher level and rarer items give more; part of the shards spent enhancing an item come back. Locked and equipped items can't be salvaged; blue, orange, unique, set, raid and PvP items ask first.
 - On PC, hover over any item in your bag, gear or storage to see its details and how it compares to what you wear.

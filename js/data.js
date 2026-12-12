@@ -250,9 +250,25 @@ export const GEAR_TUNE = {
   aBase: 4, aLvl: 2.4, // armor = (base + lvl x perLvl) x slot x class mult
   coef1: 0.6, coef2: 0.45, coef3: 0.35, coef4: 0.3, // weapon/shield bonus stat n = lvl x coef(n) x rarity stat base
   ultraChance: 0.0005, // blue ultra-rare per kill from Lv18+ monsters (x5 elites)
+  // accessories: base Resist = (resBase + lvl x resLvl) x slot x rarity res; Resist reduces magic damage by res / (res + resK x attacker lvl), max resCap
+  resBase: 3, resLvl: 1.2, resNeck: 1, resEar: 0.6, resRing: 0.5, resK: 8, resCap: 0.6,
+  magicArmor: 0.5, // share of the armor reduction that still applies to magic hits
+  accCoef: 0.32, // accessory primary-stat budget per item level for a green (x rarity 'st')
 };
+// Accessory rarity ladder (necklace / earring / ring): res = base Resist x, st = primary-stat + buff budget vs green,
+// nMin/nMax = number of primary stats (STR/END/DEX/INT/SPR), nb = number of slot-theme buffs. Admin keys ar_<rarity>_<field>.
+export const ACC_RARITY = {
+  white: { res: 1.0, st: 0.5, nMin: 1, nMax: 1, nb: 0 },
+  green: { res: 1.1, st: 1.0, nMin: 2, nMax: 2, nb: 1 },
+  unique: { res: 1.25, st: 1.3, nMin: 2, nMax: 2, nb: 2 },
+  blue: { res: 1.6, st: 2.0, nMin: 3, nMax: 3, nb: 2 },
+  orange: { res: 2.0, st: 2.4, nMin: 4, nMax: 4, nb: 3 },
+};
+// slot themes for accessory buffs
+export const ACC_THEMES = { necklace: ['hpPct', 'mpPct', 'hpRegen'], earring: ['crit', 'critDmg', 'atkSpd'], ring: ['dmgPct', 'dr', 'mpRegen'] };
 export const NAMED_TUNE = {}; // named key -> { dmg, st } multipliers (uniques, ultra-rares, raid)
-export const GEAR_KNOB_RE = /^(gt|wr|wt|am|nw)_/;
+export const GEAR_KNOB_RE = /^(gt|wr|wt|am|nw|ar)_/;
+export const ACC_FIELDS = ['res', 'st', 'nMin', 'nMax', 'nb'];
 export const RARITY_FIELDS = ['dmg', 'st', 'nMin', 'nMax', 'arm', 'block'];
 // keys for named weapons/shields: u_<boss>_<class|shield>, ultra/raid shields = their model key, raid weapons = raid_<class>
 export function namedList() {
@@ -265,13 +281,14 @@ export function namedList() {
   return L;
 }
 let GEAR_DEF = null;
-const snapGear = () => JSON.parse(JSON.stringify({ T: GEAR_TUNE, R: WEAPON_RARITY, W: Object.fromEntries(Object.entries(WEAPON_TYPES).map(([a, b]) => [a, b.dmg])), A: CLASS_ARMOR_MULT }));
+const snapGear = () => JSON.parse(JSON.stringify({ AR: ACC_RARITY, T: GEAR_TUNE, R: WEAPON_RARITY, W: Object.fromEntries(Object.entries(WEAPON_TYPES).map(([a, b]) => [a, b.dmg])), A: CLASS_ARMOR_MULT }));
 // default value for a gear knob key (null if the key is not a gear knob)
 export function gearDefault(key) {
   GEAR_DEF ||= snapGear();
-  const m = String(key).match(/^(gt|wr|wt|am|nw)_(.+)$/); if (!m) return null;
+  const m = String(key).match(/^(gt|wr|wt|am|nw|ar)_(.+)$/); if (!m) return null;
   const [, p, rest] = m;
   if (p === 'gt') return GEAR_DEF.T[rest] ?? null;
+  if (p === 'ar') { const i = rest.lastIndexOf('_'), A = GEAR_DEF.AR[rest.slice(0, i)]; return A ? A[rest.slice(i + 1)] ?? null : null; }
   if (p === 'wt') return GEAR_DEF.W[rest] ?? null;
   if (p === 'am') return GEAR_DEF.A[rest] ?? null;
   if (p === 'nw') return /_(dmg|st)$/.test(rest) ? 1 : null;
@@ -286,10 +303,12 @@ export function applyGearKnobs(k) {
   for (const t in WEAPON_TYPES) WEAPON_TYPES[t].dmg = GEAR_DEF.W[t];
   Object.assign(CLASS_ARMOR_MULT, GEAR_DEF.A);
   for (const x of Object.keys(NAMED_TUNE)) delete NAMED_TUNE[x];
+  for (const r in ACC_RARITY) Object.assign(ACC_RARITY[r], GEAR_DEF.AR[r]);
   for (const [key, raw] of Object.entries(k || {})) {
     const v = +raw; if (!Number.isFinite(v) || v < 0) continue;
-    const m = key.match(/^(gt|wr|wt|am|nw)_(.+)$/); if (!m) continue;
+    const m = key.match(/^(gt|wr|wt|am|nw|ar)_(.+)$/); if (!m) continue;
     const [, p, rest] = m;
+    if (p === 'ar') { const i = rest.lastIndexOf('_'), A = ACC_RARITY[rest.slice(0, i)], f = rest.slice(i + 1); if (A && f in A) A[f] = /^n/.test(f) ? Math.min(5, Math.round(v)) : v; continue; }
     if (p === 'gt') { if (rest in GEAR_TUNE) GEAR_TUNE[rest] = v; }
     else if (p === 'wt') { if (WEAPON_TYPES[rest]) WEAPON_TYPES[rest].dmg = v; }
     else if (p === 'am') { if (rest in CLASS_ARMOR_MULT) CLASS_ARMOR_MULT[rest] = v; }
@@ -298,6 +317,8 @@ export function applyGearKnobs(k) {
       if (f === 'nMin') R.n[0] = Math.min(5, Math.round(v)); else if (f === 'nMax') R.n[1] = Math.min(5, Math.round(v)); else if (f in R) R[f] = v; }
   }
   for (const r in WEAPON_RARITY) { const n = WEAPON_RARITY[r].n; if (n[1] < n[0]) n[1] = n[0]; }
+  for (const r in ACC_RARITY) { const A = ACC_RARITY[r]; if (A.nMax < A.nMin) A.nMax = A.nMin; A.nb = Math.min(3, Math.round(A.nb)); }
+  GEAR_TUNE.resCap = Math.min(0.9, GEAR_TUNE.resCap);
   GEAR_TUNE.rollLevels = Math.max(0, Math.round(GEAR_TUNE.rollLevels)); GEAR_TUNE.rollCapX = Math.max(1, GEAR_TUNE.rollCapX); GEAR_TUNE.rollSkew = Math.max(0.1, GEAR_TUNE.rollSkew);
 }
 export const SHIELD_NAMES = ['Buckler', 'Kite Shield', 'Heater Shield', 'Tower Shield', 'Aegis']; // by gear tier
@@ -447,15 +468,15 @@ export const MONSTERS = {
   bandit: { name: 'Duskblade Bandit', model: 'biped', color: 0x37474f, accent: 0x8e24aa, scale: 1.0, hood: true, blade: true },
   skeleton: { name: 'Barrow Revenant', model: 'biped', color: 0xd7ccc8, accent: 0x76ff03, scale: 1.0, bones: true, blade: true },
   crawler: { name: 'Grave Crawler', model: 'spider', color: 0x424242, accent: 0x76ff03, scale: 1.0 },
-  wisp: { name: 'Barrow Wisp', model: 'flyer', color: 0x69f0ae, accent: 0xb9f6ca, scale: 0.8, ranged: true, glow: 0x69f0ae },
+  wisp: { magic: true, name: 'Barrow Wisp', model: 'flyer', color: 0x69f0ae, accent: 0xb9f6ca, scale: 0.8, ranged: true, glow: 0x69f0ae },
   grimmoss: { name: 'Grimmoss the Barrowlord', model: 'treant', color: 0x33402a, accent: 0x76ff03, scale: 1.8, boss: true, glow: 0x76ff03 },
   cgolem: { name: 'Cinder Golem', model: 'golem', color: 0x4e342e, accent: 0xff6d00, scale: 1.2, glow: 0xff6d00 },
   harpy: { name: 'Crag Harpy', model: 'flyer', color: 0x8d6e63, accent: 0xffcc80, scale: 1.0, wings: true },
   // --- new families (kind = monsters.js builder id; see tools/CONTRACT-monsters.md). model/flags give a fallback look until the kind ships.
   orc_grunt: { name: 'Orc Grunt', kind: 'orc_grunt', model: 'biped', color: 0x5a7a3a, accent: 0x8a5a2a, scale: 1.15, blade: true },
-  orc_shaman: { name: 'Orc Shaman', kind: 'orc_shaman', model: 'biped', color: 0x4a6a3a, accent: 0xb04aff, scale: 1.05, ranged: true, glow: 0xb04aff },
+  orc_shaman: { magic: true, name: 'Orc Shaman', kind: 'orc_shaman', model: 'biped', color: 0x4a6a3a, accent: 0xb04aff, scale: 1.05, ranged: true, glow: 0xb04aff },
   orc_brute: { name: 'Orc Brute', kind: 'orc_brute', model: 'biped', color: 0x4e6a30, accent: 0x6a3a1a, scale: 1.45 },
-  pixie_sprite: { name: 'Glade Sprite', kind: 'pixie_sprite', model: 'flyer', color: 0x9affc8, accent: 0xffffff, scale: 0.6, ranged: true, glow: 0x9affc8 },
+  pixie_sprite: { magic: true, name: 'Glade Sprite', kind: 'pixie_sprite', model: 'flyer', color: 0x9affc8, accent: 0xffffff, scale: 0.6, ranged: true, glow: 0x9affc8 },
   pixie_thorn: { name: 'Thornpixie', kind: 'pixie_thorn', model: 'flyer', color: 0x7ab84a, accent: 0xff6aa8, scale: 0.65, glow: 0xff6aa8 },
   bandit_cutthroat: { name: 'Roadside Cutthroat', kind: 'bandit_cutthroat', model: 'biped', color: 0x5a4a3a, accent: 0xb03a2a, scale: 0.95, hood: true, blade: true },
   bandit_archer: { name: 'Bandit Archer', kind: 'bandit_archer', model: 'biped', color: 0x4a5a3a, accent: 0xc0a060, scale: 0.95, hood: true, ranged: true },
@@ -471,17 +492,17 @@ export const MONSTERS = {
   rimewidow: { name: 'Rime Widow', model: 'spider', color: 0xd8f0ff, accent: 0x2a6ab0, scale: 1.7, elite: true },
   champion: { name: 'Kragg the Ashen Champion', model: 'biped', color: 0x5d3a24, accent: 0xff5722, scale: 1.6, ears: true, blade: true, elite: true, glow: 0xff5722 },
   gnoll: { name: 'Ashfang Gnoll', model: 'biped', color: 0x795548, accent: 0xff7043, scale: 1.15, ears: true, blade: true },
-  whelp: { name: 'Ember Whelp', model: 'drake', color: 0xbf360c, accent: 0xffab40, scale: 0.9, ranged: true },
+  whelp: { magic: true, name: 'Ember Whelp', model: 'drake', color: 0xbf360c, accent: 0xffab40, scale: 0.9, ranged: true },
   thrall: { name: 'Forge Thrall', model: 'biped', color: 0x3e2723, accent: 0xff9100, scale: 1.1, blade: true, glow: 0xff9100 },
   hound: { name: 'Magma Hound', model: 'quad', color: 0x212121, accent: 0xff3d00, scale: 1.1, glow: 0xff3d00, ears: true },
   slag: { name: 'Slag Golem', model: 'golem', color: 0x37302b, accent: 0xffab00, scale: 1.5, glow: 0xffab00 },
   vulkra: { name: 'Vulkra the Forgemother', model: 'golem', color: 0x2b1d17, accent: 0xff3d00, scale: 2.0, boss: true, glow: 0xff3d00 },
   gspider: { name: 'Glacier Spider', model: 'spider', color: 0xb3e5fc, accent: 0x01579b, scale: 1.2 },
-  wraith: { name: 'Rime Wraith', model: 'flyer', color: 0x90caf9, accent: 0xe3f2fd, scale: 1.1, ranged: true, glow: 0x80d8ff },
+  wraith: { magic: true, name: 'Rime Wraith', model: 'flyer', color: 0x90caf9, accent: 0xe3f2fd, scale: 1.1, ranged: true, glow: 0x80d8ff },
   troll: { name: 'Frost Troll', model: 'yeti', color: 0x5c8a9e, accent: 0xe0f7fa, scale: 1.4, tusks: true },
   yeti: { name: 'Snowmaul', model: 'yeti', color: 0xeceff1, accent: 0x546e7a, scale: 1.6 },
   fknight: { name: 'Frostbound Knight', model: 'biped', color: 0x546e7a, accent: 0x80d8ff, scale: 1.2, blade: true, helm: true, glow: 0x80d8ff },
-  wyrm: { name: 'Ice Wyrmling', model: 'drake', color: 0x4fc3f7, accent: 0xe1f5fe, scale: 1.1, ranged: true },
+  wyrm: { magic: true, name: 'Ice Wyrmling', model: 'drake', color: 0x4fc3f7, accent: 0xe1f5fe, scale: 1.1, ranged: true },
   shade: { name: 'Sepulcher Shade', model: 'flyer', color: 0x263238, accent: 0x80d8ff, scale: 1.1, glow: 0x80d8ff },
   hollowfrost: { name: 'Hollowfrost the Undying', model: 'biped', color: 0x37474f, accent: 0x84ffff, scale: 2.2, boss: true, blade: true, helm: true, glow: 0x84ffff },
 };

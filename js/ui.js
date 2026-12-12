@@ -21,7 +21,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.12.3';
+export const VERSION = 'v0.12.4';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -444,7 +444,7 @@ function pChar() {
       <div class="sect">Combat</div>
       ${row('Max HP', fmt(st.maxHp))}${row('Max MP', fmt(st.maxMp))}
       ${row('Attack power', fmt(st.atk))}${row('Skill power', fmt(st.spell))}
-      ${row('Defense', fmt(st.def))}${row('Critical chance', pct(st.crit))}${row('Critical damage', pct(st.critDmg))}
+      ${row('Defense', fmt(st.def))}${st.res != null ? row('Resist', `${fmt(st.res)} <span class="soft">(−${st.resPct}% magic)</span>`) : ''}${row('Critical chance', pct(st.crit))}${row('Critical damage', pct(st.critDmg))}
       ${row('Attack speed', st.atkSpd.toFixed(2) + 's')}${st.hit != null ? row('Hit chance', pct(st.hit)) : ''}${row(st.hit != null ? 'Evasion' : 'Dodge', pct(st.dodge))}${st.heal ? row('Healing power', fmt(st.heal)) : ''}
       ${st.dmgPct ? row('Bonus damage', pct(st.dmgPct)) : ''}${st.dr ? row('Damage reduction', pct(st.dr)) : ''}
       ${row('HP regen', st.hpRegen.toFixed(1) + '/s')}${row('MP regen', st.mpRegen.toFixed(1) + '/s')}
@@ -496,7 +496,7 @@ function statAlloc() {
       <div class="stv"><b>${pv[k]}</b>${dn ? `<em>+${dn}</em>` : ''}<small>${st.base?.[k] != null ? `${st.base[k]} base` : ''}${st.gearStats?.[k] ? ` · +${st.gearStats[k]} gear` : ''}${s.alloc?.[k] ? ` · +${s.alloc[k]} spent` : ''}</small></div>
       <div class="stb">${dn ? `<button class="sbtn m" data-act="stsub" data-k="${k}">−</button>` : ''}<button class="sbtn" data-act="stadd" data-k="${k}" data-n="1" ${free > 0 ? '' : 'disabled'}>+1</button><button class="sbtn" data-act="stadd" data-k="${k}" data-n="5" ${free > 0 ? '' : 'disabled'}>+5</button></div></div>`;
   }).join('');
-  const D2 = [['atk', 'Attack', fmt], ['spell', s.cls === 'mage' ? 'Magic power' : 'Skill power', fmt], ['maxHp', 'HP', fmt], ['maxMp', 'MP', fmt], ['def', 'Defense', fmt], ['hit', 'Aim (hit %)', pct], ['dodge', 'Evasion', pct], ['crit', 'Crit', pct]].filter(([k]) => st[k] != null);
+  const D2 = [['atk', 'Attack', fmt], ['spell', s.cls === 'mage' ? 'Magic power' : 'Skill power', fmt], ['maxHp', 'HP', fmt], ['maxMp', 'MP', fmt], ['def', 'Defense', fmt], ['res', 'Resist', fmt], ['hit', 'Aim (hit %)', pct], ['dodge', 'Evasion', pct], ['crit', 'Crit', pct]].filter(([k]) => st[k] != null);
   const prev = `<div class="stprev">${D2.map(([k, l, f]) => { const a = st[k], b = pv[k], dd = Math.round((b - a) * 10) / 10; return `<div><span>${l}</span><b>${f(b)}</b>${dd ? `<em class="${dd > 0 ? 'up' : 'down'}">${dd > 0 ? '+' : ''}${k === 'hit' || k === 'dodge' || k === 'crit' ? dd + '%' : fmt(dd)}</em>` : ''}</div>`; }).join('')}</div>`;
   const cost = G.resetStatsCost?.() || 0, spent = Object.values(s.alloc || {}).reduce((a, b) => a + b, 0);
   return `<div class="sect">Attributes <span class="pill ptsb ${free > 0 ? 'has' : ''}" style="margin-left:4px">${free} point${free === 1 ? '' : 's'}</span></div>
@@ -763,6 +763,7 @@ function itemLines(it) {
   if (rp != null) lines.push(`<div class="it-line rollall">Roll: <b style="color:${rollCol(rp)}">${Math.round(rp)}%</b>${rollBar(rp)}</div>`);
   if (it.dmg) lines.push(`<div class="it-line"><b>${Math.round(it.dmg * m)}</b> weapon damage${rollTxt(it, 'dmg', it.dmg, m)}</div>`);
   if (it.armor) lines.push(`<div class="it-line"><b>${Math.round(it.armor * m)}</b> armor${rollTxt(it, 'armor', it.armor, m)}</div>`);
+  if (it.res) lines.push(`<div class="it-line"><b>${Math.round(it.res * m)}</b> resist <span class="soft">(magic)</span>${rollTxt(it, 'res', it.res, m)}</div>`);
   if (it.block) lines.push(`<div class="it-line"><b>${+(+it.block).toFixed(1)}%</b> block chance${rollTxt(it, 'block', it.block, 1, '%')}</div>`);
   for (const [k, v] of Object.entries(it.stats || {})) lines.push(`<div class="it-line up">+${Math.round(v * m)} ${STAT_ABBR[k] || D.STAT_NAMES[k]}${rollTxt(it, k, v, m)}</div>`);
   for (const [k, v] of Object.entries(it.buffs || {})) lines.push(`<div class="it-line" style="color:#9fd0ff">+${v}${D.BUFFS[k][3]} ${D.BUFFS[k][0]}</div>`);
@@ -781,9 +782,9 @@ function rollRange(it, k) {
 function rollPct(it) {
   const p = it.rollPct ?? it.roll?.pct ?? (typeof it.roll === 'number' ? it.roll : null);
   if (p != null) return p <= 1 && p >= 0 && !Number.isInteger(p) ? p * 100 : +p;
-  const ks = [...Object.keys(it.stats || {}), 'dmg', 'armor'].map((k) => [k, rollRange(it, k)]).filter(([, r]) => r && r[1] > r[0]);
+  const ks = [...Object.keys(it.stats || {}), 'dmg', 'armor', 'res'].map((k) => [k, rollRange(it, k)]).filter(([, r]) => r && r[1] > r[0]);
   if (!ks.length) return null;
-  return ks.reduce((n, [k, [lo, hi]]) => n + Math.max(0, Math.min(1, ((k === 'dmg' ? it.dmg : k === 'armor' ? it.armor : it.stats[k]) - lo) / (hi - lo))), 0) / ks.length * 100;
+  return ks.reduce((n, [k, [lo, hi]]) => n + Math.max(0, Math.min(1, ((k === 'dmg' || k === 'armor' || k === 'res' ? it[k] : it.stats[k]) - lo) / (hi - lo))), 0) / ks.length * 100;
 }
 const rollCol = (p) => p >= 90 ? '#ffb02a' : p >= 70 ? '#5ad84a' : p >= 40 ? '#e8e0c8' : '#c8a080';
 const rollBar = (p) => `<i class="rbar"><u style="width:${Math.max(4, Math.min(100, p)).toFixed(0)}%;background:${rollCol(p)}"></u></i>`;
@@ -830,7 +831,7 @@ function compareLine(it) {
   if (slot === 'offhand' && TWO_HAND(G.s.equip.weapon)) { eq2.weapon = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.weapon))}</b> (two-handed)`); }
   const fake = { ...G.s, equip: eq2 };
   const a = G.st, b = computeStats(fake);
-  const keys = [['atk', 'Attack'], ['spell', 'Skill power'], ['def', 'Defense'], ['maxHp', 'HP'], ['maxMp', 'MP'], ['crit', 'Crit %']];
+  const keys = [['atk', 'Attack'], ['spell', 'Skill power'], ['def', 'Defense'], ['res', 'Resist'], ['maxHp', 'HP'], ['maxMp', 'MP'], ['crit', 'Crit %']];
   if (a.block != null || b.block != null) keys.push(['block', 'Block %']);
   const diffs = keys.map(([k, l]) => { const d = Math.round((b[k] - a[k]) * 10) / 10; return d ? `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d} ${l}</span>` : ''; }).filter(Boolean);
   return `<div class="dlg" style="font-style:normal;font-size:13px">Compared to ${cur ? `<b>${esc(itemName(cur))}</b>` : 'nothing equipped'}: ${diffs.length ? diffs.join(' · ') : 'no change'}${notes.length ? `<br><span class="soft">${notes.join(' · ')}</span>` : ''}</div>`;
