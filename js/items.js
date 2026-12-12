@@ -135,7 +135,7 @@ const RES_SLOT = (slot) => ({ necklace: GEAR_TUNE.resNeck, earring: GEAR_TUNE.re
 export const accTier = (it) => (it.rarity === 'green' && it.unique) || (it.rarity === 'blue' && it.unique && it.boss && !it.rare) ? 'unique' : ACC_RARITY[it.rarity] ? it.rarity : 'white';
 // base Resist of an accessory slot at a level for a rarity tier (floor; cap = value at lvl + rollLevels)
 export const resistAt = (L, slot, tier) => (GEAR_TUNE.resBase + L * GEAR_TUNE.resLvl) * RES_SLOT(slot) * (ACC_RARITY[tier]?.res || 1);
-const STAT_W = [0.35, 0.27, 0.22, 0.16];
+export const STAT_W = [0.35, 0.27, 0.22, 0.16, 0.12];
 // opts: {unique, name, stats (fixed floors), buffs (fixed floors), tier (rarity row override), cls}
 export function genAccessory(slot, rarity = 'white', lvl = 1, cls, opts = {}) {
   lvl = clamp(lvl, 1, LEVEL_CAP);
@@ -152,7 +152,7 @@ export function genAccessory(slot, rarity = 'white', lvl = 1, cls, opts = {}) {
   }
   if (opts.buffs) Object.assign(it.buffs, opts.buffs);
   else if (A.nb > 0) {
-    const th = (ACC_THEMES[slot] || Object.keys(BUFFS)).slice().sort(() => Math.random() - 0.5), each = A.st / A.nb;
+    const th = (ACC_THEMES[slot] || Object.keys(BUFFS)).slice().sort(() => Math.random() - 0.5), each = 1 + (A.st - 1) * 0.5; // per-buff strength grows with rarity (green 1, blue 1.5, orange 1.7)
     for (let i = 0; i < Math.min(A.nb, th.length); i++) { const k = th[i], [, lo, hi] = BUFFS[k], c = (lo + hi) / 2 * 0.85 * (k.endsWith('Regen') ? 0.4 : 0.5) * each;
       it.buffs[k] = Math.max(1, (3 + lvl) * c); exact[k] = Math.max(1, (3 + lvl + GEAR_TUNE.rollLevels) * c); }
   }
