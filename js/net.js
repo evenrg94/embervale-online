@@ -390,7 +390,7 @@ export const Net = {
       if (isRealUser(u)) { user = u; await afterLogin(); }
       else if (u?.is_anonymous) { anon = u; try { await claim(); } catch (e) { console.warn('claim:', e); } try { await pullAnonHeroes(); } catch (e) { console.warn('guest heroes:', e); } }
       await loadKnobs();
-      setInterval(loadKnobs, 10 * 60e3);
+      setInterval(loadKnobs, 3 * 60e3); // 3 min: admin respawns / tuning reach players quickly
     } catch (e) { lastErr = e.message || String(e); console.warn('Supabase off:', e); sb = null; user = null; }
   },
   recovery: /type=recovery/.test(INITIAL_HASH) || /^#reset\b/.test(INITIAL_HASH),

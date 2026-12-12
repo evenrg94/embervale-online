@@ -778,6 +778,16 @@ G.loadZone = (key, at) => {
   updateMarkers();
   G.saveNow();
 };
+// admin portal "Respawn dungeon bosses": game_knobs dungeonResetGen (any new number) clears every dungeon boss timer once
+function checkDungeonReset() {
+  const s = G.s, g = Net.knobs?.dungeonResetGen; if (!s || !(typeof g === 'number' && g > 0)) return;
+  if ((s.dungeonResetGen ?? 0) === g) return;
+  s.dungeonResetGen = g; const had = Object.values(s.bossTimers || {}).some((t) => t > Date.now()); s.bossTimers = {};
+  if (G.bossSign) updateBossSign();
+  if (had) G.toast('⚔️ Dungeon bosses have respawned!', true);
+  G.saveNow();
+}
+G.checkDungeonReset = checkDungeonReset;
 function trySpawnBoss() {
   const Z = G.Z, B = Z.boss, until = G.s.bossTimers[B.key] || 0;
   const [x, z, r] = Z.rooms[B.room];
@@ -2824,6 +2834,7 @@ function tick() {
     updateEnemy(e, dt, t);
   }
   RAID.tick(dt, t); // RAID HOOK: spawn schedule, telegraphs, companions bookkeeping
+  if ((G._dgT = (G._dgT || 0) + dt) > 5) { G._dgT = 0; checkDungeonReset(); }
   // remove dead summoned adds
   G.ents = G.ents.filter((e) => { if (e.summoned && e.dead && e.deadT > 3) { scene.remove(e.mesh); G.pick = G.pick.filter((x) => x.userData.ent !== e); return false; } return true; });
   // world anim
