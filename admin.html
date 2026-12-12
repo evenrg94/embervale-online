@@ -118,9 +118,10 @@ try {
 
 const S = { me: null, tab: (location.hash.slice(1) || 'players'), days: 7, q: '', anon: false, players: null, sel: null, P: null, hist: null, histChar: null, temp: '', pmsg: null,
   stats: null, drops: null, combat: null, honor: null, hb: 1, hp: 'week', hmsg: null, bugs: null, bugF: 'open', bugSel: null, knobs: null, kmsg: null, gd: {}, gcls: 'fighter', gwt: 'sword_shield', gmsg: null, err: '' };
-let I = {};
+let I = {}, DG = {};
+try { DG = await import('./js/diag.js'); } catch (e) { console.warn('diag.js not loaded', e); }
 try { I = await import('./js/items.js'); } catch (e) { console.warn('items.js not loaded', e); }
-const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear']];
+const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear'], ['diag', 'Diagnostics']];
 const KNOWN_KNOBS = {
   raidResetGen: ['(internal) raid respawn counter', 'Bumped by the Respawn raid boss button.', 0, 1000, 1],
   dungeonResetGen: ['(internal) dungeon respawn counter', 'Bumped by the Respawn dungeon bosses button.', 0, 1000, 1],
@@ -204,12 +205,12 @@ function render() {
    <section id="tabBody">${body()}</section>`;
   $('so').onclick = async () => { await sb.auth.signOut(); loginView(); };
   app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; S.err = ''; history.replaceState(null, '', '#' + S.tab); render(); loadTab(); }));
-  if ($('rng')) $('rng').onchange = (e) => { S.days = +e.target.value; S.stats = S.drops = S.combat = null; render(); loadTab(); };
-  if ($('rf')) $('rf').onclick = () => { S.stats = S.drops = S.combat = null; render(); loadTab(); };
+  if ($('rng')) $('rng').onchange = (e) => { S.days = +e.target.value; S.stats = S.drops = S.combat = S.diags = null; render(); loadTab(); };
+  if ($('rf')) $('rf').onclick = () => { S.stats = S.drops = S.combat = S.diags = null; render(); loadTab(); };
   bind();
 }
-function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, honor: honorH, bugs: bugsH, tuning: tuningH, gear: gearH })[S.tab]?.() || ''; }
-function bind() { ({ players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB })[S.tab]?.(); }
+function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, honor: honorH, bugs: bugsH, tuning: tuningH, gear: gearH, diag: diagH })[S.tab]?.() || ''; }
+function bind() { ({ players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB, diag: diagB })[S.tab]?.(); }
 async function loadTab() {
   try {
     if (S.tab === 'players' && !S.players) S.players = await rpc('admin_players', { p_search: S.q, p_anon: S.anon });
@@ -217,6 +218,7 @@ async function loadTab() {
     if (S.tab === 'drops' && !S.drops) S.drops = await rpc('admin_drops', { p_days: S.days });
     if (S.tab === 'combat' && !S.combat) S.combat = await rpc('admin_combat', { p_days: S.days });
     if (S.tab === 'honor' && !S.honor) S.honor = await rpc('admin_honor_board', { p_bracket: S.hb, p_period: S.hp, p_limit: 100 });
+    if (S.tab === 'diag' && !S.diags) S.diags = await rpc('admin_diags', { p_days: S.days, p_search: S.dq || null });
     if (S.tab === 'bugs' && !S.bugs) S.bugs = await rpc('admin_bugs', { p_status: S.bugF === 'all' ? null : S.bugF });
     if ((S.tab === 'tuning' || S.tab === 'gear') && !S.knobs) { const { data, error } = await sb.from('game_knobs').select('key,value,description,updated_at'); if (error) throw error; S.knobs = data || []; }
   } catch (e) { S.err = e.message || String(e); }
@@ -565,6 +567,25 @@ function gearB() {
   $('gsave').onclick = () => { const bad = Object.entries(S.gd).find(([, v]) => v < 0 || v > 1000); if (bad) { S.gmsg = { ok: false, text: `${bad[0]}: use a number from 0 to 1000.` }; return render(); }
     $('gsave').disabled = true; push(Object.entries(S.gd).map(([k, v]) => [k, Math.abs(v - gDef(k)) < 1e-9 ? null : v]), `Saved ${Object.keys(S.gd).length} change(s)`); };
   $('greset').onclick = () => { const ks = (S.knobs || []).filter((k) => D.GEAR_KNOB_RE.test(k.key)).map((k) => k.key); if (ks.length && confirm(`Reset all ${ks.length} gear overrides to the built-in defaults?`)) push(ks.map((k) => [k, null]), 'All gear numbers reset to defaults'); };
+}
+
+
+// ---------------------------------------------------------------- Diagnostics (connection test reports)
+function diagH() {
+  if (!S.diags) return loading;
+  const ex = (c) => (DG.explain ? DG.explain(c) : '');
+  const letters = (c) => { const L = String(c).split('-')[0]; return (DG.CHECKS || []).map((k, i) => `<span title="${esc(k.name)}" style="display:inline-block;min-width:16px;text-align:center;border-radius:4px;margin-right:2px;font:700 12px ui-monospace,monospace;padding:1px 3px;background:${L[i] === k.k ? '#1f4a2a' : '#5a1f1a'};color:${L[i] === k.k ? '#8ff09a' : '#ffb0a6'}">${esc(L[i] || '?')}</span>`).join(''); };
+  const rows = S.diags.map((d) => `<tr><td class="n" title="${esc(full(d.at))}">${esc(when(d.at))}</td><td><b style="font-family:ui-monospace,monospace">${esc(d.code)}</b><div>${letters(d.code)}</div></td><td>${esc(d.email || '—')}<div class="tiny soft">${esc(d.source || '')}${d.ver ? ' · ' + esc(d.ver) : ''}</div></td><td class="small">${esc(ex(d.code))}<details><summary class="tiny soft">details</summary><pre class="tiny" style="white-space:pre-wrap;max-width:520px">${esc(JSON.stringify(d.data, null, 1))}\n${esc(d.ua || '')}</pre></details></td></tr>`).join('');
+  return `<div class="card"><h2>Decode a code</h2><p class="soft small" style="margin-top:0">Players get a code like <b>GJBBB-7K2Q</b> from the connection test or after a failed login. Letters, in order: <b>G</b> game files · <b>J</b> game library · <b>S</b> account server · <b>R</b> save server · <b>A</b> login server. The check's own letter = reached; <b>B</b> = blocked, <b>T</b> = timed out, <b>4</b>/<b>5</b> = error answer. The part after the dash finds the full report below.</p>
+    <div class="row"><input id="dcode" placeholder="Paste a code, email or report id" value="${esc(S.dq || '')}" style="flex:1"><button id="dgo" class="pri">Search</button></div>
+    ${S.dq && /^[GJSRABT45]{5}/i.test(S.dq) ? `<div class="msg ok" style="margin-top:8px">${letters(S.dq.toUpperCase())} ${esc(ex(S.dq.toUpperCase()))}</div>` : ''}</div>
+   <div class="card"><h2>Reports (${S.diags.length})</h2><p class="soft tiny" style="margin-top:0">Sent by the connection test page and by the game when a login can't reach the server. Reports from devices that were offline arrive the next time they reach the server. Players can open the test at <a href="diag.html" target="_blank" rel="noopener">diag.html</a>.</p>
+    ${S.diags.length ? `<div class="tw"><table><thead><tr><th>When</th><th>Code</th><th>Player</th><th>What it means</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="soft">No reports in this period.</p>'}</div>`;
+}
+function diagB() {
+  const go = $('dgo'); if (!go) return;
+  const run = async () => { S.dq = $('dcode').value.trim(); const m = S.dq.match(/-([A-Z0-9]{4})$/i); S.diags = null; render(); try { S.diags = await rpc('admin_diags', { p_days: S.days, p_search: m ? m[1] : S.dq || null }); } catch (e) { S.err = e.message; S.diags = []; } render(); };
+  go.onclick = run; $('dcode').onkeydown = (e) => { if (e.key === 'Enter') run(); };
 }
 
 // cross-links (e.g. from Drops to a player)

@@ -2,6 +2,7 @@
 // tuning knobs. The sign-in UI lives in js/auth.js; this file has no UI.
 // SQL: supabase/schema.sql + schema_v2.sql + schema_v3.sql (single active session, save_character). Setup: supabase/README-setup.md.
 import { state as G } from './items.js';
+import { sendQueued as sendQueuedDiags } from './diag.js';
 import { applyGearKnobs } from './data.js';
 
 export const SUPABASE_URL = 'https://weqhkwrqthnkaodjbzuf.supabase.co';
@@ -375,6 +376,7 @@ export const Net = {
     try {
       const { createClient } = await import(SUPABASE_CDN);
       sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
+      setTimeout(() => sendQueuedDiags().catch(() => {}), 4000); // connection-test reports saved while offline
       sb.auth.onAuthStateChange((ev, ses) => {
         session = ses || null;
         if (ev === 'PASSWORD_RECOVERY') Net.recovery = true;

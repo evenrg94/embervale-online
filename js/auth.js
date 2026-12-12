@@ -3,6 +3,7 @@
 // Boot (game.js): await Net.init(); await AUTH.gate(); UI.showTitle();
 import { Net, INITIAL_HASH } from './net.js';
 import { state as G } from './items.js';
+import { runDiag, logDiag, explain } from './diag.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CLS = { fighter: 'Fighter', cleric: 'Cleric', archer: 'Archer', mage: 'Mage' };
@@ -150,6 +151,15 @@ export function gate() {
             flash = { text: friendly(err) };
             if (/not confirmed/i.test(err.message || '')) return show('checkEmail');
             show('login');
+            // can't reach the server: run the connection test in the background and show its code
+            if (/failed to fetch|load failed|network/i.test(String(err?.message || err))) {
+              const mail = email;
+              runDiag().then(async (rep) => {
+                await logDiag(rep, { email: mail, source: 'login', ver: G.VERSION || null, extra: { error: String(err?.message || err).slice(0, 160) } });
+                flash = { text: `Can't reach the game server. Diagnostic code: ${rep.code} (send it to the game owner). ${explain(rep.code)}` };
+                if ($('#auForm')) show('login');
+              }).catch(() => {});
+            }
           }
         });
       },

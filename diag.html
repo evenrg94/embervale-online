@@ -2,44 +2,40 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Embervale connection test</title>
 <style>
-body{margin:0;background:#140d08;color:#efe6d6;font:15px/1.45 -apple-system,system-ui,sans-serif;padding:18px}
+body{margin:0;background:#140d08;color:#efe6d6;font:15px/1.45 -apple-system,system-ui,sans-serif;padding:18px;max-width:560px;margin:auto}
 h1{font-size:20px;color:#f2c65a;margin:0 0 6px}p{margin:6px 0;color:#cbbfa9}
+.code{margin:14px 0;padding:14px;border-radius:12px;background:#2a1b10;border:1px solid #c8964a;text-align:center}
+.code b{display:block;font:800 30px/1.2 ui-monospace,Menlo,monospace;letter-spacing:2px;color:#ffd86a}
+.code small{color:#cbbfa9}
 .row{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;margin:6px 0;border-radius:10px;background:#21160e;border:1px solid #4a3622}
 .ok{color:#6fdc7a;font-weight:700}.bad{color:#ff7a6a;font-weight:700}.wait{color:#cbbfa9}
 small{display:block;color:#9c8f7a;font-size:12px;word-break:break-word}
+input{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #5a4430;background:#0e0905;color:#efe6d6;font-size:15px}
 button{margin-top:10px;width:100%;padding:12px;border-radius:10px;border:0;background:#d9a441;color:#1a1008;font-weight:800;font-size:16px}
 </style></head><body>
 <h1>Embervale connection test</h1>
-<p>Checks whether this device can reach the game's servers. Take a screenshot of the results and send it to the game owner.</p>
+<p>Checks whether this device can reach the game's servers, then gives you a code. Send the code (or a screenshot) to the game owner.</p>
+<label for="em" style="font-size:13px;color:#cbbfa9">Your account email (optional, helps the owner find your report)</label>
+<input id="em" type="email" autocomplete="email" placeholder="you@example.com">
+<div id="codebox" class="code"><small>Testing…</small></div>
 <div id="out"></div>
 <button id="again">Run again</button>
-<script>
-const SB = 'https://weqhkwrqthnkaodjbzuf.supabase.co';
-const KEY = 'sb_publishable_sJWJHfcvHKBAuiwCDpc-aQ_GnGj1H3y';
-const tests = [
-  ['Game files (GitHub)', () => fetch('manifest.webmanifest', { cache: 'no-store' })],
-  ['Game library (jsDelivr)', () => fetch('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/package.json', { cache: 'no-store' })],
-  ['Account server (Supabase)', () => fetch(SB + '/auth/v1/health', { headers: { apikey: KEY }, cache: 'no-store' })],
-  ['Save server (Supabase data)', () => fetch(SB + '/rest/v1/game_knobs?select=key&limit=1', { headers: { apikey: KEY, Authorization: 'Bearer ' + KEY }, cache: 'no-store' })],
-  ['Login check (Supabase auth)', () => fetch(SB + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'connection-test@example.com', password: 'not-a-real-password' }) })],
-];
+<script type="module">
+import { CHECKS, runDiag, explain, logDiag, sendQueued } from './js/diag.js';
+const out = document.getElementById('out'), box = document.getElementById('codebox'), em = document.getElementById('em');
+try { em.value = localStorage.getItem('embervale.diagEmail') || ''; } catch {}
+em.onchange = () => { try { localStorage.setItem('embervale.diagEmail', em.value.trim()); } catch {} };
 async function run() {
-  const out = document.getElementById('out'); out.innerHTML = '';
-  for (const [name, fn] of tests) {
-    const row = document.createElement('div'); row.className = 'row'; row.innerHTML = `<div>${name}<small>…</small></div><div class="wait">testing</div>`; out.appendChild(row);
-    const t0 = performance.now();
-    try {
-      const r = await Promise.race([fn(), new Promise((_, rej) => setTimeout(() => rej(new Error('timed out after 12 s')), 12000))]);
-      const ms = Math.round(performance.now() - t0);
-      // any HTTP answer means the server was reached (400 on the login check is expected: fake password)
-      row.innerHTML = `<div>${name}<small>HTTP ${r.status} · ${ms} ms</small></div><div class="ok">reached ✓</div>`;
-    } catch (e) {
-      row.innerHTML = `<div>${name}<small>${(e && (e.name + ': ' + e.message)) || e}</small></div><div class="bad">blocked ✗</div>`;
-    }
-  }
-  const info = document.createElement('div'); info.className = 'row';
-  info.innerHTML = `<div>Device<small>${navigator.userAgent}<br>Online: ${navigator.onLine} · ${new Date().toString()}</small></div>`;
-  out.appendChild(info);
+  box.innerHTML = '<small>Testing…</small>';
+  out.innerHTML = CHECKS.map((c) => `<div class="row" id="r${c.k}"><div>${c.name}<small>…</small></div><div class="wait">testing</div></div>`).join('');
+  const rep = await runDiag((r) => {
+    const el = document.getElementById('r' + r.k), good = r.letter === r.k;
+    el.innerHTML = `<div>${r.name}<small>${r.status ? 'HTTP ' + r.status : r.err} · ${r.ms} ms</small></div><div class="${good ? 'ok' : 'bad'}">${good ? 'reached ✓' : 'blocked ✗'}</div>`;
+  });
+  const sent = await logDiag(rep, { email: em.value.trim(), source: 'diag-page' });
+  box.innerHTML = `<small>Your diagnostic code</small><b>${rep.code}</b><small>${explain(rep.code)}</small><small style="margin-top:6px">${sent ? 'Report sent to the game owner ✓' : 'Saved on this device; it will be sent automatically once the game server is reachable.'}</small>`;
+  out.insertAdjacentHTML('beforeend', `<div class="row"><div>Device<small>${navigator.userAgent}<br>Online: ${navigator.onLine} · ${new Date().toString()}</small></div></div>`);
+  sendQueued().catch(() => {});
 }
 document.getElementById('again').onclick = run; run();
 </script></body></html>
