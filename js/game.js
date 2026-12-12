@@ -368,7 +368,7 @@ G.buildScore = (s = G.s) => buildScore(s); // {gear, sets, statFit, skills, tota
 G.equipItem = (bagIndex) => {
   const s = G.s, it = s.bag[bagIndex]; if (!it || it.type !== 'gear') return { ok: false, reason: 'Not equippable' };
   if (!canEquip(it, s)) return { ok: false, reason: it.lvl > s.level ? `Requires Lv ${it.lvl}` : 'Your class can\'t use this' };
-  const slot = eqSlotFor(it, s.equip), old = s.equip[slot];
+  const slot = eqSlotFor(it, s.equip, s.cls), old = s.equip[slot];
   s.equip[slot] = it; s.bag[bagIndex] = old || null;
   if (slot === 'offhand' && isTwoHanded(s.equip.weapon)) G._eqLast = { w: s.equip.weapon.uid, o: null };
   if (slot === 'weapon' && isTwoHanded(it)) G._eqLast = { w: null, o: s.equip.offhand?.uid };
