@@ -21,7 +21,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.12.2';
+export const VERSION = 'v0.12.3';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -340,10 +340,10 @@ function renderPanel() {
 const slotTile = (it, act, data = '', extra = '') => {
   if (!it) return `<button class="slot empty" data-act="${act}" ${data}>${extra}</button>`;
   const bad = it.type === 'gear' && !canEquip(it, G.s);
-  return `<button class="slot r-${it.rarity || 'white'} ${bad ? 'bad' : ''}" data-act="${act}" ${data} aria-label="${esc(itemName(it))}">${ico(it)}${it.plus ? `<span class="pl">+${it.plus}</span>` : ''}${it.qty > 1 ? `<span class="qt">${it.qty}</span>` : ''}${act === 'eqview' ? '' : upMark(it)}${it.locked ? '<span class="lck">🔒</span>' : ''}${it.unique && it.rarity === 'green' ? '<span class="ustb">★</span>' : ''}</button>`;
+  return `<button class="slot r-${it.rarity || 'white'} ${bad ? 'bad' : ''}" data-act="${act}" ${data} data-tip="${esc(it.uid || '')}" aria-label="${esc(itemName(it))}">${ico(it)}${it.plus ? `<span class="pl">+${it.plus}</span>` : ''}${it.qty > 1 ? `<span class="qt">${it.qty}</span>` : ''}${act === 'eqview' ? '' : upMark(it)}${it.locked ? '<span class="lck">🔒</span>' : ''}${it.unique && it.rarity === 'green' ? '<span class="ustb">★</span>' : ''}</button>`;
 };
 // ---- bulk sell (G.bulkSellPreview / G.bulkSell when present, local fallback otherwise) ----
-const bulk = { open: false, r: { white: true, green: false, blue: false }, keep: true };
+const bulk = { open: false, r: { white: true, green: false, blue: false }, keep: true, mode: 'sell' }; // mode 'salvage' in the bag
 const bulkOpts = () => ({ rarities: Object.keys(bulk.r).filter((k) => bulk.r[k]), excludeUpgrades: bulk.keep, keepRare: true });
 const findIt = (u) => typeof u === 'object' ? u : [...G.s.bag, ...Object.values(G.s.equip)].find((x) => x && x.uid === u);
 function bulkPreview() {
@@ -354,8 +354,9 @@ function bulkPreview() {
   const items = G.s.bag.filter((it) => it && it.type === 'gear' && !it.locked && bulk.r[it.rarity] && !keeper(it));
   return { items, gold: items.reduce((n, it) => n + itemValue(it), 0) };
 }
-function bulkSheet() {
-  if (!bulk.open) return '';
+function bulkSheet(mode = 'sell') {
+  if (!bulk.open || bulk.mode !== mode) return '';
+  if (mode === 'salvage') return salvageSheet();
   const pv = bulkPreview();
   const chip = (k, l, c) => `<button class="rchk ${bulk.r[k] ? 'on' : ''}" data-act="bulkr" data-r="${k}"><i style="background:${c}"></i>${l}</button>`;
   return `<div class="bulk"><div class="row"><b class="cz" style="color:var(--gold2)">Bulk sell</b><span class="soft" style="font-size:11px;margin-left:auto">Equipped and 🔒 locked items are never sold</span></div>
@@ -363,6 +364,17 @@ function bulkSheet() {
     <div class="row"><button class="rchk ${bulk.keep ? 'on' : ''}" data-act="bulkkeep"><i style="background:#5ad84a"></i>Keep possible upgrades ▲</button></div>
     <div class="bprev">${pv.items.length ? pv.items.map((it) => `<span class="slot r-${it.rarity}">${ico(it)}</span>`).join('') : '<span class="soft" style="font-size:12px">Nothing matches.</span>'}</div>
     <div class="row"><span>${pv.items.length} item${pv.items.length === 1 ? '' : 's'} · <b class="gold">${gi('coin')} ${fmt(pv.gold)}g</b></span><button class="btn pri sm" data-act="bulkgo" style="margin-left:auto" ${pv.items.length ? '' : 'disabled'}>Sell ${pv.items.length}</button><button class="btn sm" data-act="bulkopen">Cancel</button></div></div>`;
+}
+// bulk salvage (bag): same filters as bulk sell, preview of total Forge Shards (G.bulkSalvagePreview / G.bulkSalvage)
+function salvageSheet() {
+  const pv = G.bulkSalvagePreview ? G.bulkSalvagePreview(bulkOpts()) : { items: [], shards: 0 }, items = pv.items.map(findIt).filter(Boolean);
+  const chip = (k, l, c) => `<button class="rchk ${bulk.r[k] ? 'on' : ''}" data-act="bulkr" data-r="${k}"><i style="background:${c}"></i>${l}</button>`;
+  const sh = ii({ type: 'cons', key: 'shard' });
+  return `<div class="bulk"><div class="row"><b class="cz" style="color:var(--gold2)">Bulk salvage</b><span class="soft" style="font-size:11px;margin-left:auto">Equipped and 🔒 locked items are never salvaged</span></div>
+    <div class="row" style="margin:6px 0">${chip('white', 'Normal', '#e6e1d6')}${chip('green', 'Fine', '#5fd068')}</div><div class="soft" style="font-size:11px;margin:-2px 0 4px">Unique (★), Rare (blue), Raid (orange), set and PvP items are salvaged one at a time from the item view.</div>
+    <div class="row"><button class="rchk ${bulk.keep ? 'on' : ''}" data-act="bulkkeep"><i style="background:#5ad84a"></i>Keep possible upgrades ▲</button></div>
+    <div class="bprev">${items.length ? items.map((it) => `<span class="slot r-${it.rarity}">${ico(it)}</span>`).join('') : '<span class="soft" style="font-size:12px">Nothing matches.</span>'}</div>
+    <div class="row"><span>${items.length} item${items.length === 1 ? '' : 's'} · <b>${sh} +${fmt(pv.shards)} Forge Shards</b></span><button class="btn pri sm" data-act="bulksgo" style="margin-left:auto" ${items.length ? '' : 'disabled'}>Salvage ${items.length}</button><button class="btn sm" data-act="bulksalv">Cancel</button></div></div>`;
 }
 // ---- auto-play quest prompt ----
 let aqCur = null;
@@ -531,7 +543,8 @@ function pBag() {
   setPanel(`${gi('bag')} Bag <span class="soft" style="font-size:13px;font-family:'Nunito Sans'">${s.bag.filter(Boolean).length}/${s.bag.length}</span>`, `
     <div class="row" style="margin-bottom:10px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span><span class="pill">${ii({ type: 'cons', key: 'shard' })} ${G.count('cons', 'shard')} Forge Shards</span><span class="soft" style="font-size:12px">Tap an item to use or equip it.</span></div>
     ${bagGrid('bagview')}
-    <div class="row" style="margin-top:12px"><button class="btn sm" data-act="sortbag">Sort</button><span class="soft" style="font-size:11px"><b class="up">▲</b> upgrade · <b style="color:#9a9a9a">▲Lv</b> upgrade at that level · 🔒 locked</span></div>`);
+    ${bulkSheet('salvage')}
+    <div class="row" style="margin-top:12px"><button class="btn sm" data-act="sortbag">Sort</button>${G.bulkSalvage ? `<button class="btn sm" data-act="bulksalv">${ii({ type: 'cons', key: 'shard' })} Bulk salvage…</button>` : ''}<span class="soft" style="font-size:11px"><b class="up">▲</b> upgrade · <b style="color:#9a9a9a">▲Lv</b> upgrade at that level · 🔒 locked</span></div>`);
   bindBagSwipe();
 }
 
@@ -780,6 +793,34 @@ function rollTxt(it, k, v, m = 1, unit = '') {
   return ` <span class="rng">(${f(lo)}–${f(hi)}${unit})</span>${rollBar(p)}`;
 }
 const nameHtml = (it) => `${it.unique && it.rarity === 'green' ? '<span class="ustar" title="Unique">★</span> ' : ''}${esc(itemName(it))}`;
+// ---- hover details (mouse / trackpad only; touch keeps tap-to-open) ----
+const HOVER_OK = typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+let hoverEl = null;
+function hideHoverTip() { if (hoverEl) hoverEl.style.display = 'none'; }
+function hoverTipFor(it) {
+  const col = it.type === 'gear' ? RAR(it.rarity).color : '#e6e1d6';
+  const val = itemValue(it);
+  return `<div class="it-name ${it.unique ? 'uniq' : ''}" style="color:${it.unique && it.rarity === 'green' ? '#ffd86a' : col};font-size:15px">${nameHtml(it)}${it.qty > 1 ? ' ×' + it.qty : ''}</div>${itemLines(it)}${Number.isFinite(val) ? `<div class="it-line soft">Sells for ${fmt(val)}g${it.qty > 1 ? ' each' : ''}</div>` : ''}${compareLine(it)}`;
+}
+if (HOVER_OK && typeof document !== 'undefined') {
+  document.addEventListener('mouseover', (e) => {
+    const b = e.target.closest?.('[data-tip]');
+    if (!b || !b.dataset.tip || !G.findItem) return;
+    const it = G.findItem(b.dataset.tip); if (!it) return hideHoverTip();
+    if (!hoverEl) { hoverEl = document.createElement('div'); hoverEl.id = 'hoverTip'; document.body.appendChild(hoverEl); }
+    try { hoverEl.innerHTML = hoverTipFor(it); } catch { return hideHoverTip(); }
+    hoverEl.style.display = 'block';
+    const r = b.getBoundingClientRect(), w = hoverEl.offsetWidth, h = hoverEl.offsetHeight;
+    let x = r.right + 10, y = r.top;
+    if (x + w > innerWidth - 8) x = r.left - w - 10;
+    if (x < 8) x = Math.max(8, Math.min(innerWidth - w - 8, r.left));
+    if (y + h > innerHeight - 8) y = Math.max(8, innerHeight - h - 8);
+    hoverEl.style.left = x + 'px'; hoverEl.style.top = y + 'px';
+  });
+  document.addEventListener('mouseout', (e) => { const b = e.target.closest?.('[data-tip]'); if (b && !b.contains(e.relatedTarget)) hideHoverTip(); });
+  document.addEventListener('pointerdown', hideHoverTip, true);
+  addEventListener('scroll', hideHoverTip, true);
+}
 function compareLine(it) {
   if (it.type !== 'gear' || !canEquip(it, G.s)) return '';
   const slot = eqSlotFor(it, G.s.equip, G.s.cls), cur = G.s.equip[slot];
@@ -804,6 +845,7 @@ function renderItemView() {
     if (o.npc && G.npcSells && !it.locked) btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
     if (it.type === 'gear') btn.push(`<button class="btn" data-act="lock">${it.locked ? '🔓 Unlock' : '🔒 Lock'}</button>`);
+    if (it.type === 'gear' && !it.locked && G.salvageInfo) { const si = G.salvageInfo(it.uid); btn.push(`<button class="btn" data-act="salvage" ${si.ok ? '' : `disabled title="${esc(si.reason || '')}"`}>Salvage · +${si.shards || 0} ${ii({ type: 'cons', key: 'shard' })}</button>`); }
     if (it.type !== 'quest' && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`);
   } else if (o.from === 'equip') {
     btn.push(`<button class="btn" data-act="unequip">Unequip</button>`);
@@ -936,7 +978,7 @@ function tSell() {
   const s = G.s;
   const junk = s.bag.filter((it) => it && it.type === 'gear' && it.rarity === 'white');
   return `<div class="row" style="margin-bottom:8px"><button class="btn pri sm" data-act="bulkopen">${gi('coin')} Bulk sell…</button></div>
-    ${bulkSheet()}
+    ${bulkSheet('sell')}
     <p class="soft" style="font-size:12px;margin:4px 0 8px">Tap an item in your bag to sell it. Locked items (🔒) are never bulk-sold.</p>
     ${bagGrid('bagview', 'data-npc="1"')}`;
 }
@@ -1050,7 +1092,13 @@ function act(a, d) {
     case 'apset': { const k = d.k, v = G.settings[k]; G.settings[k] = typeof v === 'boolean' ? !v : +d.v; G.writeStore(); renderPanel(); return; }
     case 'bagpage': bagPage = +d.p; renderPanel(); return;
     case 'lock': toggleLock(sub.it); renderItemView(); return;
-    case 'bulkopen': bulk.open = !bulk.open; renderPanel(); return;
+    case 'bulkopen': bulk.open = !(bulk.open && bulk.mode === 'sell'); bulk.mode = 'sell'; renderPanel(); return;
+    case 'bulksalv': bulk.open = !(bulk.open && bulk.mode === 'salvage'); bulk.mode = 'salvage'; renderPanel(); return;
+    case 'bulksgo': { const r = G.bulkSalvage?.(bulkOpts()); if (r?.ok) G.toast(`Salvaged ${r.salvaged} item${r.salvaged > 1 ? 's' : ''} · +${r.shards} Forge Shards`); else if (r) G.toast(r.reason || 'Nothing to salvage'); bulk.open = false; renderPanel(); return; }
+    case 'salvage': { const r = G.salvageItem?.(sub.it.uid, { confirm: sub.sconfirm === true }); if (!r) return;
+      if (r.needConfirm) { sub.sconfirm = true; G.toast(`Tap Salvage again to break down ${esc(itemName(sub.it))} for ${r.shards} Forge Shards`); return; }
+      if (!r.ok) { G.toast(r.reason || 'Cannot salvage'); return; }
+      G.toast(`+${r.shards} Forge Shard${r.shards > 1 ? 's' : ''}`); sub = null; renderPanel(); return; }
     case 'bulkr': bulk.r[d.r] = !bulk.r[d.r]; renderPanel(); return;
     case 'bulkkeep': bulk.keep = !bulk.keep; renderPanel(); return;
     case 'bulkgo': { const pv = bulkPreview(); if (!pv.items.length) return; let res = null;

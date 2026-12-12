@@ -391,6 +391,9 @@ export const ENHANCE = {
   shards: (it) => it.plus + 1,
 };
 
+// Salvage (bag): gear -> Forge Shards. shards = round((1 + lvl/8) x rarity x salvageMult) + 25% of the shards spent enhancing it.
+// white 0.25 (0 below ~Lv 9), green 0.5, unique 1.5, blue 3, orange 6. Lv20: white 1, green 2, unique 5, blue 11; Lv35 orange 32.
+export const SALVAGE = { rar: { white: 0.25, green: 0.5, unique: 1.5, blue: 3, orange: 6 }, perLvl: 1 / 8, plusRefund: 0.25 };
 export const CONSUMABLES = {
   hp1: { name: 'Minor Healing Draught', icon: '🧪', hp: 60, price: 8, lvl: 1, color: '#ff5a5a' },
   hp2: { name: 'Healing Draught', icon: '🧪', hp: 220, price: 35, lvl: 10, color: '#ff5a5a' },

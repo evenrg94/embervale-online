@@ -2,6 +2,10 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.3: Salvage, hover details
+- Salvage: break down gear you don't need into Forge Shards from the item view, or use Bulk salvage in the bag (same filters as bulk sell, with a shard preview). Higher level and rarer items give more; part of the shards spent enhancing an item come back. Locked and equipped items can't be salvaged; blue, orange, unique, set, raid and PvP items ask first.
+- On PC, hover over any item in your bag, gear or storage to see its details and how it compares to what you wear.
+
 ## 2026-12-12 — v0.12.2: Ring swap fix
 - Equipping a ring when both ring slots are full now replaces the weaker of your two rings, not always the first one.
 
