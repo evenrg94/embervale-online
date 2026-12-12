@@ -122,6 +122,8 @@ let I = {};
 try { I = await import('./js/items.js'); } catch (e) { console.warn('items.js not loaded', e); }
 const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear']];
 const KNOWN_KNOBS = {
+  raidResetGen: ['(internal) raid respawn counter', 'Bumped by the Respawn raid boss button.', 0, 1000, 1],
+  dungeonResetGen: ['(internal) dungeon respawn counter', 'Bumped by the Respawn dungeon bosses button.', 0, 1000, 1],
   xpMult: ['XP multiplier', 'All XP gained. 1 = normal, 2 = double XP event.', 0, 10, 0.05],
   goldMult: ['Gold multiplier', 'Gold from monsters, quests and sales.', 0, 10, 0.05],
   dropMult: ['Drop multiplier', 'Item drop chances (gear, set pieces, boss jewels).', 0, 10, 0.05],
@@ -430,8 +432,12 @@ function bugsB() {
 function tuningH() {
   const K = S.knobs; if (!K) return loading;
   const byKey = Object.fromEntries(K.map((k) => [k.key, k]));
-  const keys = [...Object.keys(KNOWN_KNOBS), ...K.map((k) => k.key).filter((k) => !KNOWN_KNOBS[k] && !(D.GEAR_KNOB_RE && D.GEAR_KNOB_RE.test(k)))];
-  return `<div class="card"><h2>Live tuning</h2><p class="soft small" style="margin-top:0">Numbers the game reads when it starts and every 10 minutes after. 1 = normal. Changes reach every player without an update. Blank / Reset = default.</p>
+  const keys = [...Object.keys(KNOWN_KNOBS).filter((k) => !/ResetGen$/.test(k)), ...K.map((k) => k.key).filter((k) => !KNOWN_KNOBS[k] && !/ResetGen$/.test(k) && !(D.GEAR_KNOB_RE && D.GEAR_KNOB_RE.test(k)))];
+  const gen = (k) => +(byKey[k]?.value || 0);
+  const respawn = `<div class="card"><h2>Bosses</h2><p class="soft small" style="margin-top:0">Respawn for every player: they see it within 3 minutes (or right away after a reload). The raid boss then stays up until it is killed, and its 24 h timer starts from that kill.</p>
+   <div class="row"><button class="pri" data-respawn="raidResetGen">🐉 Respawn raid boss</button><button class="pri" data-respawn="dungeonResetGen">⚔️ Respawn dungeon bosses</button></div>
+   <p class="soft tiny">Raid respawns so far: ${gen('raidResetGen')} · dungeon respawns so far: ${gen('dungeonResetGen')}</p></div>`;
+  return respawn + `<div class="card"><h2>Live tuning</h2><p class="soft small" style="margin-top:0">Numbers the game reads when it starts and every 3 minutes after. 1 = normal. Changes reach every player without an update. Blank / Reset = default.</p>
    ${S.kmsg ? `<div class="msg ${S.kmsg.ok ? 'ok' : 'err'}">${esc(S.kmsg.text)}</div>` : ''}
    ${keys.map((k) => { const kn = KNOWN_KNOBS[k], cur = byKey[k];
       return `<div class="knob"><div><b>${esc(kn ? kn[0] : k)}</b> <span class="soft tiny">${esc(k)}</span><div class="soft small">${esc(kn ? kn[1] : cur?.description || '')}</div>${cur ? `<div class="soft tiny">Now ${cur.value}${cur.updated_at ? ` · changed ${when(cur.updated_at)}` : ''}</div>` : `<div class="soft tiny">Not set (default ${k.startsWith('honor') ? 'see SQL' : 1})</div>`}</div>
@@ -441,10 +447,13 @@ function tuningH() {
 }
 function tuningB() {
   const save = async (k, v) => {
-    try { await rpc('set_knob', { p_key: k, p_value: v, p_desc: KNOWN_KNOBS[k]?.[1] || null }); S.kmsg = { ok: true, text: v == null ? `${k} reset to default.` : `${k} = ${v}. Players pick it up within 10 minutes.` }; S.knobs = null; await loadTab(); }
+    try { await rpc('set_knob', { p_key: k, p_value: v, p_desc: KNOWN_KNOBS[k]?.[1] || null }); S.kmsg = { ok: true, text: v == null ? `${k} reset to default.` : `${k} = ${v}. Players pick it up within 3 minutes.` }; S.knobs = null; await loadTab(); }
     catch (e) { S.kmsg = { ok: false, text: e.message }; render(); }
   };
   app.querySelectorAll('[data-ks]').forEach((b) => (b.onclick = () => { const k = b.dataset.ks, raw = $('k-' + k).value.trim(), v = raw === '' ? null : +raw; if (v != null && (!isFinite(v) || v < 0)) { S.kmsg = { ok: false, text: 'Enter a number of 0 or more.' }; return render(); } b.disabled = true; save(k, v); }));
+  app.querySelectorAll('[data-respawn]').forEach((b) => (b.onclick = () => { const k = b.dataset.respawn, cur = +((S.knobs || []).find((x) => x.key === k)?.value || 0);
+    if (!confirm(k === 'raidResetGen' ? 'Respawn Emberwyrm Vyrnax for every player now?' : 'Respawn every dungeon boss for every player now?')) return;
+    b.disabled = true; save(k, cur >= 1000 ? 1 : cur + 1); }));
   app.querySelectorAll('[data-kr]').forEach((b) => (b.onclick = () => { if (confirm(`Reset ${b.dataset.kr} to its default?`)) save(b.dataset.kr, null); }));
   if ($('nks')) $('nks').onclick = () => { const k = $('nk').value.trim(), v = +$('nv').value; if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k) || $('nv').value === '' || !isFinite(v)) { S.kmsg = { ok: false, text: 'Give a name (letters, digits, _) and a number.' }; return render(); } save(k, v); };
 }
@@ -516,7 +525,7 @@ function gearH() {
   const dirty = Object.keys(S.gd).length, nSaved = (S.knobs || []).filter((k) => D.GEAR_KNOB_RE.test(k.key)).length;
   const wts = [...(S.gcls === 'fighter' ? Object.keys(D.WEAPON_TYPES).map((k) => [k, D.WEAPON_TYPES[k].name]) : [['main', 'Weapon']]), ...(D.OFFHAND_CLASSES.includes(S.gcls) ? [['shield', 'Shield']] : [])];
   if (!wts.some(([k]) => k === S.gwt)) S.gwt = wts[0][0];
-  return `<div class="card"><h2>Gear table</h2><p class="soft small" style="margin-top:0">Edit the numbers behind every weapon, shield and stat range. Changed fields are outlined; hover a field for its default. <b>Save</b> sends them to every player within 10 minutes, no update needed. Only new drops use new numbers — items players already own keep their rolls.</p>
+  return `<div class="card"><h2>Gear table</h2><p class="soft small" style="margin-top:0">Edit the numbers behind every weapon, shield and stat range. Changed fields are outlined; hover a field for its default. <b>Save</b> sends them to every player within 3 minutes, no update needed. Only new drops use new numbers — items players already own keep their rolls.</p>
     ${S.gmsg ? `<div class="msg ${S.gmsg.ok ? 'ok' : 'err'}">${esc(S.gmsg.text)}</div>` : ''}
     <div class="row"><button class="pri" id="gsave" ${dirty ? '' : 'disabled'}>Save ${dirty ? dirty + ' change' + (dirty > 1 ? 's' : '') : ''}</button><button id="gundo" ${dirty ? '' : 'disabled'}>Discard edits</button><button id="greset" ${nSaved ? '' : 'disabled'}>Reset all to defaults${nSaved ? ` (${nSaved} saved)` : ''}</button></div></div>
    <div class="card"><h2>Rarity rows</h2><div class="tw"><table><thead><tr><th></th>${RAR_COLS.map(([, n]) => `<th>${n}</th>`).join('')}</tr></thead><tbody>
@@ -547,7 +556,7 @@ function gearB() {
   $('gundo').onclick = () => { S.gd = {}; S.gmsg = null; render(); };
   const push = async (pairs, label) => {
     let ok = 0; try { for (const [k, v] of pairs) { await rpc('set_knob', { p_key: k, p_value: v, p_desc: v == null ? null : 'Gear table: ' + (GT_LABEL[k]?.[0] || k) }); ok++; }
-      S.gd = {}; S.gmsg = { ok: true, text: `${label}. Players get it within 10 minutes; new drops only.` }; }
+      S.gd = {}; S.gmsg = { ok: true, text: `${label}. Players get it within 3 minutes; new drops only.` }; }
     catch (e) { S.gmsg = { ok: false, text: `Saved ${ok} of ${pairs.length}. ${e.message}` }; }
     S.knobs = null; await loadTab();
   };

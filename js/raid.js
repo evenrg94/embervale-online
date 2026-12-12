@@ -95,21 +95,25 @@ function tintMount(root) { root.traverse((o) => { if (o.material && !Array.isArr
 
 // ---------- spawn schedule (global UTC slots; per-player world boss until real multiplayer) ----------
 export function schedule(t = Date.now()) {
-  // Owner rule: Vyrnax sleeps K.respawnH (24 h) after a kill. Awake windows last raidDespawnMin (20 min) and repeat every raidPeriodMin
-  // (120 min) from the wake time (from the UTC epoch slots if never killed); an un-killed boss sinks back until the next window.
+  // Owner rule (12-12): Vyrnax stays awake until it is killed; after a kill it sleeps K.respawnH (24 h), then wakes and stays up again.
+  // Admin portal "Respawn raid boss" bumps the raidResetGen knob: a new value clears this player's kill lockout.
+  checkResetGen();
   if (G.s?.raid?.killedAt > t) G.s.raid.killedAt = t; // BUG-29: a kill time in the future (clock change / bad save) is clamped, lockout never > 24 h
-  const P = K.periodMin() * 60000, killedAt = G.s?.raid?.killedAt || 0, wake = killedAt ? killedAt + K.respawnH() * 3600000 : K.offsetMin() * 60000;
-  const lock = t < wake, slot = lock ? wake : wake + Math.floor((t - wake) / P) * P;
-  const endsAt = slot + K.despawnMin() * 60000;
-  const up = (!lock && t < endsAt) || !!R.forced;
-  const nextAt = lock ? wake : (t < endsAt ? slot : slot + P), warnAt = nextAt - K.warnMin() * 60000;
-  return { slot, up, killed: lock, killedAt: killedAt || null, wakesAt: nextAt, endsAt, nextAt, warnAt, secsLeft: up ? Math.max(0, Math.round((endsAt - t) / 1000)) : 0, secsToNext: Math.max(0, Math.round((nextAt - t) / 1000)), forced: !!R.forced, engaged: !!R.engaged };
+  const killedAt = G.s?.raid?.killedAt || 0, wake = killedAt ? killedAt + K.respawnH() * 3600000 : 0;
+  const lock = t < wake, up = !lock || !!R.forced;
+  const nextAt = lock ? wake : (wake || 0), warnAt = lock ? wake - K.warnMin() * 60000 : Infinity;
+  return { slot: wake, up, killed: lock, killedAt: killedAt || null, wakesAt: nextAt, endsAt: null, nextAt, warnAt, secsLeft: 0, secsToNext: lock ? Math.max(0, Math.round((wake - t) / 1000)) : 0, forced: !!R.forced, engaged: !!R.engaged };
+}
+// admin respawn: game_knobs raidResetGen (any new number) clears the kill lockout once per change
+function checkResetGen() {
+  const g = C.knob('raidResetGen', 0), X = G.s?.raid; if (!X || !g) return;
+  if ((X.resetGen ?? 0) !== g) { X.resetGen = g; X.killedAt = null; G.toast?.('🐉 <b>Emberwyrm Vyrnax has been awakened</b> in the Cinder Caldera!', true); G.saveNow?.(); }
 }
 let warnedSlot = null, spawnToastSlot = null;
 function scheduleTick() {
   const S = schedule(), t = Date.now();
   if (t >= S.warnAt && warnedSlot !== S.nextAt) { warnedSlot = S.nextAt; if (G.s && G.s.level >= 25) G.toast(`🔥 <b>The sky burns…</b><br><span style="font-size:14px">Emberwyrm Vyrnax wakes in the Cinder Caldera in ${Math.ceil((S.nextAt - t) / 60000)} min</span>`, true); }
-  if (S.up && spawnToastSlot !== S.slot && t - S.slot < 60000) { spawnToastSlot = S.slot; if (G.s?.level >= 25) G.toast('🐉 <b>Emberwyrm Vyrnax has awoken</b> in the Cinder Caldera!', true); }
+  if (S.up && S.slot && spawnToastSlot !== S.slot && t - S.slot < 60000) { spawnToastSlot = S.slot; if (G.s?.level >= 25) G.toast('🐉 <b>Emberwyrm Vyrnax has awoken</b> in the Cinder Caldera!', true); }
   if (G.s?.zone !== ZONE) return;
   if (S.up && !R.boss) spawnBoss();
   else if (!S.up && R.boss && !R.engaged && !R.boss.dead) { despawnBoss(); G.toast('Vyrnax sinks back into the magma…'); }

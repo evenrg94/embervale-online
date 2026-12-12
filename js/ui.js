@@ -21,7 +21,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.12.6';
+export const VERSION = 'v0.12.7';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -1487,7 +1487,7 @@ const ROLE_SK = { guardian: { id: 'role_guardian', name: 'Shield Wall guard' }, 
 const roleIcon = (r, cls = 'sico') => skillIconHtml({ ...(ROLE_SK[r] || { id: 'role_' + r, name: r }), cls: 'cleric' }, cls);
 const mmss = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; };
 export function raidCountdown() { // {up, text} for map / portal cards
-  try { const S = G.raid?.schedule?.(); if (!S) return null; return S.up ? { up: true, text: `Vyrnax is awake · ${mmss(S.secsLeft)} left` } : { up: false, text: `Vyrnax wakes in ${mmss(S.secsToNext)}` }; } catch { return null; }
+  try { const S = G.raid?.schedule?.(); if (!S) return null; return S.up ? { up: true, text: 'Vyrnax is awake until slain' } : { up: false, text: `Vyrnax wakes in ${mmss(S.secsToNext)}` }; } catch { return null; }
 }
 let raidSig = '', partySig = '';
 function raidHud() {

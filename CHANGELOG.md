@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.7: Raid boss stays until slain
+- Emberwyrm Vyrnax now stays awake until he is killed. After a kill he sleeps 24 hours, then wakes and waits again. No more 20-minute windows.
+- Admin portal (Tuning tab): buttons to respawn the raid boss and all dungeon bosses for every player.
+- Live tuning from the admin portal now reaches players within 3 minutes.
+
 ## 2026-12-12 — v0.12.6: Pick any rarity for bulk sell and salvage
 - Bulk sell and Bulk salvage now let you pick each rarity: Normal, Fine, Unique, Rare and Raid. Unique, Rare and Raid items (including set, PvP and raid pieces) are only included when you pick them, and the button asks you to confirm.
 - "Keep possible upgrades" now protects upgrades of every rarity.
