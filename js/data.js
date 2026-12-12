@@ -198,7 +198,7 @@ export const SET_SKILLS = {
 };
 
 // ---------- GEAR ----------
-export const BAG_SIZE = 64; // two pages of 32
+export const BAG_SIZE = 160; // five pages of 32
 export const SLOTS = ['weapon', 'offhand', 'helmet', 'top', 'pants', 'boots', 'necklace', 'earring', 'ring1', 'ring2'];
 export const SLOT_NAMES = { weapon: 'Weapon', offhand: 'Off-hand', helmet: 'Head', top: 'Top', pants: 'Pants', boots: 'Boots', necklace: 'Necklace', earring: 'Earring', ring1: 'Ring', ring2: 'Ring' };
 export const SLOT_ICONS = { weapon: '🗡️', offhand: '🛡️', helmet: '⛑️', top: '🥋', pants: '👖', boots: '🥾', necklace: '📿', earring: '💎', ring1: '💍', ring2: '💍', ring: '💍' };

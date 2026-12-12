@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.12.9: Bigger bag
+- The bag now has 5 pages (160 slots), up from 2. Existing heroes get the new pages automatically.
+
 ## 2026-12-12 — v0.12.8: Owner test tool
 - Owner account only: Settings has a 1-hit kill toggle for testing. Warfront honor isn't submitted while it's on.
 

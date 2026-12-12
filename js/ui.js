@@ -21,7 +21,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.12.8';
+export const VERSION = 'v0.12.9';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -532,7 +532,7 @@ const BAG_PAGE = 32;
 function bagGrid(act, extra = '') {
   const s = G.s, pages = Math.max(1, Math.ceil(s.bag.length / BAG_PAGE));
   if (bagPage >= pages) bagPage = 0;
-  const tabs = pages > 1 ? `<div class="bagtabs">${Array.from({ length: pages }, (_, p) => { const sl = s.bag.slice(p * BAG_PAGE, (p + 1) * BAG_PAGE); return `<button class="bagtab ${p === bagPage ? 'on' : ''}" data-act="bagpage" data-p="${p}">${gi('bag')} Bag ${p + 1} <small>${sl.filter(Boolean).length}/${sl.length}</small></button>`; }).join('')}</div>` : '';
+  const tabs = pages > 1 ? `<div class="bagtabs">${Array.from({ length: pages }, (_, p) => { const sl = s.bag.slice(p * BAG_PAGE, (p + 1) * BAG_PAGE); return `<button class="bagtab ${p === bagPage ? 'on' : ''}" data-act="bagpage" data-p="${p}" aria-label="Bag page ${p + 1}">${pages > 2 ? '' : gi('bag') + ' Bag '}${p + 1} <small>${sl.filter(Boolean).length}/${sl.length}</small></button>`; }).join('')}</div>` : '';
   const from = bagPage * BAG_PAGE;
   return tabs + `<div class="grid bagswipe">${s.bag.slice(from, from + BAG_PAGE).map((it, k) => slotTile(it, act, `data-i="${from + k}" ${extra}`)).join('')}</div>`;
 }
