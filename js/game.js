@@ -2235,6 +2235,47 @@ G.upgradeScore = (it) => {
 // keep items that are (or soon will be, within 5 levels) an upgrade for this class
 const isKeeper = (it) => { const u = G.upgradeScore(it); return !!u && u.relevant && (u.better || (u.upgradeAt && u.upgradeAt <= G.s.level + 5)); };
 G.isKeeper = isKeeper;
+// ---- salvage: gear -> Forge Shards (anywhere, from the bag). Locked / equipped never; precious items need {confirm:true}. ----
+const preciousItem = (it) => it.rarity === 'blue' || it.rarity === 'orange' || !!(it.unique || it.set || it.raid || it.pvp);
+G.salvageValue = (it) => {
+  if (!it || it.type !== 'gear') return 0;
+  const S = D.SALVAGE, r = S.rar[it.unique && it.rarity === 'green' ? 'unique' : it.rarity] ?? S.rar.white;
+  const spent = (it.plus || 0) * ((it.plus || 0) + 1) / 2; // shards spent on +1..+plus (ENHANCE.shards = plus+1)
+  return Math.max(0, Math.round((1 + it.lvl * S.perLvl) * r * knob('salvageMult')) + Math.floor(spent * S.plusRefund));
+};
+G.salvageInfo = (uidv) => {
+  const s = G.s, it = s.bag.find((x) => x && x.uid === uidv);
+  if (!it) return { ok: false, reason: Object.values(s.equip).some((x) => x && x.uid === uidv) ? 'Unequip it first' : 'Not in your bag' };
+  if (it.type !== 'gear') return { ok: false, reason: 'Only gear can be salvaged' };
+  if (it.locked) return { ok: false, reason: 'Unlock it first' };
+  const shards = G.salvageValue(it);
+  if (shards <= 0) return { ok: false, shards: 0, reason: 'Too worn to salvage' };
+  return { ok: true, shards, confirm: preciousItem(it) };
+};
+// -> {ok, shards} | {ok:false, needConfirm:true, shards} | {ok:false, reason}
+G.salvageItem = (uidv, opts = {}) => {
+  const inf = G.salvageInfo(uidv); if (!inf.ok) return inf;
+  if (inf.confirm && !opts.confirm) return { ok: false, needConfirm: true, shards: inf.shards, reason: 'Confirm to salvage this item' };
+  const s = G.s, i = s.bag.findIndex((x) => x && x.uid === uidv), it = s.bag[i];
+  s.bag[i] = null; G.addItem(mkCons('shard', inf.shards), true);
+  G.log(`Salvaged <b>${itemName(it)}</b> → ${inf.shards} Forge Shard${inf.shards > 1 ? 's' : ''}`); track('salvage', { n: 1, shards: inf.shards, rarity: it.rarity, lvl: it.lvl });
+  UI.bagChanged?.(); G.saveNow();
+  return { ok: true, shards: inf.shards };
+};
+// bulk: same filters as bulk sell (rarities, excludeUpgrades, otherClass); precious items are never included
+G.bulkSalvagePreview = (opts = {}) => {
+  const pv = G.bulkSellPreview(opts), items = pv.items.filter((u) => G.salvageInfo(u).ok);
+  return { items, shards: items.reduce((n, u) => n + G.salvageInfo(u).shards, 0) };
+};
+G.bulkSalvage = (opts = {}) => {
+  const pv = G.bulkSalvagePreview(opts); if (!pv.items.length) return { ok: false, reason: 'Nothing to salvage', salvaged: 0, shards: 0 };
+  const s = G.s; let n = 0, sh = 0;
+  for (const u of pv.items) { const i = s.bag.findIndex((x) => x && x.uid === u); if (i < 0) continue; sh += G.salvageValue(s.bag[i]); s.bag[i] = null; n++; }
+  if (sh > 0) G.addItem(mkCons('shard', sh), true);
+  G.log(`Salvaged ${n} item${n > 1 ? 's' : ''} → ${sh} Forge Shards`); track('salvage', { n, shards: sh });
+  UI.bagChanged?.(); G.saveNow();
+  return { ok: true, salvaged: n, shards: sh };
+};
 // opts: {rarities:['white','green'], includeEquippable=true, excludeUpgrades=true, otherClass=true}
 G.bulkSellPreview = (opts = {}) => {
   const s = G.s, rar = opts.rarities || ['white'], inclEq = opts.includeEquippable !== false, keepUp = opts.excludeUpgrades !== false, other = opts.otherClass !== false;
