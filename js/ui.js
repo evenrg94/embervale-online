@@ -21,7 +21,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.12.1';
+export const VERSION = 'v0.12.2';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -385,7 +385,7 @@ function upInfo(it) {
   let r = null;
   if (G.upgradeScore) { try { r = G.upgradeScore(it); } catch { r = null; } }
   if (!r) {
-    const eq = G.s.equip, slot = it.slot === 'ring' ? (!eq.ring1 ? 'ring1' : !eq.ring2 ? 'ring2' : (gearScore(eq.ring1) <= gearScore(eq.ring2) ? 'ring1' : 'ring2')) : it.slot;
+    const eq = G.s.equip, slot = eqSlotFor(it, eq, G.s.cls);
     const cur = eq[slot]; if (cur === it) return null;
     const a = gearScore(it), b = cur ? gearScore(cur) : 0;
     r = { better: a > b * 1.02 + 0.5, worse: a < b * 0.98, delta: a - b };
@@ -782,7 +782,7 @@ function rollTxt(it, k, v, m = 1, unit = '') {
 const nameHtml = (it) => `${it.unique && it.rarity === 'green' ? '<span class="ustar" title="Unique">★</span> ' : ''}${esc(itemName(it))}`;
 function compareLine(it) {
   if (it.type !== 'gear' || !canEquip(it, G.s)) return '';
-  const slot = eqSlotFor(it, G.s.equip), cur = G.s.equip[slot];
+  const slot = eqSlotFor(it, G.s.equip, G.s.cls), cur = G.s.equip[slot];
   if (cur === it) return '';
   const eq2 = { ...G.s.equip, [slot]: it }, notes = [];
   if (slot === 'weapon' && TWO_HAND(it) && G.s.equip.offhand) { eq2.offhand = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.offhand))}</b> (two-handed)`); }
@@ -987,7 +987,7 @@ function act(a, d) {
       const it = sub.it;
       if (G.equipItem && sub.i != null) { const r = G.equipItem(sub.i); if (r && r.ok === false) { G.toast(r.reason || 'Cannot equip that.'); return; } sub = null; G.toast(`Equipped ${itemName(it)}`); renderPanel(); return; }
       if (!canEquip(it, s)) return;
-      const slot = eqSlotFor(it, s.equip), old = s.equip[slot];
+      const slot = eqSlotFor(it, s.equip, s.cls), old = s.equip[slot];
       s.equip[slot] = it; s.bag[sub.i] = old || null;
       G.rebuildPlayer(); sub = null; G.toast(`Equipped ${itemName(it)}`); renderPanel(); return;
     }

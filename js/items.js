@@ -267,7 +267,13 @@ export function itemName(it) {
   return (it.plus ? `+${it.plus} ` : '') + it.name;
 }
 export const enhMul = (it) => 1 + (it.plus || 0) * ENHANCE.perLevel;
-export const eqSlotFor = (it, equip) => it.slot === 'ring' ? (!equip.ring1 ? 'ring1' : !equip.ring2 ? 'ring2' : 'ring1') : it.slot;
+// rings: fill an empty ring slot first, else replace the weaker of the two (class score, or gear score without a class)
+export const eqSlotFor = (it, equip, cls) => {
+  if (it.slot !== 'ring') return it.slot;
+  if (!equip.ring1) return 'ring1'; if (!equip.ring2) return 'ring2';
+  const sc = (x) => (cls ? classItemScore(x, cls) : gearScore(x));
+  return sc(equip.ring1) <= sc(equip.ring2) ? 'ring1' : 'ring2';
+};
 export const canEquip = (it, s) => it.type === 'gear' && (!it.cls || it.cls === s.cls) && (!it.classes || it.classes.includes(s.cls)) && it.lvl <= s.level;
 // usable by this class at all (level aside)
 export const classOk = (it, cls) => !!it && (!it.cls || it.cls === cls) && (!it.classes || it.classes.includes(cls));
