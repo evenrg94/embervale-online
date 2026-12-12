@@ -1,5 +1,5 @@
 // Item generation, stat math, quest helpers. Pure functions (no 3D, no DOM).
-import { CLASSES, PROMOTIONS, WEAPON_TYPES, SKILL_TREES, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP, JEWEL_SETS, PVP_GEAR, PVP_PIECES, DROP_SETS, ELITE_ARMOR_B1, BOSS_UNIQUES, WEAPON_RARITY, ROLL_LEVELS, OFFHAND_CLASSES, TWO_HANDED, UNIQUE_WEAPONS, ULTRA_WEAPONS, ULTRA_LVL, SHIELD_NAMES, ULTRA_SHIELDS, RAID_SHIELDS, GEAR_TUNE, NAMED_TUNE, CLASS_ARMOR_MULT, ACC_RARITY, ACC_THEMES } from './data.js';
+import { CLASSES, PROMOTIONS, WEAPON_TYPES, SKILL_TREES, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP, JEWEL_SETS, PVP_GEAR, PVP_PIECES, DROP_SETS, ELITE_ARMOR_B1, BOSS_UNIQUES, WEAPON_RARITY, ROLL_LEVELS, OFFHAND_CLASSES, TWO_HANDED, UNIQUE_WEAPONS, ULTRA_WEAPONS, ULTRA_LVL, SHIELD_NAMES, ULTRA_SHIELDS, RAID_SHIELDS, GEAR_TUNE, NAMED_TUNE, CLASS_ARMOR_MULT, ACC_RARITY, ACC_THEMES, BUILD_WEIGHTS } from './data.js';
 
 export const state = {}; // shared runtime state (G)
 let uidN = Date.now() % 1e6;
@@ -284,12 +284,30 @@ export function itemName(it) {
   if (it.type === 'quest') return QUEST_ITEMS[it.key].name;
   return (it.plus ? `+${it.plus} ` : '') + it.name;
 }
-export const enhMul = (it) => 1 + (it.plus || 0) * ENHANCE.perLevel;
+export const enhMul = (it) => 1 + (it.plus || 0) * ENHANCE.perLevel; // damage / armor / block / Resist
+// ---- enhancement stat gains (v0.12.11): each + adds a flat rolled amount to every primary stat on the item (ENHANCE.statGain by rarity) ----
+const PRIM = ['str', 'end', 'dex', 'int', 'spr'];
+export const enhTier = (it) => (it.rarity === 'green' && it.unique ? 'unique' : ENHANCE.statGain?.[it.rarity] ? it.rarity : 'white');
+export function rollEnhGain(it) { const [lo, hi] = ENHANCE.statGain[enhTier(it)] || [1, 1], g = {}; for (const k of Object.keys(it.stats || {})) if (PRIM.includes(k)) g[k] = randi(lo, hi); return g; }
+// primary-stat gains from enhancement summed: {str: 12, ...}. Legacy items without enhGains fall back to the old +7%/level.
+export function enhGainSum(it) { const o = {}; for (const g of it?.enhGains || []) for (const [k, v] of Object.entries(g)) o[k] = (o[k] || 0) + v; return o; }
+export function statOf(it, k) {
+  const v = it?.stats?.[k] || 0;
+  if (!it?.plus) return v;
+  if (!it.enhGains) return Math.round(v * enhMul(it));
+  return v + (enhGainSum(it)[k] || 0);
+}
+// all stat keys incl. gains (gains moved over from another item may add keys)
+export const statKeys = (it) => [...new Set([...Object.keys(it?.stats || {}), ...Object.keys(enhGainSum(it))])];
+// the item as it would be with the + level (and gains) carried over from the item it replaces (enhancement transfer)
+export function withCarry(it, cur) { return cur && (cur.plus || 0) > (it.plus || 0) ? { ...it, plus: cur.plus, enhGains: (cur.enhGains || []).map((g) => ({ ...g })) } : it; }
+// convert a legacy +N into rolled gains (migration)
+export function migrateEnh(it) { if (!it || it.type !== 'gear' || !it.plus || it.enhGains) return false; it.enhGains = []; for (let i = 0; i < it.plus; i++) it.enhGains.push(rollEnhGain(it)); return true; }
 // rings: fill an empty ring slot first, else replace the weaker of the two (class score, or gear score without a class)
-export const eqSlotFor = (it, equip, cls) => {
+export const eqSlotFor = (it, equip, cls, focus) => {
   if (it.slot !== 'ring') return it.slot;
   if (!equip.ring1) return 'ring1'; if (!equip.ring2) return 'ring2';
-  const sc = (x) => (cls ? classItemScore(x, cls) : gearScore(x));
+  const sc = (x) => (cls ? classItemScore(x, cls, focus || state.s?.focus) : gearScore(x));
   return sc(equip.ring1) <= sc(equip.ring2) ? 'ring1' : 'ring2';
 };
 export const canEquip = (it, s) => it.type === 'gear' && (!it.cls || it.cls === s.cls) && (!it.classes || it.classes.includes(s.cls)) && it.lvl <= s.level;
@@ -374,7 +392,7 @@ export function computeStats(s) {
     if (slot === 'offhand' && !offOk(it)) continue; // two-hander equipped (or wrong class): the shield does nothing
     if (it.rare && it.unique) { if (uniq.has(it.name)) continue; uniq.add(it.name); } // rare boss uniques: unique-equipped
     const m = enhMul(it);
-    for (const [k, v] of Object.entries(it.stats || {})) gearStats[k] += Math.round(v * m);
+    for (const k of statKeys(it)) if (k in gearStats) gearStats[k] += statOf(it, k);
     for (const [k, v] of Object.entries(it.buffs || {})) buff[k] += v;
     if (it.armor) armor += it.armor * m;
     if (it.res) res += it.res * m;
@@ -408,7 +426,7 @@ export function computeStats(s) {
     critDmg: 150 + buff.critDmg,
     res: Math.round(res), resPct: Math.round(Math.min(GEAR_TUNE.resCap, res / (res + GEAR_TUNE.resK * lv)) * 1000) / 10, // vs a same-level attacker
     def: Math.round((armor + st.end * 1.0) * (1 + (pas.defPct || 0) / 100 + (W?.def || 0))),
-    block: offOk(s.equip.offhand) ? +(s.equip.offhand.block || 0) : 0, shield: !!offOk(s.equip.offhand), twoHand: isTwoHanded(s.equip.weapon), wtype, promo: s.promo || 0,
+    block: offOk(s.equip.offhand) ? Math.round((s.equip.offhand.block || 0) * enhMul(s.equip.offhand) * 10) / 10 : 0, shield: !!offOk(s.equip.offhand), twoHand: isTwoHanded(s.equip.weapon), wtype, promo: s.promo || 0,
     dr: Math.min(40, buff.dr),
     dmgPct: buff.dmgPct,
     dotPct: pas.dotPct || 0,
@@ -428,8 +446,8 @@ export function computeStats(s) {
 export function gearScore(it) {
   if (!it || it.type !== 'gear') return 0;
   const m = enhMul(it);
-  let g = (it.dmg || 0) * 2 * m + (it.armor || 0) * m + (it.res || 0) * m + (it.block || 0) * 4;
-  for (const v of Object.values(it.stats || {})) g += v * 2 * m;
+  let g = (it.dmg || 0) * 2 * m + (it.armor || 0) * m + (it.res || 0) * m + (it.block || 0) * 4 * m;
+  for (const k of statKeys(it)) g += statOf(it, k) * 2;
   for (const v of Object.values(it.buffs || {})) g += v * 3;
   return Math.round(g);
 }
@@ -477,12 +495,13 @@ export const CLASS_STAT_WEIGHTS = {
   mage: { int: 2.1, spr: 1.5, end: 0.7, dex: 0.4, str: 0 },
 };
 const BUFF_W = { crit: 6, critDmg: 1.2, hpPct: 4, mpPct: 2, atkSpd: 5, move: 2, dmgPct: 7, dr: 6, hpRegen: 3, mpRegen: 4, xpPct: 1.5, goldPct: 0.5 };
-export function classItemScore(it, cls) {
+// focus: 'pve' | 'pvp' | 'balanced' (default) -> data.js BUILD_WEIGHTS[cls][focus] (tools/DESIGN-builds.md)
+export function classItemScore(it, cls, focus = 'balanced') {
   if (!it || it.type !== 'gear') return 0;
-  const W = CLASS_STAT_WEIGHTS[cls] || {}, m = enhMul(it);
-  let sc = (it.dmg || 0) * 3 * m + (it.armor || 0) * 1.2 * m + (it.res || 0) * 1.0 * m + (it.block || 0) * (cls === 'fighter' ? 6 : 4);
-  for (const [k, v] of Object.entries(it.stats || {})) sc += v * m * (W[k] ?? 0.5);
-  for (const [k, v] of Object.entries(it.buffs || {})) sc += v * (BUFF_W[k] ?? 2);
+  const W = BUILD_WEIGHTS[cls]?.[focus] || BUILD_WEIGHTS[cls]?.balanced || {}, m = enhMul(it);
+  let sc = (it.dmg || 0) * (W.dmg ?? 1.5) * m + (it.armor || 0) * (W.armor ?? 0.6) * m + (it.res || 0) * (W.res ?? 0.5) * m + (it.block || 0) * (W.block ?? 0.5) * m;
+  for (const k of statKeys(it)) sc += statOf(it, k) * (W[k] ?? 0.3);
+  for (const [k, v] of Object.entries(it.buffs || {})) sc += v * (W[k] ?? BUFF_W[k] ?? 1);
   return Math.round(sc * 10) / 10;
 }
 // how well an accessory's stats suit a class (0..1): share of its stat value in the class's useful stats

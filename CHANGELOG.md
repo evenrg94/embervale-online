@@ -2,6 +2,12 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.13.0: Build focus, auto-equip, enhancement transfer
+- Build focus (character menu): PvE, PvP or Balanced. Upgrade arrows, item comparisons, "keep upgrades" and ring swaps judge gear for your focus. Shows the recommended stat-point split for your class, and Auto-assign spends points that way.
+- Auto-equip (on by default): better gear for your focus is equipped as soon as you get it. "Equip best" equips the best of your bag right away. Locked items and set bonuses are respected.
+- Your enhancement carries over: equipping a new piece in the same slot moves the higher + level (and its stat gains) to the new item.
+- Enhancing now adds flat stats per level by rarity: orange +5–6, blue +3–4, unique +2–3, green +2, white +1 to every primary stat on the item. Damage, armor, block and Resist still gain 7% per level. Items you already enhanced were converted.
+
 ## 2026-12-12 — v0.12.10: Enhancing tweaks
 - The blacksmith's Enhance tab now lists only the gear you're wearing.
 - New: Protect level. From +7 up, pay extra gold (3× the strike cost) so a failed strike doesn't drop the item's level. You still lose the gold and shards on a failure.

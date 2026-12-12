@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
-import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, pruneRoll, addBaseResist, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit } from './items.js';
+import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
 import * as HERO from './assets.js';
@@ -34,6 +34,7 @@ G.normalizeChar = (s) => {
   if (!Array.isArray(s.storage)) s.storage = [];
   while (s.storage.length < 48) s.storage.push(null);
   if (s.equip && !('offhand' in s.equip)) s.equip.offhand = null;
+  if (!s.focus) s.focus = 'balanced';
   return s;
 };
 (G.store.chars || []).forEach((c) => G.normalizeChar(c));
@@ -79,7 +80,9 @@ G.addItem = (it, silent) => {
   }
   const i = s.bag.findIndex((b) => !b);
   if (i < 0) { if (!silent) G.toast('Your bag is full!'); return false; }
-  s.bag[i] = it; return true;
+  s.bag[i] = it;
+  if (it.type === 'gear' && G.settings.autoEquip !== false && G.p && !G._noAutoEquip) queueMicrotask(() => { try { G.autoEquip?.(it); } catch (e) { console.warn('autoEquip', e); } });
+  return true;
 };
 G.count = (type, key) => G.s.bag.reduce((n, b) => n + (b && b.type === type && b.key === key ? b.qty : 0), 0);
 G.removeItems = (type, key, n) => {
@@ -364,11 +367,70 @@ function enforceOffhand() {
   G._eqLast = { w: e.weapon?.uid, o: e.offhand?.uid };
 }
 // Equip an item from the bag (handles rings, offhand and two-hand rules). Returns {ok, reason, slot}.
-G.buildScore = (s = G.s) => buildScore(s); // {gear, sets, statFit, skills, total} for the character panel
+G.buildScore = (s = G.s) => buildScore(s);
+// ---- build focus (PvE / PvP / Balanced): item scores, upgrade arrows, keepers, ring choice and auto-equip use D.BUILD_WEIGHTS[cls][focus] ----
+G.focus = () => (G.s?.focus && D.FOCUSES[G.s.focus] ? G.s.focus : 'balanced');
+G.setFocus = (f) => { if (!G.s || !D.FOCUSES[f]) return G.focus(); G.s.focus = f; statsChanged(); UI.bagChanged?.(); track('focus', { focus: f, cls: G.s.cls, lvl: G.s.level }); return f; };
+G.buildPoints = (cls = G.s?.cls, focus = G.focus()) => ({ ...(D.BUILD_POINTS[cls]?.[focus] || {}) });
+G.buildPointsText = (cls = G.s?.cls, focus = G.focus()) => Object.entries(G.buildPoints(cls, focus)).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k.toUpperCase()} ${Math.round(v)}%`).join(' · ');
+// spend all free stat points toward the focus split (of all allocated points)
+G.allocFocus = () => {
+  const s = G.s; if (!s || !(s.statPoints > 0)) return false;
+  const P = G.buildPoints(), keys = Object.keys(P), tot = keys.reduce((a, k) => a + P[k], 0) || 1;
+  if (!keys.length) return G.allocRecommended();
+  while (s.statPoints > 0) {
+    const spent = keys.reduce((a, k) => a + (s.alloc[k] || 0), 0) + 1;
+    const k = keys.map((k) => [k, P[k] / tot - (s.alloc[k] || 0) / spent]).sort((a, b) => b[1] - a[1])[0][0];
+    s.alloc[k] = (s.alloc[k] || 0) + 1; s.statPoints--;
+  }
+  statsChanged(); return true;
+};
+// ---- auto-equip: better gear (for the focus) that enters the bag is equipped; G.equipBest() does the whole bag ----
+function setTiers(eq) { // number of active set-bonus tiers (blue sets 2/3, bonus sets per threshold)
+  const st = computeStats({ ...G.s, equip: eq }); let t = 0;
+  st.sets.active.forEach(({ n }) => { t += (n >= 2 ? 1 : 0) + (n >= 3 ? 1 : 0); });
+  st.bonusSets.active.forEach(({ S, n }) => { for (const need of Object.keys(S.bonus || {})) if (n >= +need) t++; });
+  return t;
+}
+function tryEquipBetter(it) {
+  const s = G.s; if (!s || !it || it.type !== 'gear' || !G.p || G.p.dead) return null;
+  const i = s.bag.indexOf(it); if (i < 0) return null;
+  const u = G.upgradeScore(it); if (!u || !u.better || !u.relevant) return null;
+  const slot = u.slot, cur = s.equip[slot];
+  if (cur?.locked) return null; // never replace a locked item
+  if (slot === 'offhand' && isTwoHanded(s.equip.weapon)) return null; // don't drop a two-hander for a shield automatically
+  if (slot === 'weapon' && isTwoHanded(it) && s.equip.offhand?.locked) return null;
+  const eq2 = { ...s.equip, [slot]: it }; if (slot === 'weapon' && isTwoHanded(it)) eq2.offhand = null;
+  if (setTiers(eq2) < setTiers(s.equip) && !(u.score > u.vsScore * 1.1)) return null; // keep set bonuses unless clearly better (>10%)
+  const r = G.equipItem(i); if (!r.ok) return null;
+  return { item: it, slot: r.slot, delta: u.delta };
+}
+G.autoEquip = (it) => {
+  if (G.settings.autoEquip === false) return null;
+  const r = tryEquipBetter(it);
+  if (r) { G.toast(`Auto-equipped <b>${itemName(it)}</b> (+${Math.round(r.delta)} score)`); track('autoequip', { slot: r.slot, rarity: it.rarity, lvl: it.lvl }); }
+  return r;
+};
+G.equipBest = () => {
+  const done = [];
+  for (let k = 0; k < 16; k++) {
+    const cands = G.s.bag.filter((x) => x && x.type === 'gear').map((x) => [x, G.upgradeScore(x)]).filter(([, u]) => u && u.better && u.relevant).sort((a, b) => b[1].delta - a[1].delta);
+    let r = null; for (const [x] of cands) { r = tryEquipBetter(x); if (r) break; }
+    if (!r) break; done.push(r);
+  }
+  if (done.length) G.toast(`Equipped ${done.length} better item${done.length > 1 ? 's' : ''}`); else G.toast('Already wearing your best gear');
+  return done.map((d) => ({ name: itemName(d.item), slot: d.slot, delta: d.delta }));
+}; // {gear, sets, statFit, skills, total} for the character panel
 G.equipItem = (bagIndex) => {
   const s = G.s, it = s.bag[bagIndex]; if (!it || it.type !== 'gear') return { ok: false, reason: 'Not equippable' };
   if (!canEquip(it, s)) return { ok: false, reason: it.lvl > s.level ? `Requires Lv ${it.lvl}` : 'Your class can\'t use this' };
-  const slot = eqSlotFor(it, s.equip, s.cls), old = s.equip[slot];
+  const slot = eqSlotFor(it, s.equip, s.cls, s.focus), old = s.equip[slot];
+  // enhancement transfer: the item coming off (same slot) gives its higher +level (and stat gains) to the new one, and takes the new one's
+  if (old && (old.plus || 0) > (it.plus || 0)) {
+    migrateEnh(old); migrateEnh(it);
+    const p = old.plus, g = old.enhGains || []; old.plus = it.plus || 0; old.enhGains = it.enhGains || []; it.plus = p; it.enhGains = g;
+    G.toast(`+${p} transferred to <b>${itemName(it)}</b>`); track('enh_transfer', { plus: p, slot });
+  }
   s.equip[slot] = it; s.bag[bagIndex] = old || null;
   if (slot === 'offhand' && isTwoHanded(s.equip.weapon)) G._eqLast = { w: s.equip.weapon.uid, o: null };
   if (slot === 'weapon' && isTwoHanded(it)) G._eqLast = { w: null, o: s.equip.offhand?.uid };
@@ -510,6 +572,7 @@ function migrateChar(s) {
     if (s.cls === 'cleric' && !s.equip.offhand) s.equip.offhand = genShield({ lvl: Math.max(1, (s.level || 1) - 2), rarity: 'white' });
   }
   // accessories v2: jewelry made before Resist existed gets its base Resist floor (once)
+  if (!s.enh2) { s.enh2 = 1; [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || [])].forEach((it) => migrateEnh(it)); } // +N -> rolled stat gains (once)
   if (!s.res1) { s.res1 = 1; [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || [])].forEach((it) => addBaseResist(it)); }
   s.v = 2;
   return s;
@@ -547,9 +610,10 @@ G.enhanceItem = (uidv, opts = {}) => {
   if (s.gold < gold || G.count('cons', 'shard') < sh || it.plus >= E.max) return { ok: false };
   s.gold -= gold; G.removeItems('cons', 'shard', sh);
   const from = it.plus; let success = false;
-  if (Math.random() < E.chance[it.plus]) { it.plus++; success = true; G.toast(`✨ Success! ${itemName(it)}`, true); }
+  migrateEnh(it); it.enhGains ||= [];
+  if (Math.random() < E.chance[it.plus]) { it.plus++; const g = rollEnhGain(it); it.enhGains.push(g); success = true; G.toast(`✨ Success! ${itemName(it)}${Object.keys(g).length ? ` <span style="font-size:13px">(${Object.entries(g).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' ')})</span>` : ''}`, true); }
   else if (risky && protect) G.toast(`💥 Failed, but your protection held: still +${it.plus}.`, true);
-  else if (risky) { it.plus--; G.toast(`💥 Failed… the item dropped to +${it.plus}`, true); }
+  else if (risky) { it.plus--; it.enhGains.pop(); G.toast(`💥 Failed… the item dropped to +${it.plus}`, true); }
   else G.toast('💥 Failed. The materials are lost.');
   track('enhance', { from, to: it.plus, success, protect, slot: it.slot, lvl: it.lvl, rarity: it.rarity });
   if (Object.values(s.equip).includes(it)) G.rebuildPlayer();
@@ -2049,6 +2113,7 @@ function stopAutoPlay(reason, msg) {
   G.onAutoPlay?.();
 }
 G.stopAutoPlay = stopAutoPlay;
+G._apDebug = () => AP; // tests/debug
 G.toggleAutoPlay = (on, mode = G.settings.autoMode || 'quest') => {
   if (on == null) on = !AP;
   if (!on) { stopAutoPlay('toggle'); return false; }
@@ -2247,15 +2312,16 @@ G.upgradeScore = (it) => {
   const s = G.s; if (!s || !it || it.type !== 'gear') return null;
   const usable = classOk(it, s.cls);
   let slot = it.slot;
-  if (slot === 'ring') { const a = s.equip.ring1, b = s.equip.ring2; slot = !a ? 'ring1' : !b ? 'ring2' : classItemScore(a, s.cls) <= classItemScore(b, s.cls) ? 'ring1' : 'ring2'; }
+  if (slot === 'ring') { const a = s.equip.ring1, b = s.equip.ring2; slot = !a ? 'ring1' : !b ? 'ring2' : classItemScore(a, s.cls, s.focus) <= classItemScore(b, s.cls, s.focus) ? 'ring1' : 'ring2'; }
   const vs = s.equip[slot] || null;
   // two-handers replace weapon + shield; a shield can't be used next to the current two-hander
-  const vsc = classItemScore(vs, s.cls) + (slot === 'weapon' && isTwoHanded(it) && s.equip.offhand ? classItemScore(s.equip.offhand, s.cls) : 0);
+  const vsc = classItemScore(vs, s.cls, s.focus) + (slot === 'weapon' && isTwoHanded(it) && s.equip.offhand ? classItemScore(s.equip.offhand, s.cls, s.focus) : 0);
   const blocked2h = slot === 'offhand' && isTwoHanded(s.equip.weapon);
-  const sc = classItemScore(it, s.cls) - (blocked2h ? classItemScore(s.equip.weapon, s.cls) : 0), delta = Math.round((sc - vsc) * 10) / 10;
+  const carry = vs && (vs.plus || 0) > (it.plus || 0) ? vs.plus : 0; // enhancement transfer: judge the new item at the carried-over +level
+  const sc = classItemScore(withCarry(it, vs), s.cls, s.focus) - (blocked2h ? classItemScore(s.equip.weapon, s.cls, s.focus) : 0), delta = Math.round((sc - vsc) * 10) / 10;
   const levelOk = it.lvl <= s.level;
   const relevant = usable && (!isAcc(it.slot) || statFit(it, s.cls) >= 0.5);
-  return { slot, delta, better: usable && levelOk && delta > 0, vs, score: sc, vsScore: vsc, usable, levelOk, upgradeAt: usable && !levelOk && delta > 0 ? it.lvl : null, relevant };
+  return { slot, delta, carry, better: usable && levelOk && delta > 0, vs, score: sc, vsScore: vsc, usable, levelOk, upgradeAt: usable && !levelOk && delta > 0 ? it.lvl : null, relevant };
 };
 // keep items that are (or soon will be, within 5 levels) an upgrade for this class
 const isKeeper = (it) => { const u = G.upgradeScore(it); return !!u && u.relevant && (u.better || (u.upgradeAt && u.upgradeAt <= G.s.level + 5)); };
@@ -2336,6 +2402,7 @@ G.bulkSell = (opts = {}) => {
 const AUTO_SELL = { rarities: ['white', 'green'], excludeUpgrades: true, otherClass: true };
 const bagFill = () => G.s.bag.filter(Boolean).length / G.s.bag.length;
 const needSell = () => bagFill() >= 0.85 && G.bulkSellPreview(AUTO_SELL).items.length > 0;
+G._needSell = () => [bagFill(), G.bulkSellPreview(AUTO_SELL).items.length]; // debug
 function nearestVendorNpc() { // in this zone if possible, else Thornwick's blacksmith
   const here = (G.Z.npcs || []).filter((n) => D.NPCS[n.id].services.some((x) => VENDOR_SV.includes(x)));
   if (here.length) return here.sort((a, b) => Math.hypot(a.x - G.p.pos.x, a.z - G.p.pos.z) - Math.hypot(b.x - G.p.pos.x, b.z - G.p.pos.z))[0].id;
