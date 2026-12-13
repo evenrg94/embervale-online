@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-13 — v0.14.0: Vyrnax awakens (harder raid)
+- Emberwyrm Vyrnax is now Lv 50 with 3x the health, hits 1.5x harder and has 1.5x the defense.
+- New debuffs: Scorched Armor (Rending Claw, +10% damage taken per stack, up to 3), Cinder Weakness (Tail Sweep, -20% damage dealt) and Ash-Blind (Searing Breath, lower aim and evasion).
+- Auto-play in the raid now crosses lava to reach pylons, adds and the boss while your HP is healthy (companions too), instead of stalling at the edge.
+
 ## 2026-12-13 — v0.13.9: Re-roll Stones
 - New material: Re-roll Stone. Drops from elites (2%), dungeon bosses (25%) and Vyrnax (1, plus a 50% chance of a second).
 - Use stones to re-roll an item's main stats: it gets a new random set of STR/END/DEX/INT/SPR (same number of stats) with fresh values. Damage, armor, Resist, block, bonuses, set and + level stay. Enhancement gains follow the new stats. The new roll always replaces the old one; locked items can't be re-rolled.
