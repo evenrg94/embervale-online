@@ -662,7 +662,7 @@ export function tick(dt, t) { // RAID HOOK in the main loop (after entities)
   uiT -= dt; if (uiT <= 0) { uiT = 0.15; renderUi(); }
 }
 export function openNpc(id) { // RAID HOOK in openNpc: our NPCs open the raid panels (placeholder UI until ui.js has them)
-  if (id === 'mercenary' || id === 'raidmerc') { if (G.onRaidPanel?.('mercs', id)) return true; openPanel('mercs'); return true; }
+  if (id === 'mercenary' || id === 'raidmerc' || D.NPCS[id]?.services?.includes('mercs')) { /* incl. field-camp captains (gameplay) */ if (G.onRaidPanel?.('mercs', id)) return true; openPanel('mercs'); return true; }
   if (id === 'raidvendor') { if (G.onRaidPanel?.('vendor', id)) return true; openPanel('vendor'); return true; }
   return false;
 }

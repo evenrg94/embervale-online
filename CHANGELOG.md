@@ -2,6 +2,12 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-13 — v0.13.6: Compare, dungeon reload, camp mercenaries
+- Compare: open any gear in your bag or storage and tap Compare to see it side by side with what you're wearing (both rings for a ring; the shield or two-hander it would replace), with the base-stat difference and Equip / Replace ring buttons.
+- Reloading or logging in while inside a dungeon brings you back to that dungeon's entrance.
+- Mercenary captains at every field camp: Hedge-Knight Orla (Greenmoor), Ranger-Captain Bren (Duskwood), Sellsword Garrick (Ashen Crags) and Captain Yrsa Coldhand (Frostveil).
+- Dungeon auto-hunt only takes on the boss when you're within 2 levels and carry at least 3 healing potions.
+
 ## 2026-12-13 — v0.13.5: Upgrades compare base stats
 - Upgrade arrows, item comparisons, auto-equip and "keep upgrades" now compare base stats with base stats, ignoring enhancement on both items. A better-rolled +0 piece now shows as an upgrade over a worse +7 one, and your + level carries over when you equip it.
 

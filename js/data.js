@@ -897,6 +897,15 @@ NPCS.mercenary = { name: 'Captain Varek', title: 'Mercenary Captain', look: { ro
 NPCS.raidmerc = { name: 'Sergeant Kira', title: 'Mercenary Captain', look: { robe: 0x7a2a1a, armor: true, hair: 0xd8d8d8, trim: 0xffa040 }, services: ['mercs'], greet: 'Nobody walks into that crater alone and walks out. Hire my people.' };
 NPCS.raidvendor = { name: 'Ember-Warden Dagny', title: 'Raid Quartermaster', look: { robe: 0x3a1a14, armor: true, hair: 0xff7a3a, trim: 0xffc840 }, services: ['raidshop'], greet: 'Bring me Raid Embers from the wyrm\'s hoard and I\'ll forge you something worth dying for.' };
 ZONES.town.npcs.push({ id: 'mercenary', x: -24, z: -14 });
+// Mercenary captains at every field camp (gameplay): Z.mercs = extra NPCs that do NOT get their own camp built; same hire panel/rules (services 'mercs')
+const MERC_CAMPS = { greenmoor: ['merc_greenmoor', 'Hedge-Knight Orla', 0x4a6a2a, 'Greenmoor folk pay in turnips. You pay in gold.'],
+  duskwood: ['merc_duskwood', 'Ranger-Captain Bren', 0x2a3a2a, 'The wood eats lone travellers. Take a blade or two along.'],
+  ashen: ['merc_ashen', 'Sellsword Garrick', 0x6a3a1a, 'Gnolls, golems, gold. I only care about the last one.'],
+  frostveil: ['merc_frostveil', 'Captain Yrsa Coldhand', 0x5a7a9a, 'Cold steel for cold roads. Hire before the pass, not after.'] };
+for (const [z, [id, name, robe, greet]] of Object.entries(MERC_CAMPS)) {
+  NPCS[id] = { name, title: 'Mercenary Captain', look: { robe, armor: true, hair: 0x3a2a1a, trim: 0xc8a040, beard: id === 'merc_ashen' }, services: ['mercs'], greet };
+  const n = ZONES[z].npcs[0]; ZONES[z].mercs = [{ id, x: n.x + 5, z: n.z + 5 }]; // camp NPC +5/+5: open ground east of the camp fire, off the portal path
+}
 ZONES['caldera'] = {
   name: 'Cinder Caldera', kind: 'raid', raid: true, size: 140, spawns: [], lvl: '30–35 · Raid', minLevel: 30,
   sky: 0x2a0a06, fog: 0x3a140c, ground: [0x3a2a24, 0x4a3226, 0x241a16], seed: 61, lava: true,

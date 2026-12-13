@@ -849,12 +849,32 @@ function compareLine(it) {
   const diffs = keys.map(([k, l]) => { const d = Math.round((b[k] - a[k]) * 10) / 10; return d ? `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d} ${l}</span>` : ''; }).filter(Boolean);
   return `<div class="dlg" style="font-style:normal;font-size:13px">Base stats compared to ${cur ? `<b>${esc(itemName(baseOf(cur)))}</b>` : 'nothing equipped'}: ${diffs.length ? diffs.join(' · ') : 'no change'}${notes.length ? `<br><span class="soft">${notes.join(' · ')}</span>` : ''}</div>`;
 }
+// ---- side-by-side compare (G.compareInfo): selected | equipped (both rings) | removed shield / two-hander ----
+function renderCompare() {
+  const o = sub, it = o.it, C = G.compareInfo(it);
+  const col = (c) => `<div class="cmpcol"><div class="soft" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">${esc(c.label)}</div>${c.item
+    ? `<div class="ibox" style="gap:6px"><div class="slot r-${c.item.rarity || 'white'}">${ico(c.item)}${c.item.plus ? `<span class="pl">+${c.item.plus}</span>` : ''}</div><div style="flex:1;min-width:0"><div class="it-name" style="color:${c.item.unique && c.item.rarity === 'green' ? '#ffd86a' : RAR(c.item.rarity).color}">${esc(itemName(c.item))}</div><div class="soft" style="font-size:12px">Lv ${c.item.lvl} · ${esc(RAR(c.item.rarity).name)}</div>${itemLines(c.item)}</div></div>`
+    : '<div class="soft" style="font-size:13px">Nothing equipped</div>'}</div>`;
+  const dl = C.deltas.map((d) => `<div class="it-line">vs <b>${esc(d.label)}</b>: <b class="${d.delta > 0 ? 'up' : d.delta < 0 ? 'down' : ''}">${d.delta > 0 ? '+' : ''}${d.delta}</b> score <span class="soft">(base vs base)</span>${d.carry ? ` · Your <b>+${d.carry}</b> carries over` : ''}${d.notes.length ? ` · <span class="soft">${esc(d.notes.join(' · '))}</span>` : ''}</div>`).join('');
+  const btn = [];
+  if (o.from === 'bag' && C.canEquip) { if (C.rings) C.deltas.forEach((d) => btn.push(`<button class="btn pri" data-act="cmpequip" data-slot="${d.slot}">Replace ${esc(d.label.toLowerCase())}</button>`)); else btn.push(`<button class="btn pri" data-act="cmpequip">Equip</button>`); }
+  else if (o.from !== 'bag') btn.push('<span class="soft" style="font-size:12px">Move it to your bag to equip it.</span>');
+  btn.push(`<button class="btn" data-act="cmpback">Back</button>`);
+  $('pTabs').classList.add('hidden');
+  $('pTitle').innerHTML = `${ii(it)} Compare`;
+  $('pBody').innerHTML = `<style>.cmpgrid{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}.cmpcol{flex:1 0 210px;max-width:320px;scroll-snap-align:start;background:rgba(0,0,0,.18);border-radius:10px;padding:8px}
+    @media (max-width:520px){.cmpgrid{flex-direction:column;overflow-x:visible}.cmpcol{max-width:none;flex-basis:auto}}</style>
+    <div class="cmpgrid">${C.cols.map(col).join('')}</div><div class="dlg" style="font-style:normal;font-size:13px;margin-top:8px">${dl}</div><div class="row" style="margin-top:10px;flex-wrap:wrap">${btn.join('')}</div>`;
+  $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
+}
 function renderItemView() {
   const o = sub, it = o.it, s = G.s;
+  if (o.compare && G.compareInfo) return renderCompare();
   const col = it.type === 'gear' ? RAR(it.rarity).color : '#e6e1d6';
   const btn = [];
   if (o.from === 'bag') {
     if (it.type === 'gear') btn.push(`<button class="btn pri" data-act="equip" ${canEquip(it, s) ? '' : 'disabled'}>Equip</button>`);
+    if (it.type === 'gear' && G.compareInfo) btn.push(`<button class="btn" data-act="compare">Compare</button>`);
     if (it.type === 'cons' && !D.CONSUMABLES[it.key].mat) btn.push(`<button class="btn pri" data-act="use">Use</button>`);
     if (o.npc && G.npcSells && !it.locked) btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
@@ -872,7 +892,7 @@ function renderItemView() {
   } else if (o.from === 'shop' || o.from === 'honor') {
     const cost = o.price, cur = o.from === 'honor' ? s.honor : s.gold;
     btn.push(`<button class="btn pri" data-act="buy" ${cur >= cost ? '' : 'disabled'}>Buy · ${fmt(cost)} ${o.from === 'honor' ? 'Honor' : 'gold'}</button>`);
-  } else if (o.from === 'storage') btn.push(`<button class="btn pri" data-act="unstore">Move to bag</button>`);
+  } else if (o.from === 'storage') { btn.push(`<button class="btn pri" data-act="unstore">Move to bag</button>`); if (it.type === 'gear' && G.compareInfo) btn.push(`<button class="btn" data-act="compare">Compare</button>`); }
   btn.push(`<button class="btn" data-act="back">Back</button>`);
   $('pTabs').classList.add('hidden');
   $('pTitle').innerHTML = `${ii(it)} Item`;
@@ -1040,6 +1060,9 @@ function act(a, d) {
   const bagIt = () => s.bag[+d.i];
   switch (a) {
     case 'back': sub = null; renderPanel(); return;
+    case 'compare': sub.compare = true; renderItemView(); return;
+    case 'cmpback': sub.compare = false; renderItemView(); return;
+    case 'cmpequip': { const i = s.bag.indexOf(sub.it); if (i < 0) return; const r = G.equipItem(i, d.slot ? { slot: d.slot } : {}); if (r && r.ok === false) { G.toast(r.reason || 'Cannot equip that.'); return; } G.toast(`Equipped ${itemName(sub.it)}`); sub = null; renderPanel(); return; }
     case 'bagview': { const it = bagIt(); if (!it) return; showItem({ it, from: 'bag', i: +d.i, npc: !!d.npc }); return; }
     case 'eqview': { const it = s.equip[d.slot]; if (!it) return; showItem({ it, from: 'equip', slot: d.slot }); return; }
     case 'shopview': { const list = d.from === 'honor' ? G._honorList : stockFor(d.from); const it = list[+d.i]; showItem({ it, from: d.from === 'honor' ? 'honor' : 'shop', i: +d.i, list: d.from, price: d.from === 'honor' ? it.cost : itemValue(it) * 4 }); return; }

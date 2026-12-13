@@ -66,7 +66,7 @@ export function compStats(role, lvl) {
 
 // ---------- hire / contracts (persisted in G.s.mercs = [{role, name, until}]) ----------
 const mercs = () => (G.s.mercs ||= []);
-export const nearMerc = (r = 8) => G._mercAnywhere || G.ents.some((e) => e.kind === 'npc' && MERC_NPCS.includes(e.id) && d2(e.pos, G.p.pos) < r);
+export const nearMerc = (r = 8) => G._mercAnywhere || G.ents.some((e) => e.kind === 'npc' && (MERC_NPCS.includes(e.id) || D.NPCS[e.id]?.services?.includes('mercs')) && d2(e.pos, G.p.pos) < r); // + field-camp captains (gameplay)
 export function list() {
   return mercs().map((m) => { const e = comps().find((c) => c.role === m.role); return { role: m.role, name: m.name, icon: ROLES[m.role].icon, roleName: ROLES[m.role].name, until: m.until, minsLeft: Math.max(0, Math.ceil((m.until - Date.now()) / 60000)), raid: !!m.raid, hp: e ? Math.round(e.hp) : 0, maxHp: e ? e.maxHp : 0, dead: !!e?.dead, here: !!e }; });
 }
