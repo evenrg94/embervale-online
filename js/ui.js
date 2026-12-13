@@ -870,11 +870,13 @@ function renderCompare() {
 function renderItemView() {
   const o = sub, it = o.it, s = G.s;
   if (o.compare && G.compareInfo) return renderCompare();
+  if (o.reroll && G.rerollItem) { $('pTabs').classList.add('hidden'); $('pTitle').innerHTML = `${ii(it)} Re-roll`; $('pBody').innerHTML = rerollBox(it); $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; }); return; }
   const col = it.type === 'gear' ? RAR(it.rarity).color : '#e6e1d6';
   const btn = [];
   if (o.from === 'bag') {
     if (it.type === 'gear') btn.push(`<button class="btn pri" data-act="equip" ${canEquip(it, s) ? '' : 'disabled'}>Equip</button>`);
     if (it.type === 'gear' && G.compareInfo) btn.push(`<button class="btn" data-act="compare">Compare</button>`);
+    if (it.type === 'gear' && G.rerollItem && !it.locked) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
     if (it.type === 'cons' && !D.CONSUMABLES[it.key].mat) btn.push(`<button class="btn pri" data-act="use">Use</button>`);
     if (o.npc && G.npcSells && !it.locked) btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
@@ -883,6 +885,7 @@ function renderItemView() {
     if (it.type !== 'quest' && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`);
   } else if (o.from === 'equip') {
     btn.push(`<button class="btn" data-act="unequip">Unequip</button>`);
+    if (it.type === 'gear' && G.rerollItem && !it.locked) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
   } else if (o.from === 'raidshop') {
     btn.push(`<button class="btn pri" data-act="raidbuy" data-id="${esc(o.id)}" ${o.ok ? '' : 'disabled'}>Buy · ${o.price} Raid Ember${o.price > 1 ? 's' : ''}</button>`);
     if (!o.ok && o.reason) btn.push(`<span class="down" style="font-size:12px">${esc(o.reason)}</span>`);
@@ -914,6 +917,7 @@ function pNpc() {
   if (sv.includes('jewels')) tabs.push(['jewels', `${ii({ type: 'gear', slot: 'ring', lvl: 15, rarity: 'white' })} Jewelry`]);
   if (sv.includes('sell') || sv.includes('potions')) tabs.push(['sell', `${gi('coin')} Sell`]);
   if (sv.includes('enhance')) tabs.push(['enhance', `${gi('anvil')} Enhance`]);
+  if (sv.includes('enhance') && G.rerollItem) tabs.push(['reroll', `${ii({ type: 'cons', key: 'reroll' })} Re-roll`]);
   if (sv.includes('storage')) tabs.push(['storage', `${gi('storage')} Storage`]);
   if (sv.includes('travel')) tabs.push(['travel', `${gi('travel')} Travel`]);
   if (sv.includes('xplock') || (G.toggleXpLock && id === (D.XPLOCK_NPC || 'chronicler'))) tabs.push(['xplock', `🔒 Experience`]);
@@ -922,7 +926,7 @@ function pNpc() {
   G.npcSells = true;
   const por = npcPortrait(id);
   const head = `<div class="npcdlg"><div class="npor"><div class="nring">${por ? `<img src="${por}" alt="">` : glyph('quests')}</div><div class="nplate">${esc(N.name)}<small>${esc(N.title)}</small></div></div><div class="nsay"><p>${esc(N.greet)}</p></div></div><div class="row" style="margin-bottom:8px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span>${panelTab === 'honor' ? `<span class="pill" style="color:#ff9a8a">${gi('honor')} ${fmt(s.honor)} Honor</span>` : ''}${panelTab === 'enhance' ? `<span class="pill">${ii({ type: 'cons', key: 'shard' })} ${G.count('cons', 'shard')} Forge Shards</span>` : ''}</div>`;
-  const body = ({ quests: tQuests, heal: tHeal, potions: tPotions, gear: tGear, jewels: tJewels, sell: tSell, enhance: tEnhance, storage: tStorage, travel: tTravel, honor: tHonorWrap, xplock: tXpLock })[panelTab](id);
+  const body = ({ quests: tQuests, heal: tHeal, potions: tPotions, gear: tGear, jewels: tJewels, sell: tSell, enhance: tEnhance, reroll: tReroll, storage: tStorage, travel: tTravel, honor: tHonorWrap, xplock: tXpLock })[panelTab](id);
   setPanel(`${esc(N.name)} <span class="soft" style="font-size:13px;font-family:inherit">${esc(N.title)}</span>`, head + body, tabs.length > 1 ? tabs : null);
 }
 // Same look game.js uses for town NPCs (spawnNpc), framed as a head-and-shoulders bust.
@@ -1042,6 +1046,25 @@ function tEnhance() {
   return panel + `<p class="soft" style="font-size:12px;margin:4px 0 8px">Choose a piece you're wearing. Forge Shards drop from monsters (more often in dungeons) or come from salvaging gear.</p>
     <div class="grid">${items.map(({ it, slot }) => `<div style="position:relative" title="${esc(D.SLOT_NAMES?.[slot] || slot)}">${slotTile(it, 'enhsel', `data-u="${it.uid}"`)}${it.uid === sel ? '<div style="position:absolute;inset:-3px;border:2px solid #ffd84a;border-radius:11px;pointer-events:none;box-shadow:0 0 10px #ffd84a"></div>' : ''}</div>`).join('')}</div>`;
 }
+// ---- re-roll (Re-roll Stones): confirm box + blacksmith tab (equipped + bag gear) ----
+function rerollBox(it) {
+  const r = G.rerollInfo(it.uid), sh = ii({ type: 'cons', key: 'reroll' });
+  const cur = Object.entries(r.stats || {}).map(([k, v]) => `+${v} ${(STAT_ABBR[k] || k).toString().toUpperCase()}`).join(' · ') || '—';
+  return `<div class="dlg" style="font-style:normal"><div class="it-name" style="color:${it.unique && it.rarity === 'green' ? '#ffd86a' : RAR(it.rarity).color}">${esc(itemName(it))}</div>
+    <div class="it-line">Current stats: <b>${cur}</b></div>
+    <div class="it-line">Cost: <b>${r.cost || G.rerollCost(it)} ${sh} Re-roll Stone${(r.cost || 1) > 1 ? 's' : ''}</b> (you have ${r.have})</div>
+    <div class="it-line soft">A new random set of primary stats (same number) with fresh rolls. Damage, armor, Resist, block, buffs, set and +level stay. <b class="down">The new stats replace these; this can't be undone.</b></div>
+    ${r.ok ? '' : `<div class="it-line down">${esc(r.reason || '')}</div>`}
+    <div class="row" style="margin-top:8px"><button class="btn pri" data-act="rerollgo" data-u="${it.uid}" ${r.ok ? '' : 'disabled'}>${sh} Re-roll stats</button>${sub ? '<button class="btn" data-act="rerollback">Back</button>' : ''}</div></div>`;
+}
+function tReroll() {
+  const s = G.s, sel = G._rrSel, order = Object.keys(D.SLOT_NAMES || {}), rank = (k) => (order.indexOf(k) + 1 || 99);
+  const eq = Object.entries(s.equip).filter(([, it]) => it && it.type === 'gear').sort((a, b) => rank(a[0]) - rank(b[0])).map(([, it]) => it);
+  const bag = s.bag.filter((it) => it && it.type === 'gear'), all = [...eq, ...bag], it = all.find((x) => x.uid === sel);
+  const tile = (x) => `<div style="position:relative">${slotTile(x, 'rrsel', `data-u="${x.uid}"`)}${x.uid === sel ? '<div style="position:absolute;inset:-3px;border:2px solid #7fc8ff;border-radius:10px;pointer-events:none"></div>' : ''}</div>`;
+  return (it ? rerollBox(it) : '') + `<p class="soft" style="font-size:12px;margin:4px 0 8px">Re-roll Stones (${G.count('cons', 'reroll')}) drop from elites, dungeon bosses and Vyrnax. Choose a piece of gear.</p>
+    <div class="sect">Equipped</div><div class="grid">${eq.map(tile).join('')}</div><div class="sect">Bag</div><div class="grid">${bag.map(tile).join('') || '<span class="soft">No gear in your bag.</span>'}</div>`;
+}
 function tStorage() {
   const s = G.s;
   return `<p class="soft" style="font-size:12px;margin-top:0">Your vault is shared by nothing and no one. Tap an item to move it.</p>
@@ -1061,6 +1084,10 @@ function act(a, d) {
   switch (a) {
     case 'back': sub = null; renderPanel(); return;
     case 'compare': sub.compare = true; renderItemView(); return;
+    case 'rerollopen': sub.reroll = true; renderItemView(); return;
+    case 'rerollback': if (sub) { sub.reroll = false; renderItemView(); } else renderPanel(); return;
+    case 'rrsel': G._rrSel = d.u; renderPanel(); return;
+    case 'rerollgo': { const r = G.rerollItem(d.u); if (!r?.ok) { G.toast(r?.reason || 'Cannot re-roll'); return; } if (sub) { sub.reroll = false; renderItemView(); } else renderPanel(); return; }
     case 'cmpback': sub.compare = false; renderItemView(); return;
     case 'cmpequip': { const i = s.bag.indexOf(sub.it); if (i < 0) return; const r = G.equipItem(i, d.slot ? { slot: d.slot } : {}); if (r && r.ok === false) { G.toast(r.reason || 'Cannot equip that.'); return; } G.toast(`Equipped ${itemName(sub.it)}`); sub = null; renderPanel(); return; }
     case 'bagview': { const it = bagIt(); if (!it) return; showItem({ it, from: 'bag', i: +d.i, npc: !!d.npc }); return; }
