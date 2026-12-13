@@ -1,7 +1,7 @@
 // Embervale Online — HUD, panels, NPC services, title screen.
 import * as D from './data.js';
 import { state as G, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry } from './items.js';
-import { Net } from './net.js';
+import { Net, VERSION as GAME_VERSION } from './net.js';
 import * as MAP from './mapui.js';
 import * as AUTH from './auth.js';
 import * as THREE from 'three';
@@ -21,7 +21,7 @@ const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entr
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
 const forMe = (q) => !G.questForMe || G.questForMe(q);
 
-export const VERSION = 'v0.13.2';
+export const VERSION = GAME_VERSION;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -1344,7 +1344,7 @@ function renderTitle() {
   if (tState.mode === 'list') {
     const cur = chars[tState.sel] || chars[0];
     b.innerHTML = `<div class="cwrap"><div class="pvbox" id="pvSlot"><div class="pvhint">drag to rotate</div><div class="pvname">${cur ? `${esc(cur.name)}<small>Level ${cur.level} ${esc(cTitle(cur))}</small>` : ''}</div></div>
-      <div class="cform"><h2>Choose your hero</h2>${chars.map((c, i) => { const por = snapshot(heroLook(c, { bare: true }), 'head', 60, 60); return `<div class="charrow ${i === tState.sel ? 'sel' : ''}" data-pick="${i}"><div class="ci">${por ? `<img src="${por}" alt="">` : `<img src="${crestURL(c.cls)}" alt="" style="width:80%;height:80%">`}</div><div class="meta"><b>${esc(c.name)}</b><small><img class="gi" src="${crestURL(c.cls, 48)}" alt=""> Level ${c.level} ${esc(cTitle(c))} · ${esc(D.ZONES[c.zone]?.name || 'Thornwick')} ${c.honor ? rankBadge(c) : ''} <span class="sbadge">${Net.syncBadgeHtml?.(c) || ''}</span></small></div><button class="btn pri" data-play="${i}">Play</button><button class="btn sm bad" data-del="${i}" aria-label="Delete">✕</button></div>`; }).join('')}
+      <div class="cform"><h2>Choose your hero <small style="font-size:12px;opacity:.6;font-weight:400">${VERSION}</small></h2>${chars.map((c, i) => { const por = snapshot(heroLook(c, { bare: true }), 'head', 60, 60); return `<div class="charrow ${i === tState.sel ? 'sel' : ''}" data-pick="${i}"><div class="ci">${por ? `<img src="${por}" alt="">` : `<img src="${crestURL(c.cls)}" alt="" style="width:80%;height:80%">`}</div><div class="meta"><b>${esc(c.name)}</b><small><img class="gi" src="${crestURL(c.cls, 48)}" alt=""> Level ${c.level} ${esc(cTitle(c))} · ${esc(D.ZONES[c.zone]?.name || 'Thornwick')} ${c.honor ? rankBadge(c) : ''} <span class="sbadge">${Net.syncBadgeHtml?.(c) || ''}</span></small></div><button class="btn pri" data-play="${i}">Play</button><button class="btn sm bad" data-del="${i}" aria-label="Delete">✕</button></div>`; }).join('')}
       ${chars.length < 4 ? '<button class="btn" id="tNew" style="width:100%;margin-top:4px">＋ Create a new hero</button>' : ''}<button class="btn sm" id="tXfer" style="width:100%;margin-top:8px">⇄ Transfer heroes (export / import)</button></div></div>`;
     if (cur) pvShow(heroLook(cur), $('pvSlot'));
     b.querySelectorAll('[data-pick]').forEach((x) => { x.onclick = () => { if (tState.sel === +x.dataset.pick) return; tState.sel = +x.dataset.pick; renderTitle(); }; });
