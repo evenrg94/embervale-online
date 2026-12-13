@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-13 — v0.13.9: Re-roll Stones
+- New material: Re-roll Stone. Drops from elites (2%), dungeon bosses (25%) and Vyrnax (1, plus a 50% chance of a second).
+- Use stones to re-roll an item's main stats: it gets a new random set of STR/END/DEX/INT/SPR (same number of stats) with fresh values. Damage, armor, Resist, block, bonuses, set and + level stay. Enhancement gains follow the new stats. The new roll always replaces the old one; locked items can't be re-rolled.
+- Cost: 1 stone for normal/fine, 2 unique, 3 rare, 5 raid. Re-roll from the item view or the blacksmith's Re-roll tab.
+
 ## 2026-12-13 — v0.13.8: Auto-play knows the raid
 - Auto-play in the Cinder Caldera now plays the Vyrnax fight: it dodges telegraphs and lava, stands in the Heart of Embers soak, breaks the pylons while Vyrnax is in the sky, handles adds, and goes back on the boss when he lands.
 

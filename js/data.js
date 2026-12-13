@@ -475,6 +475,8 @@ export const ENHANCE = {
   protectGold: (it, mult = 3) => Math.round(ENHANCE.gold(it) * mult),
 };
 
+// Re-roll Stones: cost per re-roll by rarity (knobs rerollCost<Rarity>), drop chances (knobs rerollElite / rerollBoss / rerollRaid = 2nd stone).
+export const REROLL = { cost: { white: 1, green: 1, unique: 2, blue: 3, orange: 5 }, elite: 0.02, boss: 0.25, raid2: 0.5 };
 // Salvage (bag): gear -> Forge Shards. shards = round((1 + lvl/8) x rarity x salvageMult) + 25% of the shards spent enhancing it.
 // white 0.25 (0 below ~Lv 9), green 0.5, unique 1.5, blue 3, orange 6. Lv20: white 1, green 2, unique 5, blue 11; Lv35 orange 32.
 export const SALVAGE = { rar: { white: 0.25, green: 0.5, unique: 1.5, blue: 3, orange: 6 }, perLvl: 1 / 8, plusRefund: 0.25 };
@@ -488,6 +490,7 @@ export const CONSUMABLES = {
   mp3: { name: 'Greater Mana Tonic', icon: '🫙', mp: 420, price: 110, lvl: 20, color: '#5a8cff' },
   mp4: { name: 'Superior Mana Tonic', icon: '🫙', mp: 950, price: 280, lvl: 28, color: '#5a8cff' },
   shard: { name: 'Forge Shard', icon: '🔶', price: 0, sell: 6, mat: true, desc: 'Used by the Blacksmith to enhance gear.' },
+  reroll: { name: 'Re-roll Stone', icon: '🔷', price: 0, sell: 0, mat: true, desc: 'Re-rolls the primary stats of a piece of gear (new stats, same count). From elites, dungeon bosses and Vyrnax.' },
   recall: { name: 'Hearthstone Scroll', icon: '📜', price: 25, lvl: 1, recall: true, desc: 'Return to Thornwick.' },
 };
 

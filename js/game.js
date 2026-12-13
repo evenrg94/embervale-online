@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
-import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor } from './items.js';
+import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
 import * as HERO from './assets.js';
@@ -1012,6 +1012,7 @@ function buffSum(k) { return G.buffs.reduce((n, b) => n + (b[k] || 0), 0); }
 G.buffSum = buffSum;
 function inCombat() { return now() - G.p.lastCombat < 5; }
 const knob = (k) => { const v = Net.knobs?.[k]; return typeof v === 'number' && isFinite(v) && v >= 0 ? v : 1; };
+const knobOr = (k, def) => { const v = Net.knobs?.[k]; return typeof v === 'number' && isFinite(v) && v >= 0 ? v : def; };
 const track = (type, data) => { try { Net.track?.(type, data); } catch (e) { /* telemetry must never break play */ } };
 G.hitChance = hitChance;
 G.track = track;
@@ -1150,6 +1151,7 @@ function killEnemy(e) {
   }
   if (G.softTarget === e) G.softTarget = null;
   burst(e.pos, e.def.glow || 0xffe0a0, 12, 5, 1);
+  if (e.raid && e.raidBoss) giveLoot(mkCons('reroll', 1 + (Math.random() < knobOr('rerollRaid', D.REROLL.raid2) ? 1 : 0))); // Re-roll Stones: Vyrnax 1 + 50% a 2nd
   if (e.raid) { RAID.onKill(e); return; } // RAID HOOK: world boss kill (own loot / respawn rules)
   if (e.kind === 'rival') {
     e.respawnAt = now() + 25;
@@ -1229,12 +1231,14 @@ function rollLootInner(e) {
       }
     }
     for (let i = 0; i < 3; i++) dropGear(lv - 1, 'green', pick(ARMOR)); // green weapons come from normal monsters only
+    if (dung && Math.random() < knobOr('rerollBoss', D.REROLL.boss) * knob('dropMult')) giveLoot(mkCons('reroll', 1));
     giveLoot(mkCons('shard', randi(4, 7)));
     return;
   }
   if (r() < 0.05) giveLoot(mkCons((Math.random() < 0.6 ? 'hp' : 'mp') + potTier, 1));
   if (e.def.elite || r() < (dung ? 0.14 : 0.06)) giveLoot(mkCons('shard', e.def.elite ? 3 : 1));
   if (e.def.elite) { // guaranteed greens; blue set piece ~3x a normal mob's chance
+    if (Math.random() < knobOr('rerollElite', D.REROLL.elite) * knob('dropMult')) giveLoot(mkCons('reroll', 1));
     dropGear(lv, 'green', pick(ARMOR)); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring'])); if (r() < 0.35) dropGear(lv, 'green', pick(ARMOR));
     if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(Math.random() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)), lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
     if (brk && r() < 0.2) giveLoot(genDropJewel(brk, null, s.cls)); // bracket jewelry set piece
@@ -2363,6 +2367,33 @@ G.compareInfo = (it) => {
 // keep items that are (or soon will be, within 5 levels) an upgrade for this class
 const isKeeper = (it) => { const u = G.upgradeScore(it); return !!u && u.relevant && (u.better || (u.upgradeAt && u.upgradeAt <= G.s.level + 5)); };
 G.isKeeper = isKeeper;
+// ---- re-roll: Re-roll Stones re-roll an item's primary stats (same count, fresh values in floor→cap); bag or equipped ----
+const REROLL_KNOB = { white: 'rerollCostWhite', green: 'rerollCostGreen', unique: 'rerollCostUnique', blue: 'rerollCostBlue', orange: 'rerollCostOrange' };
+G.rerollCost = (it) => { const t = it?.rarity === 'green' && it.unique ? 'unique' : it?.rarity || 'white'; return Math.max(1, Math.round(knobOr(REROLL_KNOB[t], D.REROLL.cost[t] ?? 1))); };
+G.rerollInfo = (uidv) => {
+  const s = G.s, inBag = s.bag.find((x) => x && x.uid === uidv), inEq = Object.values(s.equip).find((x) => x && x.uid === uidv), it = inBag || inEq;
+  const have = G.count('cons', 'reroll');
+  if (!it) return { ok: false, have, reason: (s.storage || []).some((x) => x && x.uid === uidv) ? 'Move it to your bag first' : 'Item not found' };
+  if (it.type !== 'gear') return { ok: false, have, reason: 'Only gear can be re-rolled' };
+  const stats = Object.fromEntries(Object.entries(it.stats || {}).filter(([k]) => D.STATS.includes(k)));
+  const cost = G.rerollCost(it);
+  if (it.locked) return { ok: false, have, cost, stats, reason: 'Unlock it first' };
+  if (!Object.keys(stats).length) return { ok: false, have, cost, stats, reason: 'This item has no primary stats to re-roll' };
+  if (have < cost) return { ok: false, have, cost, stats, reason: `Needs ${cost} Re-roll Stone${cost > 1 ? 's' : ''}` };
+  return { ok: true, have, cost, stats, equipped: !!inEq };
+};
+G.rerollItem = (uidv) => {
+  const inf = G.rerollInfo(uidv); if (!inf.ok) return inf;
+  const s = G.s, it = s.bag.find((x) => x && x.uid === uidv) || Object.values(s.equip).find((x) => x && x.uid === uidv);
+  G.removeItems('cons', 'reroll', inf.cost);
+  const before = { ...inf.stats }, after = rerollStats(it);
+  const txt = Object.entries(after).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' · ');
+  G.toast(`🔷 Re-rolled <b>${itemName(it)}</b>: ${txt}`, true);
+  track('reroll', { rarity: it.rarity, lvl: it.lvl, slot: it.slot, cost: inf.cost, from: Object.keys(before), to: Object.keys(after) });
+  if (inf.equipped) G.rebuildPlayer(); else G.recalc();
+  UI.bagChanged?.(); G.saveNow();
+  return { ok: true, before, after, cost: inf.cost };
+};
 // ---- salvage: gear -> Forge Shards (anywhere, from the bag). Locked / equipped never; precious items need {confirm:true}. ----
 const preciousItem = (it) => it.rarity === 'blue' || it.rarity === 'orange' || !!(it.unique || it.set || it.raid || it.pvp);
 G.salvageValue = (it) => {

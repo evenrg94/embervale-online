@@ -125,6 +125,11 @@ const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'
 const KNOWN_KNOBS = {
   raidResetGen: ['(internal) raid respawn counter', 'Bumped by the Respawn raid boss button.', 0, 1000, 1],
   dungeonResetGen: ['(internal) dungeon respawn counter', 'Bumped by the Respawn dungeon bosses button.', 0, 1000, 1],
+  rerollElite: ['Re-roll Stone: elite chance', 'Chance per elite kill to drop a Re-roll Stone (0.02 = 2%).', 0, 1, 0.005],
+  rerollBoss: ['Re-roll Stone: dungeon boss chance', 'Chance per dungeon boss kill (0.25 = 25%).', 0, 1, 0.01],
+  rerollRaid: ['Re-roll Stone: Vyrnax 2nd stone', 'Vyrnax always drops 1; this is the chance of a 2nd (0.5 = 50%).', 0, 1, 0.05],
+  rerollCostWhite: ['Re-roll cost: white', 'Stones per re-roll.', 1, 20, 1], rerollCostGreen: ['Re-roll cost: green', '', 1, 20, 1], rerollCostUnique: ['Re-roll cost: green unique', '', 1, 20, 1],
+  rerollCostBlue: ['Re-roll cost: blue', '', 1, 20, 1], rerollCostOrange: ['Re-roll cost: orange', '', 1, 20, 1],
   xpMult: ['XP multiplier', 'All XP gained. 1 = normal, 2 = double XP event.', 0, 10, 0.05],
   goldMult: ['Gold multiplier', 'Gold from monsters, quests and sales.', 0, 10, 0.05],
   dropMult: ['Drop multiplier', 'Item drop chances (gear, set pieces, boss jewels).', 0, 10, 0.05],

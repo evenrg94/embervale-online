@@ -291,7 +291,7 @@ export const enhTier = (it) => (it.rarity === 'green' && it.unique ? 'unique' : 
 // Gains for enhancement level idx (0-based) of THIS item: its own rarity range, its own primary stats.
 // Seeded by item id + level + stat, so the same item always gets the same gains for a level (no rerolling by swapping or failing).
 const hash32 = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0; };
-export function rollEnhGain(it, idx = (it.enhGains?.length || 0)) { const [lo, hi] = ENHANCE.statGain[enhTier(it)] || [1, 1], g = {}; for (const k of Object.keys(it.stats || {})) if (PRIM.includes(k)) g[k] = lo + (hash32(`${it.uid}|${idx}|${k}`) % (hi - lo + 1)); return g; }
+export function rollEnhGain(it, idx = (it.enhGains?.length || 0)) { const [lo, hi] = ENHANCE.statGain[enhTier(it)] || [1, 1], g = {}; for (const k of Object.keys(it.stats || {})) if (PRIM.includes(k)) g[k] = lo + (hash32(`${it.uid}|${idx}|${k}${it.rerolls ? '|' + it.rerolls : ''}`) % (hi - lo + 1)); return g; } // |rerolls: a re-roll also gives fresh gains
 export function enhGainsFor(it, n) { return Array.from({ length: Math.max(0, n || 0) }, (_, i) => rollEnhGain(it, i)); }
 // gains must match the item: one entry per +level, exactly its own primary stats, values inside its rarity's range
 export function enhGainsValid(it) {
@@ -315,6 +315,23 @@ export const baseOf = (it) => (it && it.type === 'gear' && (it.plus || it.enhGai
 export function withCarry(it, cur) { return cur && (cur.plus || 0) > (it.plus || 0) ? { ...it, plus: cur.plus, enhGains: (cur.enhGains || []).map((g) => ({ ...g })) } : it; }
 // convert a legacy +N into rolled gains (migration)
 export function migrateEnh(it) { if (!it || it.type !== 'gear') return false; if (enhGainsValid(it) && (it.enhGains || !it.plus)) return false; it.enhGains = enhGainsFor(it, it.plus || 0); return true; }
+// ---- re-roll (Re-roll Stone): new random set of primary stats, same count, each value fresh in its floor→cap slot ----
+// The item's existing floor/cap pairs (its generator's budget per stat position, biggest first) are kept and given to the new stats,
+// so every item type keeps its own drop rules. Damage/armor/Resist/block, buffs, set membership and the +level are untouched;
+// enhancement gains are re-derived for the new stats (seed includes it.rerolls).
+export function rerollStats(it) {
+  if (!it || it.type !== 'gear') return null;
+  const keys = Object.keys(it.stats || {}).filter((k) => PRIM.includes(k)); if (!keys.length) return null;
+  const slots = keys.map((k) => { const r = it.roll?.[k]; const f = r ? r[0] : it.stats[k]; return [f, r ? r[1] : Math.round(capOf(f, it.lvl))]; }).sort((a, b) => b[0] - a[0]);
+  const fresh = PRIM.slice().sort(() => Math.random() - 0.5).slice(0, keys.length);
+  for (const k of keys) { delete it.stats[k]; if (it.roll) delete it.roll[k]; }
+  it.roll ||= {};
+  fresh.forEach((k, i) => { const [f, c] = slots[i], u = Math.pow(Math.random(), GEAR_TUNE.rollSkew); it.stats[k] = Math.min(c, f + Math.floor(u * (c - f + 1))); it.roll[k] = [f, c]; });
+  pruneRoll(it);
+  it.rerolls = (it.rerolls || 0) + 1;
+  if (it.plus) it.enhGains = enhGainsFor(it, it.plus);
+  return { ...it.stats };
+}
 // rings: fill an empty ring slot first, else replace the weaker of the two (class score, or gear score without a class)
 export const eqSlotFor = (it, equip, cls, focus) => {
   if (it.slot !== 'ring') return it.slot;
