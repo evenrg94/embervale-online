@@ -300,6 +300,8 @@ export function statOf(it, k) {
 // all stat keys incl. gains (gains moved over from another item may add keys)
 export const statKeys = (it) => [...new Set([...Object.keys(it?.stats || {}), ...Object.keys(enhGainSum(it))])];
 // the item as it would be with the + level (and gains) carried over from the item it replaces (enhancement transfer)
+// the item with no enhancement (+0, no stat gains): upgrades are judged base stats vs base stats (owner, 12-13)
+export const baseOf = (it) => (it && it.type === 'gear' && (it.plus || it.enhGains?.length) ? { ...it, plus: 0, enhGains: [] } : it);
 export function withCarry(it, cur) { return cur && (cur.plus || 0) > (it.plus || 0) ? { ...it, plus: cur.plus, enhGains: (cur.enhGains || []).map((g) => ({ ...g })) } : it; }
 // convert a legacy +N into rolled gains (migration)
 export function migrateEnh(it) { if (!it || it.type !== 'gear' || !it.plus || it.enhGains) return false; it.enhGains = []; for (let i = 0; i < it.plus; i++) it.enhGains.push(rollEnhGain(it)); return true; }
