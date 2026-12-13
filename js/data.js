@@ -19,11 +19,12 @@ export const questXp = (lv, w) => sig3(xpToNext(lv) * w);
 
 // The owner's stat definitions (shown in the UI).
 export const STAT_DESC = {
-  str: 'Strength: increases physical attack damage (Fighters, Clerics, Archers).',
+  str: 'Strength: increases physical attack damage (Fighters, Clerics, Archers). Mage: +defense.',
   end: 'Endurance: increases HP and defense/armor (all classes).',
   dex: 'Dexterity: increases aim (hit chance) and evasion (all classes).',
+  // v0.15: off-class stats are never wasted (items.js OFF_STAT)
   spr: 'Spirit: increases MP and critical hit rate (all classes).',
-  int: 'Intelligence: increases magic damage (Mage only).',
+  int: 'Intelligence: increases magic damage (Mage). Other classes: +Resist and +MP.',
 };
 export const STAT_POINTS_PER_LEVEL = 5;
 // Skill points: +1 per level from level 2, +1 extra at levels 10/20/30.
@@ -49,7 +50,7 @@ export const CLASSES = {
     blurb: 'Holy mace and healing light. Hard to kill, steady damage.',
     base: { str: 11, end: 11, dex: 5, int: 4, spr: 12 }, grow: { str: 0.9, end: 0.9, dex: 0.3, int: 0.1, spr: 0.9 },
     suggest: { str: 2, end: 1, spr: 2 },
-    atkStat: 'str', skillStat: 'str', range: 3, speed: 1.2, atkMult: 0.82, spellMult: 0.8, hpMult: 1.05, mpMult: 0.8, critBonus: 0, armor: 'mail',
+    atkStat: 'str', skillStat: 'str', range: 3, speed: 1.2, atkMult: 0.82, spellMult: 0.8, hpMult: 1.2, defMult: 1.15, mpMult: 0.8, critBonus: 0, armor: 'mail',
     weapon: 'mace', head: 'coif',
   },
   archer: {
@@ -57,7 +58,7 @@ export const CLASSES = {
     blurb: 'Fast, nimble, deadly from range. High critical hits.',
     base: { str: 11, end: 9, dex: 15, int: 4, spr: 6 }, grow: { str: 1.0, end: 0.7, dex: 1.1, int: 0.1, spr: 0.4 },
     suggest: { str: 2, dex: 2, end: 1 },
-    atkStat: 'str', skillStat: 'str', range: 15, speed: 1.25, atkMult: 0.93, spellMult: 1.0, hpMult: 0.95, mpMult: 1.0, critBonus: 7, armor: 'leather',
+    atkStat: 'str', skillStat: 'str', range: 15, speed: 1.25, atkMult: 1.0, spellMult: 1.12, hpMult: 1.05, mpMult: 1.0, critBonus: 7, armor: 'leather',
     weapon: 'bow', head: 'hood',
   },
   mage: {
@@ -65,7 +66,7 @@ export const CLASSES = {
     blurb: 'Fragile but devastating. Fire, frost and arcane power.',
     base: { str: 4, end: 8, dex: 6, int: 16, spr: 11 }, grow: { str: 0.1, end: 0.6, dex: 0.4, int: 1.4, spr: 0.8 },
     suggest: { int: 3, spr: 1, end: 1 },
-    atkStat: 'int', skillStat: 'int', range: 14, speed: 1.35, atkMult: 0.76, spellMult: 0.88, hpMult: 0.88, mpMult: 1.35, critBonus: 0, armor: 'cloth',
+    atkStat: 'int', skillStat: 'int', range: 14, speed: 1.35, atkMult: 0.76, spellMult: 0.8, hpMult: 1.0, mpMult: 1.35, critBonus: 0, armor: 'cloth',
     weapon: 'staff', head: 'hat',
   },
 };
@@ -243,7 +244,7 @@ export const RAID_SHIELDS = { fighter: { name: 'Scaleguard of Vyrnax', model: 'r
 // (gt_<field>, wr_<rarity>_<field>, wt_<weapon type>, am_<class>, nw_<named key>_<dmg|st>) and
 // applyGearKnobs() (called by net.js after knobs load) writes them over these defaults.
 // Only newly generated items use the new numbers; items players already own keep their rolls.
-export const CLASS_ARMOR_MULT = { fighter: 1.4, cleric: 1.15, archer: 0.9, mage: 0.62 };
+export const CLASS_ARMOR_MULT = { fighter: 1.4, cleric: 1.15, archer: 1.0, mage: 0.75 }; // v0.15: archer 0.9->1.0, mage 0.62->0.75 (ranged were dying ~5x faster than fighters)
 export const GEAR_TUNE = {
   rollLevels: 5, rollSkew: 1.5, rollCapX: 2, // cap = value at item level + rollLevels (at most floor x rollCapX); skew 1 = even rolls
   wDmgBase: 6, wDmgLvl: 3.4, // weapon damage (green) = (base + lvl x perLvl) x 1.12 x rarity x weapon type
@@ -251,7 +252,7 @@ export const GEAR_TUNE = {
   coef1: 0.6, coef2: 0.45, coef3: 0.35, coef4: 0.3, // weapon/shield bonus stat n = lvl x coef(n) x rarity stat base
   ultraChance: 0.0005, // blue ultra-rare per kill from Lv18+ monsters (x5 elites)
   // accessories: base Resist = (resBase + lvl x resLvl) x slot x rarity res; Resist reduces magic damage by res / (res + resK x attacker lvl), max resCap
-  resBase: 3, resLvl: 1.2, resNeck: 1, resEar: 0.6, resRing: 0.5, resK: 8, resCap: 0.6,
+  resBase: 3, resLvl: 1.2, resNeck: 1, resEar: 0.6, resRing: 0.5, resK: 14, resCap: 0.6, aimLv: 4, aimDex: 1.2, hitBase: 0.84, hitUp: 0.35, hitDown: 0.6, hitMax: 0.95, hitMin: 0.3, mobEvaLv: 4, mobEvaBase: 8, intRes: 0.5, intMp: 3, strDef: 1, // v0.15 balance: resK 8->14 (cap reached later), aim per DEX 2->1.2, off-class stat conversions
   magicArmor: 0.5, // share of the armor reduction that still applies to magic hits
   accCoef: 0.32, // accessory primary-stat budget per item level for a green (x rarity 'st')
 };
@@ -275,10 +276,10 @@ export const FOCUSES = { pve: { name: 'PvE', desc: 'Kill speed and sustain: main
   pvp: { name: 'PvP', desc: 'Burst and survival: crit, HP, damage reduction, Resist vs skills, block.' },
   balanced: { name: 'Balanced', desc: 'A middle weighting of both.' } };
 export const BUILD_BASE = {
-  fighter: { str: 2.6, end: 1.7, dex: 0.8, spr: 0.3, int: 0, dmg: 1.6, armor: 0.7, res: 0.5, block: 0.8, crit: 1.0, critDmg: 0.4, atkSpd: 1.8, dmgPct: 1.9, dr: 1.5, hpPct: 1.3, mpPct: 0.2, hpRegen: 0.5, mpRegen: 0.4 },
-  cleric: { str: 2.0, spr: 2.0, end: 1.6, dex: 0.5, int: 0, dmg: 1.3, armor: 0.6, res: 0.6, block: 0.8, crit: 0.9, critDmg: 0.3, atkSpd: 1.4, dmgPct: 1.5, dr: 1.5, hpPct: 1.3, mpPct: 0.6, hpRegen: 0.7, mpRegen: 1.0 },
-  archer: { str: 2.4, dex: 2.0, end: 1.1, spr: 0.4, int: 0, dmg: 1.5, armor: 0.5, res: 0.5, block: 0, crit: 1.4, critDmg: 0.7, atkSpd: 1.8, dmgPct: 1.9, dr: 1.3, hpPct: 1.1, mpPct: 0.3, hpRegen: 0.4, mpRegen: 0.5 },
-  mage: { int: 2.8, spr: 1.4, end: 1.2, dex: 0.4, str: 0, dmg: 1.6, armor: 0.4, res: 0.7, block: 0, crit: 1.0, critDmg: 0.4, atkSpd: 1.2, dmgPct: 2.0, dr: 1.4, hpPct: 1.2, mpPct: 0.8, hpRegen: 0.4, mpRegen: 1.2 },
+  fighter: { str: 2.6, end: 1.7, dex: 0.8, spr: 0.3, int: 0.4, dmg: 1.6, armor: 0.7, res: 0.5, block: 0.8, crit: 1.0, critDmg: 0.4, atkSpd: 1.8, dmgPct: 1.9, dr: 1.5, hpPct: 1.3, mpPct: 0.2, hpRegen: 0.5, mpRegen: 0.4 },
+  cleric: { str: 2.0, spr: 2.0, end: 1.6, dex: 0.5, int: 0.4, dmg: 1.3, armor: 0.6, res: 0.6, block: 0.8, crit: 0.9, critDmg: 0.3, atkSpd: 1.4, dmgPct: 1.5, dr: 1.5, hpPct: 1.3, mpPct: 0.6, hpRegen: 0.7, mpRegen: 1.0 },
+  archer: { str: 2.4, dex: 2.0, end: 1.1, spr: 0.4, int: 0.4, dmg: 1.5, armor: 0.5, res: 0.5, block: 0, crit: 1.4, critDmg: 0.7, atkSpd: 1.8, dmgPct: 1.9, dr: 1.3, hpPct: 1.1, mpPct: 0.3, hpRegen: 0.4, mpRegen: 0.5 },
+  mage: { int: 2.8, spr: 1.4, end: 1.2, dex: 0.4, str: 0.4, dmg: 1.6, armor: 0.4, res: 0.7, block: 0, crit: 1.0, critDmg: 0.4, atkSpd: 1.2, dmgPct: 2.0, dr: 1.4, hpPct: 1.2, mpPct: 0.8, hpRegen: 0.4, mpRegen: 1.2 },
 };
 export const BUILD_MISC = { move: 0.5, xpPct: 0.5, goldPct: 0.2 }; // same for every class/focus
 // weight categories (main = the class attack stat)
@@ -303,7 +304,7 @@ export function rebuildBuildWeights() {
     for (const [f, M] of Object.entries(BUILD_FOCUS)) {
       const W = { ...BUILD_MISC };
       for (const [k, v] of Object.entries(B)) {
-        const cat = k === CLASSES[cls].atkStat ? 'offense' : k === 'spr' && cls === 'cleric' ? 'support' : BUILD_CAT[k] || 'offense';
+        const cat = k === CLASSES[cls].atkStat ? 'offense' : k === 'spr' && cls === 'cleric' ? 'support' : k === 'int' && cls !== 'mage' ? 'resist' : k === 'str' && cls === 'mage' ? 'defense' : BUILD_CAT[k] || 'offense';
         W[k] = Math.round(v * (M[cat] ?? 1) * 100) / 100;
       }
       BUILD_WEIGHTS[cls][f] = W;
@@ -466,7 +467,7 @@ export const ENHANCE = {
   chance: [1, 0.95, 0.9, 0.8, 0.7, 0.55, 0.45, 0.35, 0.25, 0.15], // to reach +1..+10
   perLevel: 0.07, // +7% weapon damage / armor / block / Resist per +
   // each + also adds a flat rolled amount to EVERY primary stat on the item (stored per level in item.enhGains), by rarity [min, max]. Knobs eg_<rarity>_<min|max>.
-  statGain: { white: [1, 1], green: [2, 2], unique: [2, 3], blue: [3, 4], orange: [5, 6] },
+  statGain: { white: [0, 1], green: [1, 1], unique: [1, 2], blue: [1, 2], orange: [2, 3] }, // v0.15 balance (was 1/2/2-3/3-4/5-6): +10 roughly doubles an item's stats instead of tripling them
   dropOnFailFrom: 7, // failing at +7 and up loses one level
   gold: (it) => Math.round((it.lvl * 14 + 30) * (it.plus + 1) * (it.rarity === 'blue' ? 1.6 : 1)),
   shards: (it) => it.plus + 1,
@@ -787,9 +788,9 @@ export const PROMOTIONS = {
 export const classTitle = (s) => (s && s.promo > 0 ? PROMOTIONS[s.cls]?.[s.promo - 1]?.name : null) || CLASSES[s?.cls]?.name || '';
 // Fighter weapon styles (item.wtype on fighter weapons; promotion lets the Gladiator pick one)
 export const WEAPON_TYPES = {
-  sword_shield: { name: 'Sword & Shield', dmg: 0.9, desc: 'One-handed sword: equip a shield in the off-hand for armor and block chance.' },
-  greatsword: { name: 'Greatsword', dmg: 1.05, crit: 3, desc: 'Balanced two-hander: +3% critical chance.' },
-  greataxe: { name: 'Greataxe', dmg: 1.18, spd: 1.12, desc: 'Highest damage, 12% slower swings.' },
+  sword_shield: { name: 'Sword & Shield', dmg: 0.75, desc: 'One-handed sword: equip a shield in the off-hand for armor and block chance.' },
+  greatsword: { name: 'Greatsword', dmg: 1.05, crit: 7, desc: 'Balanced two-hander: +7% critical chance.' },
+  greataxe: { name: 'Greataxe', dmg: 1.4, spd: 1.12, desc: 'Highest damage, 12% slower swings.' },
 };
 // QUEST_XP_SCALE tunes the quest share of total XP to ~33% (see tools/pacing.md)
 export const QUEST_XP_SCALE = 0.46;

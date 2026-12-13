@@ -321,9 +321,7 @@ function spawnRival() {
   const cls = pick(Object.keys(D.CLASSES));
   const lvl = rivalLevel();
   const mesh = buildHero({ ...rivalLook(cls, lvl), gender: Math.random() < 0.5 ? 'f' : 'm' });
-  const alloc = {}; for (const [k, v] of Object.entries(D.CLASSES[cls].suggest)) alloc[k] = v * (lvl - 1);
-  const fake = computeStats({ cls, level: lvl, equip: {}, alloc, promo: lvl > D.PROMO_CAP_LVL ? 1 : 0 });
-  const st = { maxHp: Math.round(fake.maxHp * 1.6), dmg: Math.round(fake.atk * 1.15 + lvl * 3), def: Math.round(lvl * 6), speed: 6, atkCd: D.CLASSES[cls].speed, range: D.CLASSES[cls].range > 5 ? 12 : 2.8, aggro: 17, aim: fake.aim, eva: fake.eva };
+  const st = rivalStats(cls, lvl);
   const name = pick(D.RIVAL_NAMES) + (Math.random() < 0.4 ? randi(1, 99) : '');
   const ent = { kind: 'rival', cls, name, lvl, st, mesh, pos: mesh.position, yaw: 0, hp: st.maxHp, maxHp: st.maxHp, home: { x: 0, z: -15, r: 60 }, atkT: 1, wanderT: 0, skillT: rand(4, 8), anim: { t: 0, atk: 0 }, stun: 0, root: 0, def: { name } };
   placeInHome(ent);
@@ -332,6 +330,21 @@ function spawnRival() {
 }
 
 // AI rivals: same bracket as the hero (match making), level hero ±2 inside the bracket, a rank title on the nameplate
+// v0.15: rivals are "geared" to the hero's own power (knob pvpRivalPct, default 0.85 ± 0.1 per rival), with class shape
+// (a rival mage has less HP/defense than a rival fighter). The floor is the old ungeared rival. Warfront NPCs are a stand-in
+// for real players: knob warfrontRivals sets how many spawn (0 = none, for when live players arrive).
+const RIVAL_SHAPE = { fighter: { hp: 1, def: 1, atk: 1 }, cleric: { hp: 0.8, def: 0.83, atk: 0.85 }, archer: { hp: 0.55, def: 0.6, atk: 1 }, mage: { hp: 0.55, def: 0.55, atk: 1.1 } };
+function rivalStats(cls, lvl) {
+  const alloc = {}; for (const [k, v] of Object.entries(D.CLASSES[cls].suggest)) alloc[k] = v * (lvl - 1);
+  const fake = computeStats({ cls, level: lvl, equip: {}, alloc, promo: lvl > D.PROMO_CAP_LVL ? 1 : 0 });
+  const h = G.st, me = RIVAL_SHAPE[G.s.cls] || RIVAL_SHAPE.fighter, R = RIVAL_SHAPE[cls], pct = Math.max(0.1, knobOr('pvpRivalPct', 0.85) + rand(-0.1, 0.1));
+  const lvF = 1 + 0.03 * (lvl - G.s.level); // a level above you is a little stronger
+  const crit = 1 + Math.min(60, h.crit) / 100 * (h.critDmg / 100 - 1), amp = (1 + h.dmgPct / 100) * crit; // rivals carry your gear buffs too
+  return { maxHp: Math.round(Math.max(fake.maxHp * 1.6, h.maxHp * pct * R.hp / me.hp * lvF)), dmg: Math.round(Math.max(fake.atk * 1.15 + lvl * 3, h.atk * pct * R.atk / me.atk * amp * lvF)),
+    def: Math.round(Math.max(lvl * 6, h.def * pct * R.def / me.def)), speed: 6, atkCd: D.CLASSES[cls].speed, range: D.CLASSES[cls].range > 5 ? 12 : 2.8, aggro: 17,
+    aim: Math.round(Math.max(fake.aim, h.aim * pct)), eva: Math.round(Math.max(fake.eva, h.eva * pct)), res: Math.round((h.res || 0) * pct) };
+}
+G.rivalStats = rivalStats;
 function rivalLevel() { const b = bracketDef(bracketOf(G.s.level)); return clamp(G.s.level + randi(-2, 2), b.min, b.max); }
 function rivalRank() { const R = honorRanks(), w = [30, 28, 20, 12, 7, 3]; let x = Math.random() * 100; for (let i = 0; i < R.length; i++) { x -= w[i] || 1; if (x <= 0) return R[i][1]; } return R[0][1]; }
 function rivalPlate(e) {
@@ -845,7 +858,8 @@ G.loadZone = (key, at) => {
     });
     G.bossKey = Z.boss.key; trySpawnBoss();
   } else G.bossKey = null;
-  if (Z.rivals) for (let i = 0; i < Z.rivals; i++) spawnRival();
+  const nRiv = Z.rivals ? Math.round(knobOr('warfrontRivals', Z.rivals)) : 0;
+  for (let i = 0; i < nRiv; i++) spawnRival();
   G.sunDir = null; dayT = 0;
   UI.onZone();
   G.toast(`${Z.name}<br><span style="font-size:13px;color:#cdb">Level ${Z.lvl}${Z.safe ? ' · Safe zone' : Z.pvp ? ' · PvP: rivals attack on sight' : ''}</span>`, true);
@@ -1075,7 +1089,9 @@ function applyEffects(e, sk, pow) {
 G.oneHitOn = () => !!G.settings?.oneHit && Net.role === 'owner';
 function hurtEnemy(e, amount, o = {}) {
   if (!e || e.dead) return;
-  const red = e.st.def / (e.st.def + 50 + 10 * G.s.level);
+  const pvp = e.kind === 'rival';
+  const red = pvp ? e.st.def / (e.st.def + 40 + knobOr('pvpArmorK', 20) * G.s.level) : e.st.def / (e.st.def + 50 + 10 * G.s.level);
+  if (pvp) amount *= knobOr('pvpDmgMult', 1);
   const brk = debuffVal(e, 'brk');
   let dmg = Math.max(1, Math.round(amount * (1 - red) * (1 + brk)));
   if (G.oneHitOn()) dmg = Math.max(dmg, Math.ceil(e.hp)); // owner test tool (admin portal owner only)
@@ -1124,7 +1140,9 @@ function hurtPlayer(raw, src, o = {}) {
   const lv = src?.lvl || G.s.level;
   if (src && src.debuffs) raw *= 1 - debuffVal(src, 'weaken');
   // physical: armor. magic (caster monsters, monster/boss skills & telegraphs, rival skills): part of armor + Resist (accessories)
-  const armorRed = G.st.def / (G.st.def + 40 + 14 * lv);
+  const pvp = src?.kind === 'rival'; // PvP: armor counts less, damage multiplier (v0.15)
+  const armorRed = G.st.def / (G.st.def + 40 + (pvp ? knobOr('pvpArmorK', 20) : 14) * lv);
+  if (pvp) raw *= knobOr('pvpDmgMult', 1);
   const mit = o.magic ? (1 - armorRed * D.GEAR_TUNE.magicArmor) * (1 - resistRed(G.st.res || 0, lv)) : 1 - armorRed;
   let dmg = raw * mit * (1 - G.st.dr / 100) * (1 - Math.min(0.7, buffSum('dr')));
   dmg = Math.max(1, Math.round(dmg * rand(0.9, 1.1)));
@@ -1541,7 +1559,7 @@ G.useItem = (key) => {
   if (c.lvl > G.s.level) { G.toast(`Requires level ${c.lvl}`); return; }
   if (c.recall) { if (G.s.zone === 'town') { G.toast('You are already in Thornwick.'); return; } G.removeItems('cons', key, 1); G.toast('The scroll crumbles to ash…'); G.after(0.8, () => G.travel('town', D.ZONES.town.spawn)); UI.bagChanged(); return; }
   if (G.potCd > now()) return;
-  G.potCd = now() + 1;
+  G.potCd = now() + (G.Z?.pvp ? knobOr('pvpPotCd', 8) : 1); // v0.15: PvP potion cooldown
   G.removeItems('cons', key, 1);
   if (c.hp) { const h = Math.min(c.hp, p.maxHp - p.hp); p.hp += h; floater(p.pos, '+' + Math.round(h), 'heal'); burst(p.pos, 0xff6a6a, 6, 2); }
   if (c.mp) { const m = Math.min(c.mp, p.maxMp - p.mp); p.mp += m; floater(p.pos, '+' + Math.round(m), 'mp'); burst(p.pos, 0x6a9aff, 6, 2); }
@@ -1572,7 +1590,7 @@ function updateEnemy(e, dt, t) {
     if (e.deadT > 2.5) e.mesh.visible = false;
     if (e.respawnAt && now() >= e.respawnAt) {
       e.dead = false; e.hp = e.maxHp; e.respawnAt = 0; e.target = null; e.returning = false; e.stun = e.root = 0; e.silence = 0; e.debuffs = []; e.aggroPt = null;
-      if (e.kind === 'rival') { e.lvl = rivalLevel(); e.rank = rivalRank(); rivalPlate(e); }
+      if (e.kind === 'rival') { e.lvl = rivalLevel(); e.st = rivalStats(e.cls, e.lvl); e.maxHp = e.hp = e.st.maxHp; e.rank = rivalRank(); rivalPlate(e); }
       placeInHome(e); e.mesh.visible = true; e.mesh.userData.body.rotation.z = 0; e.mesh.userData.body.position.y = 0;
     }
     return;
@@ -2387,7 +2405,7 @@ G.rerollItem = (uidv) => {
   const inf = G.rerollInfo(uidv); if (!inf.ok) return inf;
   const s = G.s, it = s.bag.find((x) => x && x.uid === uidv) || Object.values(s.equip).find((x) => x && x.uid === uidv);
   G.removeItems('cons', 'reroll', inf.cost);
-  const before = { ...inf.stats }, after = rerollStats(it);
+  const before = { ...inf.stats }, after = rerollStats(it, s.cls);
   const txt = Object.entries(after).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' · ');
   G.toast(`🔷 Re-rolled <b>${itemName(it)}</b>: ${txt}`, true);
   track('reroll', { rarity: it.rarity, lvl: it.lvl, slot: it.slot, cost: inf.cost, from: Object.keys(before), to: Object.keys(after) });
@@ -2910,7 +2928,7 @@ function tick() {
   if (G.buffs.length) { const before = G.buffs.length; G.buffs = G.buffs.filter((b) => b.until > tn); if (before !== G.buffs.length) UI.renderBuffs(); }
   // regen
   if (!p.dead) {
-    const oc = inCombat() ? 1 : 3;
+    const oc = inCombat() ? (G.Z?.pvp ? knobOr('pvpRegenMult', 0.25) : 1) : 3; // v0.15: regen cut in PvP combat
     p.hp = Math.min(p.maxHp, p.hp + (st.hpRegen * oc + p.maxHp * buffSum('regen')) * dt);
     p.mp = Math.min(p.maxMp, p.mp + st.mpRegen * (inCombat() ? 1 : 2.5) * dt);
     if (G.Z.safe) { p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.05 * dt); p.mp = Math.min(p.maxMp, p.mp + p.maxMp * 0.05 * dt); }
