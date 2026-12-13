@@ -2,6 +2,16 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-13 — v0.15.0: Stat balance pass
+- **Enhancement stat gains reduced**: each + now adds orange 2–3, blue 1–2, unique 1–2, green 1, white 0–1 to every stat on the item (was 5–6 / 3–4 / 2–3 / 2 / 1). Existing gear is recalculated on load. Base rolls, weapon type and stat points matter again.
+- **Every stat is useful**: INT on a Fighter, Cleric or Archer now gives Resist and MP; STR on a Mage gives defense. Re-rolls and new jewelry/weapons avoid your class's off-stat.
+- **Dexterity and misses matter**: new hit model — equal aim vs evasion hits 84% of the time; DEX raises aim (1.2 per point) and evasion, up to a 95% hit cap. Monsters dodge more, and DEX builds dodge noticeably more monster and raid hits.
+- **PvP (Warfront)**: potions have an 8 s cooldown, HP regen in combat is 25% of normal, and armor blocks less of PvP damage. Same-gear fighter duels now last about 20 seconds instead of never ending.
+- **Warfront rivals are geared to you**: rival NPCs now have about 85% (±10%) of your HP, attack and defense, shaped by their class. (Placeholder for real players — the admin can turn them off.)
+- **Class tuning**: Cleric +15% HP and +15% defense. Archer more damage, HP and armor. Mage less spell damage, more HP and armor. Greataxe is the hardest hitter again (1.4x), greatsword gets +7% crit, sword & shield trades damage for its shield. Resist reaches its cap later.
+- **Vyrnax**: 1.6M health to match the new stat levels (solo kill about 10 minutes with near-perfect play).
+  - Admin knobs: pvpPotCd, pvpRegenMult, pvpArmorK, pvpDmgMult, pvpRivalPct, warfrontRivals; gt_aimLv/aimDex/hitBase/hitUp/hitDown/hitMax/hitMin/mobEvaLv/mobEvaBase/intRes/intMp/strDef.
+
 ## 2026-12-13 — v0.14.2: Raid potion cooldown
 - Potion cooldown in the Cinder Caldera is now 6 seconds (was 8).
 

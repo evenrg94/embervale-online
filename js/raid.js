@@ -61,7 +61,7 @@ const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const knob = (k, def) => C.knob(k, def);
 export const K = { // live-tunable (Net.knobs / game_knobs), defaults = shipped tuning
   hpMult: () => knob('raidHpMult', 1), dmgMult: () => knob('raidDmgMult', 1), magicMult: () => knob('raidMagicMult', 1.15), perMember: () => knob('raidHpPerMember', 0.25), defMult: () => knob('raidDefMult', 1.5),
-  baseHp: () => knob('raidBaseHp', 1000000), baseRaw: () => knob('raidBaseRaw', 2000), // owner 12-13 tuning: 2x the old HP, 1.25x the old damage
+  baseHp: () => knob('raidBaseHp', 1600000), baseRaw: () => knob('raidBaseRaw', 2000), // v0.15 balance: 1.6M HP (stat squish; solo kill ~10 min, ~40% with near-perfect play)
   periodMin: () => knob('raidPeriodMin', 120), respawnH: () => knob('raidRespawnH', 24), despawnMin: () => knob('raidDespawnMin', 20), warnMin: () => knob('raidWarnMin', 15), offsetMin: () => knob('raidOffsetMin', 0),
   enrageMin: () => knob('raidEnrageMin', 18), potCd: () => knob('raidPotCd', 6), recGsPct: () => knob('raidRecGsPct', 1), lootMult: () => knob('raidLootMult', 1),
 };

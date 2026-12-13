@@ -13,6 +13,8 @@ export const isAcc = (slot) => ACC.includes(slot);
 const ARMOR_MULT = CLASS_ARMOR_MULT; // live-tunable (data.js GEAR_TUNE / admin Gear tab)
 const SLOT_ARMOR = { top: 1, pants: 0.75, boots: 0.5, helmet: 0.6 };
 // Class stat focus for gear rolls (first two weigh more).
+// each class's off-class stat (v0.15: converts into something useful instead of doing nothing; re-rolls / 4-stat rolls avoid it)
+export const OFF_STAT = { fighter: 'int', cleric: 'int', archer: 'int', mage: 'str' };
 export const PRIMARY = { fighter: ['str', 'end', 'dex'], cleric: ['str', 'spr', 'end'], archer: ['str', 'dex', 'end'], mage: ['int', 'spr', 'end'] };
 const primPick = (cls) => { const P = PRIMARY[cls]; const r = Math.random(); return r < 0.42 ? P[0] : r < 0.8 ? P[1] : P[2]; };
 
@@ -76,7 +78,7 @@ export const isShield = (it) => !!it && it.slot === 'offhand';
 function weaponStats(it, cls, R, pool) {
   const n = randi(R.n[0], R.n[1]); if (!n) return;
   const P = (pool || PRIMARY[cls] || STATS).slice(), rest = STATS.filter((k) => !P.includes(k));
-  const order = [...P.slice(0, 2).sort(() => Math.random() - 0.5), ...P.slice(2), ...rest.sort(() => Math.random() - 0.5)];
+  const order = [...P.slice(0, 2).sort(() => Math.random() - 0.5), ...P.slice(2), ...rest.filter((k) => k !== OFF_STAT[cls]).sort(() => Math.random() - 0.5), ...rest.filter((k) => k === OFF_STAT[cls])];
   for (let i = 0; i < n; i++) it.stats[order[i]] = it.lvl * statCoef(i) * R.st;
 }
 
@@ -146,7 +148,7 @@ export function genAccessory(slot, rarity = 'white', lvl = 1, cls, opts = {}) {
   it.res = resistAt(lvl, slot, tier);
   if (opts.stats) Object.assign(it.stats, opts.stats);
   else {
-    const n = randi(A.nMin, A.nMax), P = cls ? PRIMARY[cls] : [], pool = [...P.slice(0, 2), ...STATS.filter((k) => !P.slice(0, 2).includes(k)).sort(() => Math.random() - 0.5)];
+    const n = randi(A.nMin, A.nMax), P = cls ? PRIMARY[cls] : [], pool = [...P.slice(0, 2), ...STATS.filter((k) => !P.slice(0, 2).includes(k) && k !== OFF_STAT[cls]).sort(() => Math.random() - 0.5), ...(OFF_STAT[cls] ? [OFF_STAT[cls]] : [])];
     const order = cls ? pool : STATS.slice().sort(() => Math.random() - 0.5), wsum = STAT_W.slice(0, n).reduce((a, b) => a + b, 0) || 1;
     for (let i = 0; i < n; i++) it.stats[order[i]] = lvl * GEAR_TUNE.accCoef * 2 * A.st * STAT_W[i] / wsum; // total budget = 2 x accCoef x st x lvl (green 0.64·lvl), split over n stats
   }
@@ -319,11 +321,12 @@ export function migrateEnh(it) { if (!it || it.type !== 'gear') return false; if
 // The item's existing floor/cap pairs (its generator's budget per stat position, biggest first) are kept and given to the new stats,
 // so every item type keeps its own drop rules. Damage/armor/Resist/block, buffs, set membership and the +level are untouched;
 // enhancement gains are re-derived for the new stats (seed includes it.rerolls).
-export function rerollStats(it) {
+export function rerollStats(it, cls) {
   if (!it || it.type !== 'gear') return null;
   const keys = Object.keys(it.stats || {}).filter((k) => PRIM.includes(k)); if (!keys.length) return null;
   const slots = keys.map((k) => { const r = it.roll?.[k]; const f = r ? r[0] : it.stats[k]; return [f, r ? r[1] : Math.round(capOf(f, it.lvl))]; }).sort((a, b) => b[0] - a[0]);
-  const fresh = PRIM.slice().sort(() => Math.random() - 0.5).slice(0, keys.length);
+  const avoid = OFF_STAT[cls || it.cls] || null, pool = PRIM.filter((k) => !(avoid && keys.length < PRIM.length && k === avoid));
+  const fresh = pool.slice().sort(() => Math.random() - 0.5).slice(0, keys.length);
   for (const k of keys) { delete it.stats[k]; if (it.roll) delete it.roll[k]; }
   it.roll ||= {};
   fresh.forEach((k, i) => { const [f, c] = slots[i], u = Math.pow(Math.random(), GEAR_TUNE.rollSkew); it.stats[k] = Math.min(c, f + Math.floor(u * (c - f + 1))); it.roll[k] = [f, c]; });
@@ -359,9 +362,11 @@ export function setInfo(equip, cls) {
 
 // ---------- hit / miss ----------
 // Chance that an attack with `aim` lands on a defender with `eva` (5%..98%).
-export const hitChance = (aim, eva) => { const r = (aim - eva) / (aim + eva + 10); return clamp(0.85 + (r > 0 ? 0.6 : 0.9) * r, 0.05, 0.98); };
+// v0.15 hit model (owner: misses should matter in PvE and PvP): equal aim/eva = 84% hit; ~1.9x aim reaches the 95% cap;
+// half the aim = ~60%. Knobs gt_hitBase / hitUp / hitDown / hitMax / hitMin, mob evasion gt_mobEvaLv / mobEvaBase.
+export const hitChance = (aim, eva) => { const T = GEAR_TUNE, r = (aim - eva) / (aim + eva + 10); return clamp((T.hitBase ?? 0.84) + (r > 0 ? T.hitUp ?? 0.35 : T.hitDown ?? 0.6) * r, T.hitMin ?? 0.3, T.hitMax ?? 0.95); };
 export const mobAim = (lv) => Math.round(lv * 5.4 + 10);
-export const mobEva = (lv) => Math.round(lv * 2.9 + 6);
+export const mobEva = (lv) => Math.round(lv * (GEAR_TUNE.mobEvaLv ?? 4) + (GEAR_TUNE.mobEvaBase ?? 8));
 // (mob aim/eva roughly match a same-level hero with no DEX investment)
 
 // ---------- skills ----------
@@ -442,19 +447,22 @@ export function computeStats(s) {
   const st = {};
   STATS.forEach((k) => { st[k] = base[k] + (alloc[k] || 0) + gearStats[k] + (P?.bonus?.[k] || 0); });
   // Owner's definitions: STR physical dmg · END HP+defense · DEX aim+evasion · SPR MP+crit · INT magic dmg (mage)
-  const aim = Math.round(lv * 3 + st.dex * 2 + (pas.aim || 0));
+  // v0.15 balance: aim 1.2 per DEX (was 2) so evasion still matters against geared attackers (knob statAimDex)
+  const aim = Math.round(lv * (GEAR_TUNE.aimLv ?? 4) + st.dex * (GEAR_TUNE.aimDex ?? 1.2) + (pas.aim || 0));
+  const off = OFF_STAT[s.cls], offV = off ? st[off] : 0; // off-class stat: INT (non-mage) -> Resist + MP, STR (mage) -> defense
+  if (off === 'int') res += offV * (GEAR_TUNE.intRes ?? 0.5);
   const eva = Math.round(lv * 2 + st.dex * 1.0 + (pas.eva || 0));
   const out = {
     ...st, base, alloc: { ...alloc }, gearStats, buff, pas, armor: Math.round(armor), weapon: Math.round(weapon), setRank: si.skillRank, sets: si, bonusSets: bonusSetInfo(s.equip),
     maxHp: Math.round((80 + st.end * 12 + lv * 10) * C.hpMult * (1 + buff.hpPct / 100)),
-    maxMp: Math.round((30 + lv * 4 + st.spr * 7) * (C.mpMult || 1) * (1 + buff.mpPct / 100)),
+    maxMp: Math.round((30 + lv * 4 + st.spr * 7 + (off === 'int' ? offV * (GEAR_TUNE.intMp ?? 3) : 0)) * (C.mpMult || 1) * (1 + buff.mpPct / 100)),
     atk: Math.round((weapon + st[C.atkStat] * 1.6) * C.atkMult),
     spell: Math.round((weapon + st[C.skillStat] * 1.8) * (C.spellMult || 1)),
     heal: Math.round((st.spr * 3 + lv * 4) * (1 + (pas.healPct || 0) / 100)),
     crit: Math.min(60, 5 + (C.critBonus || 0) + st.spr * 0.08 + buff.crit),
     critDmg: 150 + buff.critDmg,
     res: Math.round(res), resPct: Math.round(Math.min(GEAR_TUNE.resCap, res / (res + GEAR_TUNE.resK * lv)) * 1000) / 10, // vs a same-level attacker
-    def: Math.round((armor + st.end * 1.0) * (1 + (pas.defPct || 0) / 100 + (W?.def || 0))),
+    def: Math.round((armor + st.end * 1.0 + (off === 'str' ? offV * (GEAR_TUNE.strDef ?? 1) : 0)) * (1 + (pas.defPct || 0) / 100 + (W?.def || 0)) * (C.defMult || 1)),
     block: offOk(s.equip.offhand) ? Math.round((s.equip.offhand.block || 0) * enhMul(s.equip.offhand) * 10) / 10 : 0, shield: !!offOk(s.equip.offhand), twoHand: isTwoHanded(s.equip.weapon), wtype, promo: s.promo || 0,
     dr: Math.min(40, buff.dr),
     dmgPct: buff.dmgPct,
@@ -518,10 +526,10 @@ export function mobStats(def, lv, zoneKind) {
 
 // ---------- class-weighted item score (upgrade checks, bulk sell, auto-play selling) ----------
 export const CLASS_STAT_WEIGHTS = {
-  fighter: { str: 2, end: 1.6, dex: 0.7, spr: 0.3, int: 0 },
-  cleric: { str: 1.6, spr: 1.5, end: 1.3, dex: 0.4, int: 0.1 },
-  archer: { dex: 1.7, str: 1.8, end: 0.7, spr: 0.4, int: 0 },
-  mage: { int: 2.1, spr: 1.5, end: 0.7, dex: 0.4, str: 0 },
+  fighter: { str: 2, end: 1.6, dex: 0.7, spr: 0.3, int: 0.3 },
+  cleric: { str: 1.6, spr: 1.5, end: 1.3, dex: 0.4, int: 0.3 },
+  archer: { dex: 1.7, str: 1.8, end: 0.7, spr: 0.4, int: 0.3 },
+  mage: { int: 2.1, spr: 1.5, end: 0.7, dex: 0.4, str: 0.3 },
 };
 const BUFF_W = { crit: 6, critDmg: 1.2, hpPct: 4, mpPct: 2, atkSpd: 5, move: 2, dmgPct: 7, dr: 6, hpRegen: 3, mpRegen: 4, xpPct: 1.5, goldPct: 0.5 };
 // focus: 'pve' | 'pvp' | 'balanced' (default) -> data.js BUILD_WEIGHTS[cls][focus] (tools/DESIGN-builds.md)
