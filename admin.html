@@ -122,12 +122,41 @@ let I = {}, DG = {};
 try { DG = await import('./js/diag.js'); } catch (e) { console.warn('diag.js not loaded', e); }
 try { I = await import('./js/items.js'); } catch (e) { console.warn('items.js not loaded', e); }
 const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear'], ['diag', 'Diagnostics']];
+// what a knob value actually means in the game ("effect" line in the Tuning tab)
+const pctS = (v) => `${+(v * 100).toFixed(2)}%`;
+const KNOB_EFFECT = {
+  raidHpMult: (v) => `Vyrnax HP: ${num(Math.round(1e6 * v))} solo (+25% per extra member)`,
+  raidDmgMult: (v) => `Boss hits: ${+(1.25 * v).toFixed(2)}× the original boss (base hit ${num(Math.round(2000 * v))})`,
+  raidDefMult: (v) => `Boss defense: ${+v.toFixed(2)}× the original`,
+  raidMagicMult: (v) => `Breath/meteor/pylon hits: ×${+v.toFixed(2)} on top of boss damage`,
+  raidEnrageMin: (v) => `Hard enrage after ${v} min (${Math.round(v * 60)} s)`,
+  raidHpPerMember: (v) => `Party of 4: ${num(Math.round(1e6 * (1 + 3 * v)))} HP at Boss HP × 1`,
+  raidRespawnH: (v) => `Vyrnax wakes ${v} h after each kill`,
+  raidWarnMin: (v) => `Warning ${v} min before he wakes`,
+  raidPotCd: (v) => `One potion every ${v} s in the caldera`,
+  raidRecGsPct: (v) => `Recommended gear score ×${+v.toFixed(2)}`,
+  raidLootMult: (v) => `3rd raid drop chance: ${pctS(Math.min(1, 0.4 * v))}`,
+  compSkill: (v) => `Companions react in time ${pctS(v)} of the time`,
+  compDmgMult: (v) => `Companion damage ×${+v.toFixed(2)}`,
+  compHpMult: (v) => `Companion HP ×${+v.toFixed(2)}`,
+  compGearPlus: (v) => `Companions wear +${Math.round(v)} gear`,
+  compCostMult: (v) => `Hire at Lv 35: ${num(Math.round((20 + 0.6 * 35 * 35) * v))}g each`,
+  compContractMin: (v) => `Contracts last ${v} min`,
+  rerollElite: (v) => `Elites: ${pctS(v)} per kill (about 1 in ${v > 0 ? num(Math.round(1 / v)) : '∞'})`,
+  rerollBoss: (v) => `Dungeon bosses: ${pctS(v)} per kill`,
+  rerollRaid: (v) => `Vyrnax: 1 stone + ${pctS(v)} chance of a 2nd`,
+  xpMult: (v) => `${pctS(v)} XP`, goldMult: (v) => `${pctS(v)} gold`, dropMult: (v) => `${pctS(v)} item drop chances`,
+  bossRespawnMult: (v) => `Dungeon bosses respawn in ${Math.round(15 * v)}–${Math.round(20 * v)} min`,
+  enhProtectMult: (v) => `Protection costs ${+v.toFixed(2)}× the strike's gold`,
+  salvageMult: (v) => `Lv 20 green salvages for ${Math.round(3.5 * 0.5 * v)} shards`,
+};
+const knobEffect = (k, v) => { const f = KNOB_EFFECT[k]; if (!f || v === '' || v == null || !isFinite(+v)) return ''; try { return f(+v); } catch { return ''; } };
 const KNOWN_KNOBS = {
-  raidHpMult: ['Raid: boss HP ×', 'Vyrnax health multiplier. 1 = 1.5M base (3× the old boss); 0.67 ≈ 1M; 0.33 ≈ the old 500k.', 0.1, 5, 0.05, 1],
-  raidDmgMult: ['Raid: boss damage ×', 'All of Vyrnax\'s hits. 1 = current (1.5× the old boss); 0.83 ≈ 1.25×; 0.67 ≈ the old damage.', 0.1, 5, 0.05, 1],
+  raidHpMult: ['Raid: boss HP ×', 'Vyrnax health multiplier. 1 = 1M (2× the old boss); 1.5 = 1.5M (3×); 0.5 = the old 500k.', 0.1, 5, 0.05, 1],
+  raidDmgMult: ['Raid: boss damage ×', 'All of Vyrnax\'s hits. 1 = current (1.25× the old boss); 1.2 = 1.5×; 0.8 = the old damage.', 0.1, 5, 0.05, 1],
   raidDefMult: ['Raid: boss defense ×', 'Vyrnax\'s defense. 1.5 = current; 1 = the old defense.', 0.1, 5, 0.05, 1.5],
   raidMagicMult: ['Raid: magic hits ×', 'Extra multiplier on breath, meteors and pylon pulses (these use Resist).', 0.1, 5, 0.05, 1.15],
-  raidEnrageMin: ['Raid: hard enrage (minutes)', 'After this long the boss wipes the raid. 10 = current; ~25–30 fits the 3× health.', 1, 60, 1, 10],
+  raidEnrageMin: ['Raid: hard enrage (minutes)', 'After this long the boss wipes the raid. 18 = current.', 1, 60, 1, 18],
   raidHpPerMember: ['Raid: HP per extra member', 'Extra boss HP per companion/player beyond the first (0.25 = +25% each).', 0, 2, 0.05, 0.25],
   raidRespawnH: ['Raid: respawn (hours)', 'Hours after a kill before Vyrnax wakes again.', 1, 168, 1, 24],
   raidWarnMin: ['Raid: wake-up warning (minutes)', 'Toast this many minutes before Vyrnax wakes.', 0, 120, 1, 15],
@@ -142,15 +171,15 @@ const KNOWN_KNOBS = {
   compContractMin: ['Companions: contract (minutes)', 'How long a hire lasts.', 1, 240, 1, 30],
   raidResetGen: ['(internal) raid respawn counter', 'Bumped by the Respawn raid boss button.', 0, 1000, 1],
   dungeonResetGen: ['(internal) dungeon respawn counter', 'Bumped by the Respawn dungeon bosses button.', 0, 1000, 1],
-  rerollElite: ['Re-roll Stone: elite chance', 'Chance per elite kill to drop a Re-roll Stone (0.02 = 2%).', 0, 1, 0.005],
-  rerollBoss: ['Re-roll Stone: dungeon boss chance', 'Chance per dungeon boss kill (0.25 = 25%).', 0, 1, 0.01],
-  rerollRaid: ['Re-roll Stone: Vyrnax 2nd stone', 'Vyrnax always drops 1; this is the chance of a 2nd (0.5 = 50%).', 0, 1, 0.05],
+  rerollElite: ['Re-roll Stone: elite chance', 'Chance per elite kill to drop a Re-roll Stone (0.02 = 2%).', 0, 1, 0.005, 0.02],
+  rerollBoss: ['Re-roll Stone: dungeon boss chance', 'Chance per dungeon boss kill (0.25 = 25%).', 0, 1, 0.01, 0.25],
+  rerollRaid: ['Re-roll Stone: Vyrnax 2nd stone', 'Vyrnax always drops 1; this is the chance of a 2nd (0.5 = 50%).', 0, 1, 0.05, 0.5],
   rerollCostWhite: ['Re-roll cost: white', 'Stones per re-roll.', 1, 20, 1], rerollCostGreen: ['Re-roll cost: green', '', 1, 20, 1], rerollCostUnique: ['Re-roll cost: green unique', '', 1, 20, 1],
   rerollCostBlue: ['Re-roll cost: blue', '', 1, 20, 1], rerollCostOrange: ['Re-roll cost: orange', '', 1, 20, 1],
   xpMult: ['XP multiplier', 'All XP gained. 1 = normal, 2 = double XP event.', 0, 10, 0.05],
   goldMult: ['Gold multiplier', 'Gold from monsters, quests and sales.', 0, 10, 0.05],
   dropMult: ['Drop multiplier', 'Item drop chances (gear, set pieces, boss jewels).', 0, 10, 0.05],
-  bossRespawnMult: ['Boss respawn multiplier', 'Boss respawn timers. 0.5 = bosses return twice as fast.', 0.1, 5, 0.05],
+  bossRespawnMult: ['Boss respawn multiplier', 'Boss respawn timers. 0.5 = bosses return twice as fast.', 0.1, 5, 0.05, 1],
   enhProtectMult: ['Enhance protection cost', 'Gold to protect a +7 and up strike from dropping a level, as a multiple of the strike\'s gold cost.', 0, 20, 0.25],
   salvageMult: ['Salvage multiplier', 'Forge Shards from salvaging gear. 1 = normal, 2 = double.', 0, 10, 0.05],
   honorMaxPerMatch: ['Honor per match (cap)', 'Most leaderboard honor one Warfront match can award.', 1, 5000, 1],
@@ -466,7 +495,7 @@ function tuningH() {
   return respawn + `<div class="card"><h2>Live tuning</h2><p class="soft small" style="margin-top:0">Numbers the game reads when it starts and every 3 minutes after. 1 = normal. Changes reach every player without an update. Blank / Reset = default.</p>
    ${S.kmsg ? `<div class="msg ${S.kmsg.ok ? 'ok' : 'err'}">${esc(S.kmsg.text)}</div>` : ''}
    ${keys.map((k) => { const kn = KNOWN_KNOBS[k], cur = byKey[k];
-      return `<div class="knob"><div><b>${esc(kn ? kn[0] : k)}</b> <span class="soft tiny">${esc(k)}</span><div class="soft small">${esc(kn ? kn[1] : cur?.description || '')}</div>${cur ? `<div class="soft tiny">Now ${cur.value}${cur.updated_at ? ` · changed ${when(cur.updated_at)}` : ''}</div>` : `<div class="soft tiny">Not set (default ${k.startsWith('honor') ? 'see SQL' : 1})</div>`}</div>
+      return `<div class="knob"><div><b>${esc(kn ? kn[0] : k)}</b> <span class="soft tiny">${esc(k)}</span><div class="soft small">${esc(kn ? kn[1] : cur?.description || '')}</div>${cur ? `<div class="soft tiny">Now ${cur.value}${cur.updated_at ? ` · changed ${when(cur.updated_at)}` : ''}</div>` : `<div class="soft tiny">Not set (default ${k.startsWith('honor') ? 'see SQL' : kn?.[5] ?? 1})</div>`}${KNOB_EFFECT[k] ? `<div class="tiny" id="ke-${esc(k)}" style="color:var(--gold2);margin-top:2px">→ ${esc(knobEffect(k, cur ? cur.value : kn?.[5] ?? 1))}</div>` : ''}</div>
         <div class="row" style="flex-wrap:nowrap"><label class="sr" for="k-${esc(k)}">${esc(k)}</label><input type="number" id="k-${esc(k)}" step="${kn ? kn[4] : 'any'}" min="${kn ? kn[2] : 0}" max="${kn ? kn[3] : 1000}" value="${cur ? cur.value : ''}" placeholder="${kn?.[5] ?? 1}" title="Default ${kn?.[5] ?? 1}"><button class="sm pri" data-ks="${esc(k)}">Save</button>${cur ? `<button class="sm" data-kr="${esc(k)}">Reset</button>` : ''}</div></div>`; }).join('')}
    <h3>Add a knob</h3><p class="soft tiny" style="margin-top:0">Only useful if the game reads it (ask the developer for the name).</p>
    <div class="row"><input id="nk" placeholder="name, e.g. eliteHpMult" style="max-width:220px"><input id="nv" type="number" step="any" placeholder="value" style="max-width:120px"><button class="sm" id="nks">Add</button></div></div>`;
@@ -476,6 +505,7 @@ function tuningB() {
     try { await rpc('set_knob', { p_key: k, p_value: v, p_desc: KNOWN_KNOBS[k]?.[1] || null }); S.kmsg = { ok: true, text: v == null ? `${k} reset to default.` : `${k} = ${v}. Players pick it up within 3 minutes.` }; S.knobs = null; await loadTab(); }
     catch (e) { S.kmsg = { ok: false, text: e.message }; render(); }
   };
+  app.querySelectorAll('input[id^="k-"]').forEach((inp) => (inp.oninput = () => { const k = inp.id.slice(2), el = $('ke-' + k); if (!el) return; const kn = KNOWN_KNOBS[k]; const v = inp.value.trim() === '' ? (S.knobs.find((x) => x.key === k)?.value ?? kn?.[5] ?? 1) : inp.value; el.textContent = '→ ' + knobEffect(k, v) + (inp.value.trim() === '' ? '' : '  (not saved yet)'); }));
   app.querySelectorAll('[data-ks]').forEach((b) => (b.onclick = () => { const k = b.dataset.ks, raw = $('k-' + k).value.trim(), v = raw === '' ? null : +raw; if (v != null && (!isFinite(v) || v < 0)) { S.kmsg = { ok: false, text: 'Enter a number of 0 or more.' }; return render(); } b.disabled = true; save(k, v); }));
   app.querySelectorAll('[data-respawn]').forEach((b) => (b.onclick = () => { const k = b.dataset.respawn, cur = +((S.knobs || []).find((x) => x.key === k)?.value || 0);
     if (!confirm(k === 'raidResetGen' ? 'Respawn Emberwyrm Vyrnax for every player now?' : 'Respawn every dungeon boss for every player now?')) return;
