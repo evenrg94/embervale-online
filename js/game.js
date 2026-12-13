@@ -2174,7 +2174,9 @@ function apPickTarget() {
     if (!attacking) {
       if (AP.fightOnly) continue;
       const focus = F && F.has(e.key);
-      if (!focus && (e.boss || e.def.elite || e.lvl > lv + 3)) continue;
+      // owner (12-12): dungeon hunting also takes on the dungeon boss (still last: after the trash, see the score below) unless it's > 5 levels above
+      const dBoss = AP.dungeon && e.boss && AP.mode === 'hunt' && e.lvl <= lv + 5;
+      if (!focus && !dBoss && (e.boss || e.def.elite || e.lvl > lv + 3)) continue;
       if (focus && e.lvl > lv + 5 && !e.boss) continue;
       if (Math.hypot(e.pos.x - A.x, e.pos.z - A.z) > R) continue;
     } else if (dist2(e.pos, p.pos) > R) continue;

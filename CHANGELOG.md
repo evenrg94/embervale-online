@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.13.4: Dungeon auto-hunt takes on the boss
+- Auto-hunt in a dungeon now fights the dungeon boss too, after clearing the other monsters, as long as the boss is no more than 5 levels above you.
+
 ## 2026-12-12 — v0.13.3: Auto-play accepts quests
 - Auto-play now accepts quests automatically (Settings → Auto-play → Auto-accept quests, on by default; turn it off to be asked first).
 - The game version now shows on the login screen and the hero select screen.
