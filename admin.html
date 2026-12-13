@@ -123,6 +123,23 @@ try { DG = await import('./js/diag.js'); } catch (e) { console.warn('diag.js not
 try { I = await import('./js/items.js'); } catch (e) { console.warn('items.js not loaded', e); }
 const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear'], ['diag', 'Diagnostics']];
 const KNOWN_KNOBS = {
+  raidHpMult: ['Raid: boss HP ×', 'Vyrnax health multiplier. 1 = 1.5M base (3× the old boss); 0.67 ≈ 1M; 0.33 ≈ the old 500k.', 0.1, 5, 0.05, 1],
+  raidDmgMult: ['Raid: boss damage ×', 'All of Vyrnax\'s hits. 1 = current (1.5× the old boss); 0.83 ≈ 1.25×; 0.67 ≈ the old damage.', 0.1, 5, 0.05, 1],
+  raidDefMult: ['Raid: boss defense ×', 'Vyrnax\'s defense. 1.5 = current; 1 = the old defense.', 0.1, 5, 0.05, 1.5],
+  raidMagicMult: ['Raid: magic hits ×', 'Extra multiplier on breath, meteors and pylon pulses (these use Resist).', 0.1, 5, 0.05, 1.15],
+  raidEnrageMin: ['Raid: hard enrage (minutes)', 'After this long the boss wipes the raid. 10 = current; ~25–30 fits the 3× health.', 1, 60, 1, 10],
+  raidHpPerMember: ['Raid: HP per extra member', 'Extra boss HP per companion/player beyond the first (0.25 = +25% each).', 0, 2, 0.05, 0.25],
+  raidRespawnH: ['Raid: respawn (hours)', 'Hours after a kill before Vyrnax wakes again.', 1, 168, 1, 24],
+  raidWarnMin: ['Raid: wake-up warning (minutes)', 'Toast this many minutes before Vyrnax wakes.', 0, 120, 1, 15],
+  raidPotCd: ['Raid: potion cooldown (seconds)', 'Potion cooldown inside the caldera.', 0, 60, 1, 8],
+  raidRecGsPct: ['Raid: recommended gear score ×', 'Scales the recommended gear score shown at the portal.', 0.1, 5, 0.05, 1],
+  raidLootMult: ['Raid: loot chance ×', 'Scales the chance of the optional 3rd raid drop and other raid loot rolls.', 0, 5, 0.05, 1],
+  compSkill: ['Companions: skill (0–1)', 'How reliably hired companions dodge and react. 0.7 = current.', 0, 1, 0.05, 0.7],
+  compDmgMult: ['Companions: damage ×', 'Hired companions\' damage.', 0.1, 5, 0.05, 1],
+  compHpMult: ['Companions: HP ×', 'Hired companions\' health.', 0.1, 5, 0.05, 1],
+  compGearPlus: ['Companions: gear +level', 'Enhancement level assumed for companions\' gear.', 0, 12, 1, 3],
+  compCostMult: ['Companions: hire cost ×', 'Gold cost to hire.', 0, 10, 0.05, 1],
+  compContractMin: ['Companions: contract (minutes)', 'How long a hire lasts.', 1, 240, 1, 30],
   raidResetGen: ['(internal) raid respawn counter', 'Bumped by the Respawn raid boss button.', 0, 1000, 1],
   dungeonResetGen: ['(internal) dungeon respawn counter', 'Bumped by the Respawn dungeon bosses button.', 0, 1000, 1],
   rerollElite: ['Re-roll Stone: elite chance', 'Chance per elite kill to drop a Re-roll Stone (0.02 = 2%).', 0, 1, 0.005],
@@ -450,7 +467,7 @@ function tuningH() {
    ${S.kmsg ? `<div class="msg ${S.kmsg.ok ? 'ok' : 'err'}">${esc(S.kmsg.text)}</div>` : ''}
    ${keys.map((k) => { const kn = KNOWN_KNOBS[k], cur = byKey[k];
       return `<div class="knob"><div><b>${esc(kn ? kn[0] : k)}</b> <span class="soft tiny">${esc(k)}</span><div class="soft small">${esc(kn ? kn[1] : cur?.description || '')}</div>${cur ? `<div class="soft tiny">Now ${cur.value}${cur.updated_at ? ` · changed ${when(cur.updated_at)}` : ''}</div>` : `<div class="soft tiny">Not set (default ${k.startsWith('honor') ? 'see SQL' : 1})</div>`}</div>
-        <div class="row" style="flex-wrap:nowrap"><label class="sr" for="k-${esc(k)}">${esc(k)}</label><input type="number" id="k-${esc(k)}" step="${kn ? kn[4] : 'any'}" min="${kn ? kn[2] : 0}" max="${kn ? kn[3] : 1000}" value="${cur ? cur.value : ''}" placeholder="1"><button class="sm pri" data-ks="${esc(k)}">Save</button>${cur ? `<button class="sm" data-kr="${esc(k)}">Reset</button>` : ''}</div></div>`; }).join('')}
+        <div class="row" style="flex-wrap:nowrap"><label class="sr" for="k-${esc(k)}">${esc(k)}</label><input type="number" id="k-${esc(k)}" step="${kn ? kn[4] : 'any'}" min="${kn ? kn[2] : 0}" max="${kn ? kn[3] : 1000}" value="${cur ? cur.value : ''}" placeholder="${kn?.[5] ?? 1}" title="Default ${kn?.[5] ?? 1}"><button class="sm pri" data-ks="${esc(k)}">Save</button>${cur ? `<button class="sm" data-kr="${esc(k)}">Reset</button>` : ''}</div></div>`; }).join('')}
    <h3>Add a knob</h3><p class="soft tiny" style="margin-top:0">Only useful if the game reads it (ask the developer for the name).</p>
    <div class="row"><input id="nk" placeholder="name, e.g. eliteHpMult" style="max-width:220px"><input id="nv" type="number" step="any" placeholder="value" style="max-width:120px"><button class="sm" id="nks">Add</button></div></div>`;
 }
