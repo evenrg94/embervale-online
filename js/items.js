@@ -288,7 +288,17 @@ export const enhMul = (it) => 1 + (it.plus || 0) * ENHANCE.perLevel; // damage /
 // ---- enhancement stat gains (v0.12.11): each + adds a flat rolled amount to every primary stat on the item (ENHANCE.statGain by rarity) ----
 const PRIM = ['str', 'end', 'dex', 'int', 'spr'];
 export const enhTier = (it) => (it.rarity === 'green' && it.unique ? 'unique' : ENHANCE.statGain?.[it.rarity] ? it.rarity : 'white');
-export function rollEnhGain(it) { const [lo, hi] = ENHANCE.statGain[enhTier(it)] || [1, 1], g = {}; for (const k of Object.keys(it.stats || {})) if (PRIM.includes(k)) g[k] = randi(lo, hi); return g; }
+// Gains for enhancement level idx (0-based) of THIS item: its own rarity range, its own primary stats.
+// Seeded by item id + level + stat, so the same item always gets the same gains for a level (no rerolling by swapping or failing).
+const hash32 = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0; };
+export function rollEnhGain(it, idx = (it.enhGains?.length || 0)) { const [lo, hi] = ENHANCE.statGain[enhTier(it)] || [1, 1], g = {}; for (const k of Object.keys(it.stats || {})) if (PRIM.includes(k)) g[k] = lo + (hash32(`${it.uid}|${idx}|${k}`) % (hi - lo + 1)); return g; }
+export function enhGainsFor(it, n) { return Array.from({ length: Math.max(0, n || 0) }, (_, i) => rollEnhGain(it, i)); }
+// gains must match the item: one entry per +level, exactly its own primary stats, values inside its rarity's range
+export function enhGainsValid(it) {
+  const n = it?.plus || 0, G = it?.enhGains; if (!n) return !G || !G.length; if (!Array.isArray(G) || G.length !== n) return false;
+  const [lo, hi] = ENHANCE.statGain[enhTier(it)] || [1, 1], keys = Object.keys(it.stats || {}).filter((k) => PRIM.includes(k)).sort().join();
+  return G.every((g) => Object.keys(g).sort().join() === keys && Object.values(g).every((v) => v >= lo && v <= hi));
+}
 // primary-stat gains from enhancement summed: {str: 12, ...}. Legacy items without enhGains fall back to the old +7%/level.
 export function enhGainSum(it) { const o = {}; for (const g of it?.enhGains || []) for (const [k, v] of Object.entries(g)) o[k] = (o[k] || 0) + v; return o; }
 export function statOf(it, k) {
@@ -304,7 +314,7 @@ export const statKeys = (it) => [...new Set([...Object.keys(it?.stats || {}), ..
 export const baseOf = (it) => (it && it.type === 'gear' && (it.plus || it.enhGains?.length) ? { ...it, plus: 0, enhGains: [] } : it);
 export function withCarry(it, cur) { return cur && (cur.plus || 0) > (it.plus || 0) ? { ...it, plus: cur.plus, enhGains: (cur.enhGains || []).map((g) => ({ ...g })) } : it; }
 // convert a legacy +N into rolled gains (migration)
-export function migrateEnh(it) { if (!it || it.type !== 'gear' || !it.plus || it.enhGains) return false; it.enhGains = []; for (let i = 0; i < it.plus; i++) it.enhGains.push(rollEnhGain(it)); return true; }
+export function migrateEnh(it) { if (!it || it.type !== 'gear') return false; if (enhGainsValid(it) && (it.enhGains || !it.plus)) return false; it.enhGains = enhGainsFor(it, it.plus || 0); return true; }
 // rings: fill an empty ring slot first, else replace the weaker of the two (class score, or gear score without a class)
 export const eqSlotFor = (it, equip, cls, focus) => {
   if (it.slot !== 'ring') return it.slot;

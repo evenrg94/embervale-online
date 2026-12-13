@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
-import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf } from './items.js';
+import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
 import * as HERO from './assets.js';
@@ -431,7 +431,8 @@ G.equipItem = (bagIndex, opts = {}) => {
   // enhancement transfer: the item coming off (same slot) gives its higher +level (and stat gains) to the new one, and takes the new one's
   if (old && (old.plus || 0) > (it.plus || 0)) {
     migrateEnh(old); migrateEnh(it);
-    const p = old.plus, g = old.enhGains || []; old.plus = it.plus || 0; old.enhGains = it.enhGains || []; it.plus = p; it.enhGains = g;
+    // the + LEVEL moves; each item's stat gains are its own (its rarity's range, its own stats), worked out for its new level
+    const p = old.plus; old.plus = it.plus || 0; it.plus = p; it.enhGains = enhGainsFor(it, it.plus); old.enhGains = enhGainsFor(old, old.plus);
     G.toast(`+${p} transferred to <b>${itemName(it)}</b>`); track('enh_transfer', { plus: p, slot });
   }
   s.equip[slot] = it; s.bag[bagIndex] = old || null;
@@ -575,7 +576,8 @@ function migrateChar(s) {
     if (s.cls === 'cleric' && !s.equip.offhand) s.equip.offhand = genShield({ lvl: Math.max(1, (s.level || 1) - 2), rarity: 'white' });
   }
   // accessories v2: jewelry made before Resist existed gets its base Resist floor (once)
-  if (!s.enh2) { s.enh2 = 1; [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || [])].forEach((it) => migrateEnh(it)); } // +N -> rolled stat gains (once)
+  // every load: make sure each item's enhancement gains match the item (fixes gains carried over from another item before v0.13.7)
+  [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || [])].forEach((it) => migrateEnh(it)); s.enh2 = 1;
   if (!s.res1) { s.res1 = 1; [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || [])].forEach((it) => addBaseResist(it)); }
   s.v = 2;
   return s;

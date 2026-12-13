@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-13 — v0.13.7: Enhancement transfer fix
+- When a + level carries over to a new item, the new item now gets its own stat gains for that level: its rarity's range (orange +5–6, blue +3–4, ...) on each of its own stats. Before, it kept the old item's gains (wrong size, missing stats).
+- Items that were affected are repaired automatically the next time you load your hero.
+- Each item's gain for a given level is fixed, so swapping items back and forth or failing and retrying can't reroll it.
+
 ## 2026-12-13 — v0.13.6: Compare, dungeon reload, camp mercenaries
 - Compare: open any gear in your bag or storage and tap Compare to see it side by side with what you're wearing (both rings for a ring; the shield or two-hander it would replace), with the base-stat difference and Equip / Replace ring buttons.
 - Reloading or logging in while inside a dungeon brings you back to that dungeon's entrance.
