@@ -20,7 +20,7 @@ const STORE = 'embervale_v1';
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const NPC_ZONE = {};
 window.__G = G; // handy for debugging in the browser console
-Object.entries(D.ZONES).forEach(([zk, z]) => (z.npcs || []).forEach((n) => { NPC_ZONE[n.id] = zk; }));
+Object.entries(D.ZONES).forEach(([zk, z]) => [...(z.npcs || []), ...(z.mercs || [])].forEach((n) => { NPC_ZONE[n.id] = zk; }));
 G.NPC_ZONE = NPC_ZONE;
 
 // ================= STORAGE =================
@@ -423,10 +423,11 @@ G.equipBest = () => {
   if (done.length) G.toast(`Equipped ${done.length} better item${done.length > 1 ? 's' : ''}`); else G.toast('Already wearing your best gear');
   return done.map((d) => ({ name: itemName(d.item), slot: d.slot, delta: d.delta }));
 }; // {gear, sets, statFit, skills, total} for the character panel
-G.equipItem = (bagIndex) => {
+// opts.slot: 'ring1' | 'ring2' to pick which ring to replace (compare view)
+G.equipItem = (bagIndex, opts = {}) => {
   const s = G.s, it = s.bag[bagIndex]; if (!it || it.type !== 'gear') return { ok: false, reason: 'Not equippable' };
   if (!canEquip(it, s)) return { ok: false, reason: it.lvl > s.level ? `Requires Lv ${it.lvl}` : 'Your class can\'t use this' };
-  const slot = eqSlotFor(it, s.equip, s.cls, s.focus), old = s.equip[slot];
+  const slot = it.slot === 'ring' && (opts.slot === 'ring1' || opts.slot === 'ring2') ? opts.slot : eqSlotFor(it, s.equip, s.cls, s.focus), old = s.equip[slot];
   // enhancement transfer: the item coming off (same slot) gives its higher +level (and stat gains) to the new one, and takes the new one's
   if (old && (old.plus || 0) > (it.plus || 0)) {
     migrateEnh(old); migrateEnh(it);
@@ -822,6 +823,7 @@ G.loadZone = (key, at) => {
   $('death').classList.add('hidden'); G.p.auto = false; G.walkTo = null; G.queued = null; G.selNpc = null; G.hover = null; G.softTarget = null;
   // npcs
   (Z.npcs || []).forEach(spawnNpc);
+  (Z.mercs || []).forEach(spawnNpc); // field-camp mercenary captains
   // mobs
   if (Z.spawns) Z.spawns.forEach(([k, a, b, n, x, z, r]) => { for (let i = 0; i < n; i++) spawnMob(k, randi(a, b), { x, z, r }); });
   if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; });
@@ -1720,7 +1722,7 @@ function zoneRoute(a, b) {
 G.zoneRoute = zoneRoute;
 const hops = (a, b) => { const r = zoneRoute(a, b); return r ? r.length - 1 : 99; };
 function npcDest(id) {
-  const zone = NPC_ZONE[id]; const n = D.ZONES[zone].npcs.find((x) => x.id === id);
+  const zone = NPC_ZONE[id]; const n = [...D.ZONES[zone].npcs, ...(D.ZONES[zone].mercs || [])].find((x) => x.id === id);
   return { zone, x: n.x, z: n.z, npc: id, label: D.NPCS[id].name };
 }
 // nearest spawn area of any of `keys` (or any spawn in `onlyZone` for '*' bounties)
@@ -2175,7 +2177,8 @@ function apPickTarget() {
       if (AP.fightOnly) continue;
       const focus = F && F.has(e.key);
       // owner (12-12): dungeon hunting also takes on the dungeon boss (still last: after the trash, see the score below) unless it's > 5 levels above
-      const dBoss = AP.dungeon && e.boss && AP.mode === 'hunt' && e.lvl <= lv + 5;
+      // only when the hero is close in level (≤ 2 above) and carries some HP potions, so auto-play doesn't feed itself to the boss
+      const dBoss = AP.dungeon && e.boss && AP.mode === 'hunt' && e.lvl <= lv + 2 && potCount('hp') >= 3;
       if (!focus && !dBoss && (e.boss || e.def.elite || e.lvl > lv + 3)) continue;
       if (focus && e.lvl > lv + 5 && !e.boss) continue;
       if (Math.hypot(e.pos.x - A.x, e.pos.z - A.z) > R) continue;
@@ -2328,6 +2331,25 @@ G.upgradeScore = (it) => {
   const relevant = usable && (!isAcc(it.slot) || statFit(it, s.cls) >= 0.5);
   return { slot, delta, carry, better: usable && levelOk && delta > 0, vs, score: sc, vsScore: vsc, usable, levelOk, upgradeAt: usable && !levelOk && delta > 0 ? it.lvl : null, relevant };
 };
+// Compare view data: the item next to what it would replace (both rings for a ring; the shield a two-hander removes; the
+// two-hander a shield removes). deltas: base-vs-base (both at +0, like G.upgradeScore) per replaceable slot, + carry-over.
+G.compareInfo = (it) => {
+  const s = G.s; if (!s || !it || it.type !== 'gear') return null;
+  const sc = (x) => (x ? classItemScore(baseOf(x), s.cls, s.focus) : 0), e = s.equip;
+  const targets = it.slot === 'ring' ? ['ring1', 'ring2'] : [it.slot];
+  const cols = [{ role: 'new', label: 'Selected', item: it }], deltas = [];
+  for (const slot of targets) {
+    const cur = e[slot] || null; let lost = 0; const notes = [];
+    cols.push({ role: 'equipped', slot, label: it.slot === 'ring' ? (slot === 'ring1' ? 'Ring 1' : 'Ring 2') : 'Equipped', item: cur });
+    if (slot === 'weapon' && isTwoHanded(it) && e.offhand) { lost = sc(e.offhand); notes.push(`also unequips ${itemName(e.offhand)} (two-handed)`); }
+    if (slot === 'offhand' && isTwoHanded(e.weapon)) { lost = sc(e.weapon); notes.push(`unequips ${itemName(e.weapon)} (two-handed)`); }
+    const carry = cur && (cur.plus || 0) > (it.plus || 0) ? cur.plus : 0;
+    deltas.push({ slot, label: cols[cols.length - 1].label, vs: cur, delta: Math.round((sc(it) - sc(cur) - lost) * 10) / 10, carry, notes });
+  }
+  if (it.slot === 'weapon' && isTwoHanded(it) && e.offhand) cols.push({ role: 'removed', slot: 'offhand', label: 'Shield (removed)', item: e.offhand });
+  if (it.slot === 'offhand' && isTwoHanded(e.weapon)) cols.push({ role: 'removed', slot: 'weapon', label: 'Two-hander (removed)', item: e.weapon });
+  return { slot: it.slot, rings: it.slot === 'ring', cols, deltas, canEquip: canEquip(it, s) };
+};
 // keep items that are (or soon will be, within 5 levels) an upgrade for this class
 const isKeeper = (it) => { const u = G.upgradeScore(it); return !!u && u.relevant && (u.better || (u.upgradeAt && u.upgradeAt <= G.s.level + 5)); };
 G.isKeeper = isKeeper;
@@ -2445,7 +2467,7 @@ G.mapData = (zoneId = G.s.zone) => {
   let bounds;
   if (Z.kind === 'dungeon') { const xs = Z.rooms.flatMap(([x, , r]) => [x - r, x + r]), zs = Z.rooms.flatMap(([, z, r]) => [z - r, z + r]); bounds = { minX: Math.min(...xs) - 4, maxX: Math.max(...xs) + 4, minZ: Math.min(...zs) - 4, maxZ: Math.max(...zs) + 4 }; }
   else { const h = (Z.size || 200) / 2; bounds = { minX: -h, maxX: h, minZ: -h, maxZ: h }; }
-  const npcs = (Z.npcs || []).map((n) => ({ id: n.id, name: D.NPCS[n.id].name, role: D.NPCS[n.id].title, services: D.NPCS[n.id].services, x: n.x, z: n.z }));
+  const npcs = [...(Z.npcs || []), ...(Z.mercs || [])].map((n) => ({ id: n.id, name: D.NPCS[n.id].name, role: D.NPCS[n.id].title, services: D.NPCS[n.id].services, x: n.x, z: n.z }));
   const portals = Z.kind === 'dungeon' ? [{ to: Z.exitTo, label: D.ZONES[Z.exitTo].name, ...dungeonExit(Z) }] : (Z.portals || []).map((p) => ({ to: p.to, label: p.label, x: p.x, z: p.z, lvl: p.lvl || 0 }));
   const camps = [];
   (Z.spawns || []).forEach(([k, a, b, n, x, z, r]) => camps.push({ name: D.MONSTERS[k].name, kind: k, lvl: [a, b], x, z, r }));
@@ -2468,7 +2490,7 @@ G.mapData = (zoneId = G.s.zone) => {
 // walks there with auto-walk, then talks / hunts. Combat, skills and potions reuse the hunt brain above.
 G.toggleAutoQuest = (on) => G.toggleAutoPlay(on == null ? !(AP && AP.mode === 'quest') : on, 'quest');
 const qOrder = (a, b) => (Q[b].main ? 1 : 0) - (Q[a].main ? 1 : 0) || Q[a].lvl - Q[b].lvl;
-const npcPos = (id) => { const zone = NPC_ZONE[id], n = D.ZONES[zone].npcs.find((x) => x.id === id); return { zone, x: n.x, z: n.z }; };
+const npcPos = (id) => { const zone = NPC_ZONE[id], n = [...D.ZONES[zone].npcs, ...(D.ZONES[zone].mercs || [])].find((x) => x.id === id); return { zone, x: n.x, z: n.z }; };
 function npcTask(npc, step, act, quest) { return { key: `npc:${npc}:${step}`, npc, ...npcPos(npc), step, act, quest }; }
 // grey quests (>= 6 levels below the hero, not main story) are not worth auto-play's walking time
 const greyQuest = (id) => !Q[id].main && !Q[id].promo && Q[id].lvl <= (G.s?.level || 1) - 6;
@@ -2970,8 +2992,11 @@ G.startGame = (s) => {
   G.p.hp = s.hp ? Math.min(s.hp, G.st.maxHp) : G.st.maxHp; G.p.mp = s.mp ? Math.min(s.mp, G.st.maxMp) : G.st.maxMp;
   if (G.p.hp <= 0) G.p.hp = G.st.maxHp * 0.5;
   $('title').classList.add('hidden'); $('hud').classList.remove('hidden');
-  const zone = D.ZONES[s.zone]?.kind === 'dungeon' ? D.ZONES[s.zone].exitTo : (D.ZONES[s.zone] ? s.zone : 'town');
-  G.loadZone(zone, s.pos && D.ZONES[s.zone]?.kind !== 'dungeon' ? s.pos : D.ZONES[zone].spawn);
+  // reload / other device inside a dungeon: back INSIDE it at the entrance (first room), if the hero still meets its gate; else outside
+  const inDung = D.ZONES[s.zone]?.kind === 'dungeon', dungOk = inDung && G.zoneReq(s.zone).ok;
+  const zone = inDung ? (dungOk ? s.zone : D.ZONES[s.zone].exitTo) : (D.ZONES[s.zone] ? s.zone : 'town');
+  if (dungOk) G.loadZone(zone); // loadZone without a position = the dungeon entrance (rooms[0])
+  else G.loadZone(zone, s.pos && !inDung ? s.pos : D.ZONES[zone].spawn);
   UI.initHud();
   G.bindMountButton?.(); G.bindSkillButtons?.();
   G.running = true;
