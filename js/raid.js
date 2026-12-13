@@ -11,7 +11,7 @@ import * as C from './companions.js';
 // =====================================================================================================
 // DATA (registered into data.js tables at import time — game.js imports raid.js right after data.js)
 // =====================================================================================================
-export const BOSS_LVL = 45;
+export const BOSS_LVL = 50; // owner 12-13: Lv 50 (was 45), 3x HP, 1.5x damage, 1.5x defense, more debuffs
 export const ZONE = 'caldera';
 // (zone 'caldera', monsters vyrnax/ember_spawn/ember_pylon, NPCs mercenary/raidmerc/raidvendor, the Ashen Crags portal and the
 // wyrmforged/hoard bonus sets live in data.js under "RAID")
@@ -60,8 +60,8 @@ const now = () => performance.now() / 1000;
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const knob = (k, def) => C.knob(k, def);
 export const K = { // live-tunable (Net.knobs / game_knobs), defaults = shipped tuning
-  hpMult: () => knob('raidHpMult', 1), dmgMult: () => knob('raidDmgMult', 1), magicMult: () => knob('raidMagicMult', 1.15), perMember: () => knob('raidHpPerMember', 0.25),
-  baseHp: () => knob('raidBaseHp', 500000), baseRaw: () => knob('raidBaseRaw', 1600),
+  hpMult: () => knob('raidHpMult', 1), dmgMult: () => knob('raidDmgMult', 1), magicMult: () => knob('raidMagicMult', 1.15), perMember: () => knob('raidHpPerMember', 0.25), defMult: () => knob('raidDefMult', 1.5),
+  baseHp: () => knob('raidBaseHp', 1500000), baseRaw: () => knob('raidBaseRaw', 2400),
   periodMin: () => knob('raidPeriodMin', 120), respawnH: () => knob('raidRespawnH', 24), despawnMin: () => knob('raidDespawnMin', 20), warnMin: () => knob('raidWarnMin', 15), offsetMin: () => knob('raidOffsetMin', 0),
   enrageMin: () => knob('raidEnrageMin', 10), potCd: () => knob('raidPotCd', 8), recGsPct: () => knob('raidRecGsPct', 1), lootMult: () => knob('raidLootMult', 1),
 };
@@ -139,8 +139,8 @@ const GT = () => C.gameTime();
 function bossStats(e) { // HP scales with participants at the pull; level-difference math via dynamic def/eva
   const lv = G.s.level, base = mobStats(D.MONSTERS.vyrnax, BOSS_LVL, 'field');
   const red0 = base.def / (base.def + 50 + 10 * lv), red = 1 - (1 - red0) * ldHeroDmg();
-  e.st.def = Math.round(red * (50 + 10 * lv) / (1 - red));
-  e.st.eva = Math.round(mobEva(BOSS_LVL) * 1.1 * (1 + 0.04 * levelDiff()));
+  e.st.def = Math.round(red * (50 + 10 * lv) / (1 - red) * K.defMult());
+  e.st.eva = Math.round(mobEva(BOSS_LVL) * 1.1 * (1 + 0.04 * Math.min(5, levelDiff())));
   e.st.aim = Math.round(mobAim(BOSS_LVL) * 1.15);
   e.st.dmg = K.baseRaw(); e.st.speed = 4.4; e.st.range = 5.5; e.st.atkCd = 2.4;
 }
@@ -243,6 +243,22 @@ function runPending() {
 
 // ---------- damage to the party ----------
 const MAGIC_HITS = ['breath', 'meteor', 'pylon'];
+// ---- raid debuffs (hero: shown in the buff bar via G.buffs; companions: damage-taken multiplier) ----
+const DEBUFFS = {
+  scorch: { name: 'Scorched Armor', icon: '🔥', secs: 12, max: 3, hero: (n) => ({ dr: -0.10 * n }), take: (n) => 1 + 0.10 * n }, // Rending Claw: +10% damage taken per stack
+  weak: { name: 'Cinder Weakness', icon: '🥀', secs: 8, max: 1, hero: () => ({ dmg: -0.20 }), take: () => 1 },                     // Tail Sweep: -20% damage dealt
+  blind: { name: 'Ash-Blind', icon: '🌫️', secs: 6, max: 1, hero: () => ({ aim: -15, eva: -15 }), take: () => 1.05 },               // Searing Breath: aim and evasion down
+};
+function debuff(u, id) {
+  const D0 = DEBUFFS[id]; if (!D0 || !C.alive(u)) return;
+  if (u === G.p) {
+    const cur = G.buffs.find((b) => b.id === 'raid_' + id), n = Math.min(D0.max, (cur?.stacks || 0) + 1);
+    G.buffs = G.buffs.filter((b) => b.id !== 'raid_' + id);
+    G.buffs.push({ id: 'raid_' + id, name: D0.name + (n > 1 ? ` ×${n}` : ''), icon: D0.icon, until: now() + D0.secs, stacks: n, debuff: true, ...D0.hero(n) });
+    G.renderBuffs?.(); I.floater(u.pos, D0.name, 'miss', 3.2);
+  } else { (u.raidDeb ||= {})[id] = { n: Math.min(D0.max, (u.raidDeb[id]?.until > GT() ? u.raidDeb[id].n : 0) + 1), until: GT() + D0.secs }; }
+}
+const compTakeMult = (u) => Object.entries(u.raidDeb || {}).reduce((m, [id, d]) => (d.until > GT() ? m * DEBUFFS[id].take(d.n) : m), 1);
 function bossHit(u, mult, o = {}) {
   if (!C.alive(u) || !R.boss) return 0;
   u._by = o.by || 'bite';
@@ -250,7 +266,8 @@ function bossHit(u, mult, o = {}) {
   let done = 0;
   const magic = MAGIC_HITS.includes(o.by); // gameplay: magic hits use Resist (+ half armor) on the hero; raidMagicMult keeps the old difficulty
   if (u === G.p) { const hp0 = G.p.hp; I.hurtPlayer(raw * (magic ? K.magicMult() : 1), o.src || e, { sure: !!o.sure, magic }); done = Math.max(0, hp0 - Math.max(0, G.p.hp)); }
-  else done = C.hurtComp(u, raw, o.src || e, { sure: !!o.sure });
+  else done = C.hurtComp(u, raw * compTakeMult(u), o.src || e, { sure: !!o.sure });
+  if (o.debuff && done > 0) debuff(u, o.debuff);
   part(u).tank += done;
   if (o.burn && C.alive(u)) { u.burn = { dps: u.maxHp * 0.022, until: GT() + 6, next: GT() + 1, src: e }; I.floater(u.pos, 'Burning', 'miss', 2.9); }
   if (o.knock && C.alive(u)) knock(u, o.from || e.pos, o.knock);
@@ -271,14 +288,14 @@ function abClaw(e, tgt) {
   R.cd.claw = GT() + 18 * cdMul(); e.yaw = facing(e, tgt);
   const s = { kind: 'circle', x: tgt.pos.x, z: tgt.pos.z, r: 3 };
   act(e, 'claw', 1.5 + 0.5);
-  telegraph(s, 1.5, 'Rending Claw', (hit) => { hit.forEach((u) => bossHit(u, 2.8, { sure: true, by: 'claw' })); I.burst({ x: s.x, y: 0, z: s.z }, 0xff5a1a, 18, 6, 0.5); }, { tank: true, target: tgt, icon: '🗡️' });
+  telegraph(s, 1.5, 'Rending Claw', (hit) => { hit.forEach((u) => bossHit(u, 2.8, { sure: true, by: 'claw', debuff: 'scorch' })); I.burst({ x: s.x, y: 0, z: s.z }, 0xff5a1a, 18, 6, 0.5); }, { tank: true, target: tgt, icon: '🗡️' });
 }
 function abBreath(e, tgt) {
   R.cd.breath = GT() + 16 * cdMul(); e.yaw = facing(e, tgt);
   const s = { kind: 'cone', x: e.pos.x, z: e.pos.z, r: 21, arc: 1.15, yaw: e.yaw };
   act(e, 'breath', 1.9 + 0.8);
   telegraph(s, 1.9, 'Fire Breath', (hit) => {
-    hit.forEach((u) => bossHit(u, 2.2, { sure: true, burn: true, by: 'breath' }));
+    hit.forEach((u) => bossHit(u, 2.2, { sure: true, burn: true, by: 'breath', debuff: 'blind' }));
     for (let i = 1; i <= 8; i++) { const r = i * 2.4; I.burst({ x: s.x + Math.sin(s.yaw) * r, y: 0, z: s.z + Math.cos(s.yaw) * r }, 0xff7a2a, 6, 4, 1); }
   }, { icon: '🔥' });
 }
@@ -286,7 +303,7 @@ function abTail(e) {
   R.cd.tail = GT() + 8 * cdMul();
   const s = { kind: 'cone', x: e.pos.x, z: e.pos.z, r: 11, arc: 2.3, yaw: e.yaw + Math.PI };
   act(e, 'tail', 1.3 + 0.4);
-  telegraph(s, 1.3, 'Tail Sweep', (hit) => hit.forEach((u) => bossHit(u, 1.6, { sure: true, knock: 6, from: e.pos, by: 'tail' })), { icon: '🌀' });
+  telegraph(s, 1.3, 'Tail Sweep', (hit) => hit.forEach((u) => bossHit(u, 1.6, { sure: true, knock: 6, from: e.pos, by: 'tail', debuff: 'weak' })), { icon: '🌀' });
 }
 function abAdds(e) {
   R.cd.adds = GT() + 45;
@@ -683,6 +700,8 @@ function bot(dt) {
   if (!botDodge) {
     let h = C.inHazard(p.pos.x, p.pos.z, p);
     if (h && R.soak && (h.kind === 'lava' || (h.until || 0) > R.soak.until)) h = null; // the soak matters more than a little lava
+    // owner (12-13): take some lava damage to get to (and hit) a pylon / add / the boss, as long as HP is healthy
+    if (h && h.kind === 'lava' && G.target && !G.target.dead && p.hp > p.maxHp * (G.target.raidPylon ? 0.35 : 0.55)) h = null;
     if (h) { const key = h.id || 'lava'; botSeen.has(key) || botSeen.set(key, Math.random() < BOT.dodge ? GT() + BOT.react : 1e9); if (botSeen.get(key) <= GT()) { const ep = C.escapePoint(p, false, R.soak || (R.boss && !R.sky?.up ? R.boss.pos : null)); if (ep) botDodge = { ...ep, until: GT() + 2 }; } }
     if (botSeen.size > 80) botSeen = new Map([...botSeen].slice(-40));
   }
@@ -706,7 +725,7 @@ function bot(dt) {
       mv = { x: A.center.x + cx / L * rr + tx * sgn * 6, z: A.center.z + cz / L * rr + tz * sgn * 6 };
     }
     else if (!ranged && !onMe && BOT.flank) { const rel = angD(Math.atan2(p.pos.x - b.pos.x, p.pos.z - b.pos.z), b.yaw); if (rel < 0.8 || rel > 2.0) { const s = Math.sin(b.yaw * 2) > 0 ? 1 : -1, a = b.yaw + s * Math.PI / 2; mv = { x: b.pos.x + Math.sin(a) * 4.5, z: b.pos.z + Math.cos(a) * 4.5 }; } }
-    if (mv && C.inHazard(mv.x, mv.z, p)) mv = null;
+    if (mv && C.inHazard(mv.x, mv.z, p)?.kind !== 'lava' && C.inHazard(mv.x, mv.z, p)) mv = null; // telegraphs block a reposition; lava alone doesn't
   }
   if (mv) joy(mv.x - p.pos.x, mv.z - p.pos.z); else { G.input.jx = G.input.jy = 0; }
   // 5) potions

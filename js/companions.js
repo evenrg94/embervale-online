@@ -327,7 +327,8 @@ export function update(c, dt, t) {
     c.hzT = (c.hzT || 0) - dt;
     if (c.hzT <= 0) {
       c.hzT = 0.15;
-      const h = inHazard(c.pos.x, c.pos.z, c, ignoreTank);
+      let h = inHazard(c.pos.x, c.pos.z, c, ignoreTank);
+      if (h && h.kind === 'lava' && c.target && !c.target.dead && c.hp > c.maxHp * (c.target.raidPylon ? 0.35 : 0.55)) h = null; // accept lava to reach a pylon/add/boss while healthy
       if (h) {
         const key = h.id || h.kind;
         if (!c.seen?.has(key)) {
@@ -346,7 +347,7 @@ export function update(c, dt, t) {
   }
   let target = null;
   if (foes.length) {
-    target = pickTarget(c, foes);
+    target = pickTarget(c, foes); c.target = target; // remembered for next frame's lava check
     if (c.role === 'guardian' && cdReady(c, 'taunt')) { // taunt anything not on the Guardian
       const loose = foes.filter((e) => !e.raidPylon && d2(e.pos, c.pos) < 12 && topThreat(e) !== c);
       if (loose.length) { setCd(c, 'taunt', 9); loose.forEach((e) => { const T = e.threat || new Map(); let mx = 0; for (const v of T.values()) mx = Math.max(mx, v); addThreat(e, c, mx * 1.3 + 200 - (T.get(c) || 0)); if (e.target !== 'player') { e.target = 'player'; e.returning = false; } }); I.ring(c.pos, 10, 0xff4a4a, 0.6, 0.9); I.floater(c.pos, 'Taunt', 'miss', 2.9); }

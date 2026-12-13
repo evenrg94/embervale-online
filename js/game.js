@@ -145,6 +145,7 @@ addEventListener('resize', onResize);
 // ================= STATE =================
 G.ents = []; G.pick = []; G.fx = []; G.timers = []; G.floaters = [];
 G.cds = {}; G.buffs = []; G.gcd = 0; G.potCd = 0;
+G.renderBuffs = () => UI.renderBuffs?.();
 G.cam = { yaw: 0.6, pitch: 0.5, dist: G.settings.camDist };
 G.input = { jx: 0, jy: 0, keys: {} };
 let world = null;
