@@ -2112,6 +2112,7 @@ G.autoPlayState = () => ({ active: !!AP, mode: AP?.mode || null, step: AP ? (AP.
 Object.defineProperty(G, 'autoPlayMode', { get: () => AP?.mode || null, configurable: true });
 const potCount = (pre) => [1, 2, 3, 4].reduce((n, t) => n + (D.CONSUMABLES[pre + t].lvl <= G.s.level ? G.count('cons', pre + t) : 0), 0);
 function stopAutoPlay(reason, msg) {
+  if (G.raid?.BOT?.apOwned) { G.raid.BOT.on = false; G.raid.BOT.apOwned = false; G.input.jx = G.input.jy = 0; }
   if (!AP) return;
   const AP0 = AP; AP = null; G.p && (G.p.auto = false); if (AP0.mode === 'quest') G.cancelAutoWalk();
   G.toast(msg || 'Auto-play off');
@@ -2219,7 +2220,14 @@ function apUseSkills(t) {
 function updateAutoPlay(dt) {
   const p = G.p, st = G.st;
   const quest = AP.mode === 'quest';
-  if (p.dead) { if (!quest) stopAutoPlay('death'); return false; }
+  if (p.dead) { if (G.raid?.BOT?.apOwned) G.raid.BOT.on = false; if (!quest) stopAutoPlay('death'); return false; }
+  // RAID: in the caldera with Vyrnax awake, auto-play hands control to the raid autopilot, which knows the fight:
+  // dodges telegraphs and lava, soaks the Heart of Embers, breaks the pylons while he's in the sky, kills adds, back on him when he lands.
+  const RS = G.s.zone === 'caldera' && G.raid?.state?.();
+  if (RS && RS.up) {
+    const B = G.raid.BOT; if (!B.on) { B.on = true; B.apOwned = true; B.autoRespawn = false; B.dodge = 1; B.react = 0.15; B.potPct = Math.max(0.35, (G.settings.autoHpPct || 40) / 100); G.toast('Auto-play: raid tactics on (pylons in the sky phase, dodge, soak)'); }
+    return false; // the autopilot steers (joystick) and picks targets; the normal chase/attack code below closes the distance
+  } else if (G.raid?.BOT?.apOwned) { G.raid.BOT.on = false; G.raid.BOT.apOwned = false; G.input.jx = G.input.jy = 0; }
   if (quest) { if (G.Z.pvp) { stopAutoPlay('pvp'); return false; } if (G.Z.safe) return false; }
   else if (AP.sellTrip) return huntSellTrip();
   else if (G.s.zone !== AP.zone || G.Z.safe || G.Z.pvp) { stopAutoPlay('zone'); return false; }
@@ -2892,7 +2900,8 @@ function tick() {
       tryMove(mx, mz); p.yaw = Math.atan2(mx, mz); moving = true; G.walkTo = null; G.selNpc = null;
       if (G.queued != null) G.queued = null;
       G.cancelAutoWalk(); // any manual input cancels auto-walk
-      if (AP) stopAutoPlay('manual'); // ...and auto-play (manual override)
+      // ...and auto-play (manual override). In the raid the autopilot steers with the joystick itself: only keys stop it there.
+      if (AP && (!G.raid?.BOT?.apOwned || K.w || K.s || K.a || K.d || K.arrowup || K.arrowdown || K.arrowleft || K.arrowright)) stopAutoPlay('manual');
     } else if (AW) {
       moving = updateAutoWalk(dt);
     } else if (AP && updateAutoPlay(dt)) {
