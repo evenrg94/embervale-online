@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
-import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit } from './items.js';
+import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
 import * as HERO from './assets.js';
@@ -2319,10 +2319,11 @@ G.upgradeScore = (it) => {
   if (slot === 'ring') { const a = s.equip.ring1, b = s.equip.ring2; slot = !a ? 'ring1' : !b ? 'ring2' : classItemScore(a, s.cls, s.focus) <= classItemScore(b, s.cls, s.focus) ? 'ring1' : 'ring2'; }
   const vs = s.equip[slot] || null;
   // two-handers replace weapon + shield; a shield can't be used next to the current two-hander
-  const vsc = classItemScore(vs, s.cls, s.focus) + (slot === 'weapon' && isTwoHanded(it) && s.equip.offhand ? classItemScore(s.equip.offhand, s.cls, s.focus) : 0);
+  // owner (12-13): compare BASE stats vs BASE stats (enhancement ignored on both sides; the + level carries over anyway)
+  const vsc = classItemScore(baseOf(vs), s.cls, s.focus) + (slot === 'weapon' && isTwoHanded(it) && s.equip.offhand ? classItemScore(baseOf(s.equip.offhand), s.cls, s.focus) : 0);
   const blocked2h = slot === 'offhand' && isTwoHanded(s.equip.weapon);
   const carry = vs && (vs.plus || 0) > (it.plus || 0) ? vs.plus : 0; // enhancement transfer: judge the new item at the carried-over +level
-  const sc = classItemScore(withCarry(it, vs), s.cls, s.focus) - (blocked2h ? classItemScore(s.equip.weapon, s.cls, s.focus) : 0), delta = Math.round((sc - vsc) * 10) / 10;
+  const sc = classItemScore(baseOf(it), s.cls, s.focus) - (blocked2h ? classItemScore(baseOf(s.equip.weapon), s.cls, s.focus) : 0), delta = Math.round((sc - vsc) * 10) / 10;
   const levelOk = it.lvl <= s.level;
   const relevant = usable && (!isAcc(it.slot) || statFit(it, s.cls) >= 0.5);
   return { slot, delta, carry, better: usable && levelOk && delta > 0, vs, score: sc, vsScore: vsc, usable, levelOk, upgradeAt: usable && !levelOk && delta > 0 ? it.lvl : null, relevant };

@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-13 — v0.13.5: Upgrades compare base stats
+- Upgrade arrows, item comparisons, auto-equip and "keep upgrades" now compare base stats with base stats, ignoring enhancement on both items. A better-rolled +0 piece now shows as an upgrade over a worse +7 one, and your + level carries over when you equip it.
+
 ## 2026-12-12 — v0.13.4: Dungeon auto-hunt takes on the boss
 - Auto-hunt in a dungeon now fights the dungeon boss too, after clearing the other monsters, as long as the boss is no more than 5 levels above you.
 

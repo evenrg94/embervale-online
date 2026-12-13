@@ -1,6 +1,6 @@
 // Embervale Online — HUD, panels, NPC services, title screen.
 import * as D from './data.js';
-import { state as G, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry } from './items.js';
+import { state as G, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf } from './items.js';
 import { Net, VERSION as GAME_VERSION } from './net.js';
 import * as MAP from './mapui.js';
 import * as AUTH from './auth.js';
@@ -841,12 +841,13 @@ function compareLine(it) {
   if (carried !== it) { notes.push(`Your <b>+${cur.plus}</b> carries over (the old item becomes +${it.plus || 0})`); if (cur) eq2[slot] = carried; }
   if (slot === 'weapon' && TWO_HAND(it) && G.s.equip.offhand) { eq2.offhand = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.offhand))}</b> (two-handed)`); }
   if (slot === 'offhand' && TWO_HAND(G.s.equip.weapon)) { eq2.weapon = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.weapon))}</b> (two-handed)`); }
-  const fake = { ...G.s, equip: eq2 };
-  const a = G.st, b = computeStats(fake);
+  // owner (12-13): base stats vs base stats: both the equipped piece and the new one counted at +0
+  const eqA = { ...G.s.equip }, eqB = { ...eq2 }; eqA[slot] = baseOf(cur) || null; eqB[slot] = baseOf(it);
+  const a = computeStats({ ...G.s, equip: eqA }), b = computeStats({ ...G.s, equip: eqB });
   const keys = [['atk', 'Attack'], ['spell', 'Skill power'], ['def', 'Defense'], ['res', 'Resist'], ['maxHp', 'HP'], ['maxMp', 'MP'], ['crit', 'Crit %']];
   if (a.block != null || b.block != null) keys.push(['block', 'Block %']);
   const diffs = keys.map(([k, l]) => { const d = Math.round((b[k] - a[k]) * 10) / 10; return d ? `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d} ${l}</span>` : ''; }).filter(Boolean);
-  return `<div class="dlg" style="font-style:normal;font-size:13px">Compared to ${cur ? `<b>${esc(itemName(cur))}</b>` : 'nothing equipped'}: ${diffs.length ? diffs.join(' · ') : 'no change'}${notes.length ? `<br><span class="soft">${notes.join(' · ')}</span>` : ''}</div>`;
+  return `<div class="dlg" style="font-style:normal;font-size:13px">Base stats compared to ${cur ? `<b>${esc(itemName(baseOf(cur)))}</b>` : 'nothing equipped'}: ${diffs.length ? diffs.join(' · ') : 'no change'}${notes.length ? `<br><span class="soft">${notes.join(' · ')}</span>` : ''}</div>`;
 }
 function renderItemView() {
   const o = sub, it = o.it, s = G.s;
