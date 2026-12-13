@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-13 — v0.14.2: Raid potion cooldown
+- Potion cooldown in the Cinder Caldera is now 6 seconds (was 8).
+
 ## 2026-12-13 — v0.14.1: Vyrnax tuning
 - Vyrnax: 2x the original health (was 3x), 1.25x damage (was 1.5x), hard enrage after 18 minutes (was 10). Still Lv 50 with 1.5x defense and the new debuffs. A top-geared hero can now win solo with near-perfect play.
 - Admin portal Tuning tab shows what each value means in the game (e.g. the boss's actual HP), updating as you type.
