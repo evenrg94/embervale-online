@@ -2,6 +2,10 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-12 — v0.13.3: Auto-play accepts quests
+- Auto-play now accepts quests automatically (Settings → Auto-play → Auto-accept quests, on by default; turn it off to be asked first).
+- The game version now shows on the login screen and the hero select screen.
+
 ## 2026-12-12 — v0.13.2: Connection diagnostics
 - If logging in can't reach the server, the game runs a connection test in the background and shows a diagnostic code (e.g. GJBBB-7K2Q) to send to the game owner.
 - The connection test page (diag.html) gives the same code. Reports are logged for the owner; if the device can't reach the server, the report is saved and sent automatically later.

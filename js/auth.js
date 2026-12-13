@@ -1,7 +1,7 @@
 // Accounts UI: the sign-in gate shown before the title screen, and the in-game account panel
 // (sign out, change password, upload device heroes, report a bug). Own DOM + CSS, injected here.
 // Boot (game.js): await Net.init(); await AUTH.gate(); UI.showTitle();
-import { Net, INITIAL_HASH } from './net.js';
+import { Net, INITIAL_HASH, VERSION } from './net.js';
 import { state as G } from './items.js';
 import { runDiag, logDiag, explain } from './diag.js';
 
@@ -121,7 +121,7 @@ export function gate() {
 
     const done = () => { ov.remove(); mode = Net.user ? 'user' : 'offline'; resolve(Net.user ? { mode: 'user', user: Net.user } : { mode: 'offline' }); };
     const frame = (inner) => {
-      ov.innerHTML = `<div class="au-wrap"><div class="au-logo"><h1>Embervale</h1><p>Online</p></div><div class="au-card">${inner}</div></div>`;
+      ov.innerHTML = `<div class="au-wrap"><div class="au-logo"><h1>Embervale</h1><p>Online</p></div><div class="au-card">${inner}</div><p style="margin:10px 0 0;font-size:12px;opacity:.55;text-align:center">Embervale Online ${VERSION}</p></div>`;
       const f = ov.querySelector('input'); if (f && matchMedia('(pointer:fine)').matches) f.focus();
     };
     const $ = (s) => ov.querySelector(s);
@@ -155,7 +155,7 @@ export function gate() {
             if (/failed to fetch|load failed|network/i.test(String(err?.message || err))) {
               const mail = email;
               runDiag().then(async (rep) => {
-                await logDiag(rep, { email: mail, source: 'login', ver: G.VERSION || null, extra: { error: String(err?.message || err).slice(0, 160) } });
+                await logDiag(rep, { email: mail, source: 'login', ver: VERSION, extra: { error: String(err?.message || err).slice(0, 160) } });
                 flash = { text: `Can't reach the game server. Diagnostic code: ${rep.code} (send it to the game owner). ${explain(rep.code)}` };
                 if ($('#auForm')) show('login');
               }).catch(() => {});
