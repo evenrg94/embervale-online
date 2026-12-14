@@ -345,6 +345,7 @@ function rivalStats(cls, lvl) {
     aim: Math.round(Math.max(fake.aim, h.aim * pct)), eva: Math.round(Math.max(fake.eva, h.eva * pct)), res: Math.round((h.res || 0) * pct) };
 }
 G.rivalStats = rivalStats;
+function anyCls() { return pick(Object.keys(D.CLASSES)); }
 function rivalLevel() { const b = bracketDef(bracketOf(G.s.level)); return clamp(G.s.level + randi(-2, 2), b.min, b.max); }
 function rivalRank() { const R = honorRanks(), w = [30, 28, 20, 12, 7, 3]; let x = Math.random() * 100; for (let i = 0; i < R.length; i++) { x -= w[i] || 1; if (x <= 0) return R[i][1]; } return R[0][1]; }
 function rivalPlate(e) {
@@ -1206,7 +1207,7 @@ function killEnemy(e) {
   questEvent('kill', e.key, { zone: s.zone });
 }
 function dropGear(lvl, rarity, slot) {
-  const cls = Math.random() < 0.7 ? G.s.cls : pick(Object.keys(D.CLASSES));
+  const cls = anyCls(); // v0.16.1: drops are class-neutral (every class equally likely)
   slot = slot || pick(['weapon', 'helmet', 'top', 'pants', 'boots', ...(D.OFFHAND_CLASSES.includes(cls) ? ['offhand'] : [])]);
   const it = genItem({ slot, rarity, lvl: clamp(lvl + randi(-1, 0), 1, D.LEVEL_CAP), cls });
   giveLoot(it);
@@ -1224,6 +1225,7 @@ let lootSrc = null; // the monster whose loot is being rolled (telemetry)
 // bracket (1-4) whose dungeon/elite jewelry drops in this zone (D.DROP_SETS src), null if none
 function dropBracket(Z, lv) { const S = D.DROP_SETS.find((x) => x.src.includes(G.s.zone)); return S ? S.n : null; }
 function rollLoot(e) { lootSrc = e; try { rollLootInner(e); } finally { lootSrc = null; } }
+G.rollLoot = rollLoot; // test hook
 function rollLootInner(e) {
   const lv = e.lvl, Z = G.Z, dung = Z.kind === 'dungeon', s = G.s;
   const dm = knob('dropMult');
@@ -1231,21 +1233,21 @@ function rollLootInner(e) {
   const potTier = lv >= 28 ? 4 : lv >= 20 ? 3 : lv >= 10 ? 2 : 1;
   const noBlue = overLevelled(); // >= dungeon max + 6: no blue drops
   const brk = dropBracket(Z, lv);
-  const ARMOR = ['helmet', 'top', 'pants', 'boots'], heroOr = (p) => (Math.random() < p ? s.cls : pick(Object.keys(D.CLASSES)));
+  const ARMOR = ['helmet', 'top', 'pants', 'boots'], heroOr = () => anyCls(); // v0.16.1: no bias toward the hero's class
   // loot v2: ultra-rare blue weapon (item level 25) from any Lv18+ monster, x5 elites (knob ultraMult)
   if (!e.boss && lv >= 18 && !noBlue && r() < D.GEAR_TUNE.ultraChance * (e.def.elite ? 5 : 1) * knob('ultraMult')) giveLoot(genUltraWeapon(heroOr(0.8)));
   if (e.boss) {
     const tier = Z.setTier;
     if (!noBlue) {
-      giveLoot(genSetPiece(Math.random() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)), tier));
-      if (r() < 0.35) giveLoot(genSetPiece(s.cls, tier));
+      giveLoot(genSetPiece(anyCls(), tier));
+      if (r() < 0.35) giveLoot(genSetPiece(anyCls(), tier));
       if (r() < 0.4) giveLoot(genBossJewel(e.key));
-      if (r() < 0.3 && brk) giveLoot(genDropJewel(brk, null, s.cls));
+      if (r() < 0.3 && brk) giveLoot(genDropJewel(brk, null, anyCls()));
       if (r() < 0.04 && D.BOSS_UNIQUES[e.key]) giveLoot(genBossUnique(e.key)); // rare unique
       // loot v2: named green weapons / shields (dungeon bosses only), rare blue shield
       if (D.UNIQUE_WEAPONS[e.key]) {
         if (r() < 0.3) giveLoot(genUniqueWeapon(e.key, heroOr(0.8), lv - 1));
-        if (r() < 0.12) giveLoot(genUniqueWeapon(e.key, s.cls, lv - 1, 'offhand'));
+        if (r() < 0.12) giveLoot(genUniqueWeapon(e.key, pick(D.OFFHAND_CLASSES), lv - 1, 'offhand'));
         if (r() < 0.02) giveLoot(Object.assign(genUltraShield(), { boss: e.key })); // Moonward Aegis / Bastion of Dawn
       }
     }
@@ -1259,9 +1261,9 @@ function rollLootInner(e) {
   if (e.def.elite) { // guaranteed greens; blue set piece ~3x a normal mob's chance
     if (Math.random() < knobOr('rerollElite', D.REROLL.elite) * knob('dropMult')) giveLoot(mkCons('reroll', 1));
     dropGear(lv, 'green', pick(ARMOR)); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring'])); if (r() < 0.35) dropGear(lv, 'green', pick(ARMOR));
-    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(Math.random() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)), lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
-    if (brk && r() < 0.2) giveLoot(genDropJewel(brk, null, s.cls)); // bracket jewelry set piece
-    if (brk === 1 && r() < 0.12) giveLoot(genEliteArmor(Math.random() < 0.8 ? s.cls : pick(Object.keys(D.CLASSES)))); // Greenmoor elite armor
+    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(anyCls(), lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
+    if (brk && r() < 0.2) giveLoot(genDropJewel(brk, null, anyCls())); // bracket jewelry set piece
+    if (brk === 1 && r() < 0.12) giveLoot(genEliteArmor(anyCls())); // Greenmoor elite armor
     return;
   }
   const g = r();
@@ -1271,9 +1273,9 @@ function rollLootInner(e) {
   if (a < 0.012) dropGear(lv, 'green', pick(['necklace', 'earring', 'ring']));
   else if (a < 0.027) dropGear(lv, 'white', pick(['necklace', 'earring', 'ring']));
   if (dung && noBlue) return;
-  if (dung && brk && r() < 0.005) giveLoot(genDropJewel(brk, null, s.cls));
-  if (dung && r() < 0.018) giveLoot(genSetPiece(Math.random() < 0.7 ? s.cls : pick(Object.keys(D.CLASSES)), Z.setTier));
-  else if (!dung && lv >= 11 && r() < 0.0012) giveLoot(genSetPiece(s.cls, lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
+  if (dung && brk && r() < 0.005) giveLoot(genDropJewel(brk, null, anyCls()));
+  if (dung && r() < 0.018) giveLoot(genSetPiece(anyCls(), Z.setTier));
+  else if (!dung && lv >= 11 && r() < 0.0012) giveLoot(genSetPiece(anyCls(), lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
 }
 
 // ---- XP scaling: level difference + story soft caps ----

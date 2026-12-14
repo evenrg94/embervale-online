@@ -526,9 +526,9 @@ export function rollRaidLoot(opts = {}) {
   const gold = Math.round((6000 + 250 * s.level) * (I.knob?.('goldMult') ?? 1)); s.gold += gold; out.push({ kind: 'gold', n: gold });
   if (s.level < D.LEVEL_CAP && !s.xpLocked) { const xp = Math.round(D.xpToNext(s.level) * 0.12); G.gainXp(xp, true); out.push({ kind: 'xp', n: xp }); }
   // raid table (owner): 2 pieces guaranteed, a 3rd at 40 %, never more than 3. Weapons rarer than armor/jewelry; 20 % of armor is
-  // another class's (so a full set takes many kills). Raid Embers + the vendor are the slow guaranteed path.
+  // a random class (v0.16.1: all classes equally likely). Raid Embers + the vendor (your class) are the guaranteed path.
   const n = 2 + (r() < 0.4 ? 1 : 0);
-  for (let i = 0; i < n; i++) { const it = rollRaidPiece(s.cls); grant(it); out.push({ kind: 'item', item: it, rare: it.raid === 'signature' }); if (it.raid === 'signature') G.toast(`🌟 <b>${it.name}</b>!`, true); }
+  for (let i = 0; i < n; i++) { const it = rollRaidPiece(pick(Object.keys(D.CLASSES))); /* v0.16.1: class-neutral raid loot */ grant(it); out.push({ kind: 'item', item: it, rare: it.raid === 'signature' }); if (it.raid === 'signature') G.toast(`🌟 <b>${it.name}</b>!`, true); }
   if (r() < 0.01 && !X.mounts.includes(MOUNT.key)) { X.mounts.push(MOUNT.key); out.push({ kind: 'mount', name: MOUNT.name }); G.toast(`🐲 <b>${MOUNT.name}</b> mount unlocked!`, true); }
   return out;
 }
