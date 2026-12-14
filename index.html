@@ -761,6 +761,11 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
 .rbadge .gi{width:14px;height:14px}
 .lbtabs{display:flex;gap:4px}
 .lbload{display:flex;align-items:center;gap:10px;justify-content:center;padding:30px;color:var(--soft)}
+.mlist{display:flex;flex-direction:column;gap:8px}.mrow{background:rgba(0,0,0,.25);border:1px solid rgba(224,178,90,.18);border-radius:10px;padding:8px 10px}
+.mhead{display:flex;align-items:center;gap:4px;margin-bottom:4px}.mnote{font-style:italic;color:#e8dcc0;margin:2px 0 6px;font-size:13px}.mcod{font-size:12px;color:#ffcf6a}
+.mstate{margin-left:auto;font-size:11px;padding:2px 8px;border-radius:9px;background:#3a3020}.mstate.taken{background:#24452a;color:#9fe0a6}.mstate.returned{background:#4a2a24;color:#f0a090}
+.mform{display:flex;flex-direction:column;gap:8px}.mform label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--soft)}.mform input{background:#14100b;border:1px solid #5a4a30;color:#f1e6cc;border-radius:7px;padding:7px 9px;font:inherit;font-size:14px}
+.mgrid{max-height:180px;overflow:auto}.msel .slot{outline:2px solid #ffd86a;outline-offset:1px}.mailerr{background:#4a1e18;border:1px solid #a0483a;color:#ffd0c4;border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13px}
 .lbl{display:flex;flex-direction:column;gap:4px}
 .lbr{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:9px;background:linear-gradient(90deg,#3a2a1e88,#1a120c66);border:1px solid #5a443088}
 .lbr.me{border-color:#4fa3ff;box-shadow:0 0 10px #4fa3ff55}
@@ -978,6 +983,7 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
       <button class="mb frame" data-open="skills" aria-label="Skills">📖<span class="dot pts hidden" id="sdot"></span></button>
       <button class="mb frame" data-open="quests" aria-label="Quests">📜<span class="dot hidden" id="qdot"></span><span class="qcnt hidden" id="qcount"></span></button>
       <button class="mb frame" data-open="map" aria-label="Map">🗺️</button>
+      <button class="mb frame" data-open="mail" aria-label="Mail">📬<span class="dot hidden" id="mdot"></span></button>
       <button class="mb frame" data-open="sys" aria-label="Menu">⚙️</button>
     </div>
   </div>

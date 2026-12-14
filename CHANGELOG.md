@@ -2,6 +2,15 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-14 — v0.16.0: Mail & trading
+- **Mail (📬 in the menu, works anywhere)**: send any item or stack from your bag, gold, and a note to another hero by name.
+- **Cash on delivery**: put a price on a parcel; the recipient pays that gold to take the item and it is mailed back to you automatically. They can also return the parcel unopened.
+- **Postage**: 100g per item + 1% of gold sent (admin Tuning: mailPostage, mailGoldFeePct, mailPerHour).
+- Unclaimed mail returns to the sender after 30 days. A "new mail" badge and toast show when something arrives.
+- Safe by design: every send/take happens on the server together with your cloud save, so items can't be duplicated or lost if the connection drops. Locked 🔒 items must be unlocked before sending. Guest accounts can't use mail.
+- Admin portal: new Mail tab with every letter, item, gold and cash-on-delivery payment, searchable by hero or item.
+- Database: supabase/schema_v6.sql (installed).
+
 ## 2026-12-13 — v0.15.0: Stat balance pass
 - **Enhancement stat gains reduced**: each + now adds orange 2–3, blue 1–2, unique 1–2, green 1, white 0–1 to every stat on the item (was 5–6 / 3–4 / 2–3 / 2 / 1). Existing gear is recalculated on load. Base rolls, weapon type and stat points matter again.
 - **Every stat is useful**: INT on a Fighter, Cleric or Archer now gives Resist and MP; STR on a Mage gives defense. Re-rolls and new jewelry/weapons avoid your class's off-stat.

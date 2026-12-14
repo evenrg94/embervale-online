@@ -62,6 +62,78 @@ const RANK_COL = { Recruit: '#b9a78e', Skirmisher: '#8ad8ff', Vanguard: '#5ad84a
 function rankOf(s) { const t = s?.honorRank || s?.rankTitle || (Net.rankTitle ? Net.rankTitle(s?.honorTotal ?? s?.honor ?? 0) : ''); return t || ''; }
 function rankBadge(s) { const t = rankOf(s); return t ? `<span class="rbadge" style="--rc:${RANK_COL[t] || '#e0b25a'}">${gi('honor')}${esc(t)}</span>` : ''; }
 const lbState = { b: 0, p: 'week', cache: new Map() };
+// ---------- mail & trade (Net.mail, schema_v6) ----------
+const mailState = { tab: 'inbox', inbox: null, sent: null, busy: false, err: '', to: '', uid: null, qty: 0, gold: '', cod: '', note: '', confirm: false, count: 0 };
+const mailItems = new Map(); // uid -> item shown in mail, so hover tooltips work for items not in the bag
+function mailHookTips() { if (G.findItem && !G.findItem._mail) { const f = G.findItem; G.findItem = Object.assign((u) => f(u) || mailItems.get(u), { _mail: true }); } }
+const mailFee = (hasItem, gold) => (hasItem ? Math.round(Net.knobs?.mailPostage ?? 100) : 0) + Math.ceil((+gold || 0) * (Net.knobs?.mailGoldFeePct ?? 1) / 100);
+const ago = (t) => { const m = (Date.now() - new Date(t)) / 60000; return m < 60 ? Math.max(1, Math.round(m)) + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd'; };
+function mailLoad(which) {
+  const s = G.s; if (!Net.mail?.ready) return;
+  mailState[which] = 'loading';
+  Net.mail[which === 'inbox' ? 'list' : 'sent'](s).then((r) => { mailState[which] = r || []; if (which === 'inbox') { mailState.count = r.length; mailBadge(); } }, (e) => { mailState[which] = []; mailState.err = e.message; })
+    .finally(() => { if (panelKind === 'mail') renderPanel(); });
+}
+function mailBadge() { const d = $('mdot'); if (d) d.classList.toggle('hidden', !mailState.count); }
+function pMail() {
+  const s = G.s; mailHookTips(); panelTab ||= 'inbox';
+  const tabs = [['inbox', `Inbox${mailState.count ? ` (${mailState.count})` : ''}`], ['send', 'Send'], ['sent', 'Sent']];
+  if (!Net.mail?.ready) return setPanel('📬 Mail', `<p class="soft">Mail needs a signed-in account (not a guest) and an internet connection.</p>`, tabs);
+  const err = mailState.err ? `<div class="mailerr">${esc(mailState.err)}</div>` : '';
+  const goldStr = (g) => `<b class="gold">${gi('coin')} ${fmt(g)}g</b>`;
+  let html = '';
+  if (panelTab === 'inbox') {
+    if (mailState.inbox == null) mailLoad('inbox');
+    const L = Array.isArray(mailState.inbox) ? mailState.inbox : null;
+    html = !L ? '<div class="lbload"><div class="spin"></div>Checking your mail…</div>' : !L.length ? '<p class="soft">No mail. Letters from other heroes arrive here.</p>' :
+      `<div class="mlist">${L.map((m) => { if (m.item?.uid) mailItems.set(m.item.uid, m.item);
+        const icon = m.kind === 'return' ? '↩️' : m.kind === 'cod_paid' ? '💰' : m.kind === 'system' ? '📜' : '✉️';
+        const left = m.expires ? Math.max(0, Math.ceil((new Date(m.expires) - Date.now()) / 864e5)) : null;
+        return `<div class="mrow"><div class="mhead">${icon} <b>${esc(m.from)}</b><small class="soft"> · ${ago(m.at)} ago${left != null ? ` · returns in ${left}d` : ''}</small></div>
+          ${m.note ? `<div class="mnote">${esc(m.note)}</div>` : ''}
+          <div class="row" style="gap:8px;flex-wrap:wrap">${m.item ? slotTile(m.item, 'noop', '') + `<span>${esc(itemName(m.item))}${m.item.qty > 1 ? ' ×' + m.item.qty : ''}</span>` : ''}${m.gold ? goldStr(m.gold) : ''}
+          ${m.cod ? `<span class="mcod">Cash on delivery: ${goldStr(m.cod)}</span>` : ''}
+          <span style="margin-left:auto;display:flex;gap:6px">${m.kind === 'player' ? `<button class="btn sm" data-act="mailret" data-id="${m.id}" ${mailState.busy ? 'disabled' : ''}>Return</button>` : ''}
+          <button class="btn pri sm" data-act="mailtake" data-id="${m.id}" ${mailState.busy || (m.cod && s.gold < m.cod) ? 'disabled' : ''}>${m.cod ? `Pay ${fmt(m.cod)}g & take` : 'Take'}</button></span></div></div>`; }).join('')}</div>`;
+    html += `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="mailrefresh">↻ Refresh</button></div>`;
+  } else if (panelTab === 'send') {
+    const it = mailState.uid ? s.bag.find((x) => x && x.uid === mailState.uid) : null; if (mailState.uid && !it) mailState.uid = null;
+    const stack = it && (it.qty || 1) > 1, qty = it ? (stack ? clamp(+mailState.qty || it.qty, 1, it.qty) : 1) : 0;
+    const fee = mailFee(!!it, mailState.gold), total = (+mailState.gold || 0) + fee;
+    const bagItems = s.bag.map((x, i) => [x, i]).filter(([x]) => x);
+    html = `<div class="mform">
+      <label>To (hero name)<input id="mTo" maxlength="40" value="${esc(mailState.to)}" placeholder="e.g. Aria" autocomplete="off"></label>
+      <label>Note<input id="mNote" maxlength="200" value="${esc(mailState.note)}" placeholder="optional"></label>
+      <div class="mpick"><div class="soft" style="font-size:12px;margin-bottom:4px">Item (optional) — tap one from your bag:</div>
+        <div class="grid mgrid">${bagItems.map(([x]) => `<span class="${x.uid === mailState.uid ? 'msel' : ''}">${slotTile(x, 'mailpick', `data-u="${esc(x.uid)}"`)}</span>`).join('') || '<span class="soft">Your bag is empty.</span>'}</div></div>
+      ${it ? `<div class="row" style="gap:8px">${slotTile(it, 'noop')}<b>${esc(itemName(it))}</b>${it.locked ? '<span class="mailerr" style="margin:0">🔒 Unlock it in your bag first</span>' : ''}
+        ${stack ? `<label style="margin-left:auto">Amount<input id="mQty" type="number" min="1" max="${it.qty}" value="${qty}" style="width:80px"></label>` : ''}<button class="btn sm" data-act="mailpick" data-u="">✕</button></div>` : ''}
+      <div class="row" style="gap:8px;flex-wrap:wrap"><label>Send gold<input id="mGold" type="number" min="0" value="${esc(mailState.gold)}" placeholder="0" style="width:120px"></label>
+        ${it ? `<label>Cash on delivery<input id="mCod" type="number" min="0" value="${esc(mailState.cod)}" placeholder="0" style="width:120px"></label>` : ''}</div>
+      ${it ? '<div class="soft" style="font-size:11px">Cash on delivery: the recipient pays this much gold to take the item, and it is mailed to you. They can also send it back.</div>' : ''}
+      <div class="row"><span>Postage ${goldStr(fee)}${+mailState.gold ? ` · total ${goldStr(total)}` : ''} · you have ${goldStr(s.gold)}</span>
+        <button class="btn ${mailState.confirm ? 'bad' : 'pri'} sm" data-act="mailsend" style="margin-left:auto" ${mailState.busy || (!it && !(+mailState.gold > 0)) || !mailState.to.trim() || total > s.gold || it?.locked ? 'disabled' : ''}>${mailState.busy ? 'Sending…' : mailState.confirm ? `Confirm: send to ${esc(mailState.to.trim())}` : 'Send'}</button></div>
+      <div class="soft" style="font-size:11px">Unclaimed mail returns to you after 30 days. Anything you send leaves your bag right away.</div></div>`;
+  } else {
+    if (mailState.sent == null) mailLoad('sent');
+    const L = Array.isArray(mailState.sent) ? mailState.sent : null;
+    html = !L ? '<div class="lbload"><div class="spin"></div>Loading…</div>' : !L.length ? '<p class="soft">You have not sent any mail yet.</p>' :
+      `<div class="mlist">${L.map((m) => { if (m.item?.uid) mailItems.set(m.item.uid, m.item); return `<div class="mrow"><div class="mhead">✉️ to <b>${esc(m.to)}</b><small class="soft"> · ${ago(m.at)} ago</small><span class="mstate ${m.state}">${m.state === 'taken' ? 'Delivered' : m.state === 'returned' ? 'Returned' : 'Waiting'}</span></div>
+        <div class="row" style="gap:8px">${m.item ? slotTile(m.item, 'noop') + `<span>${esc(itemName(m.item))}${m.item.qty > 1 ? ' ×' + m.item.qty : ''}</span>` : ''}${m.gold ? goldStr(m.gold) : ''}${m.cod ? `<span class="mcod">COD ${goldStr(m.cod)}</span>` : ''}</div></div>`; }).join('')}</div>`;
+  }
+  setPanel('📬 Mail', err + html, tabs);
+  const bind = (id, k) => { const el = $(id); if (el) el.oninput = () => { mailState[k] = el.value; mailState.confirm = false; if (k === 'gold' || k === 'qty') { clearTimeout(bind.t); bind.t = setTimeout(() => { const f = document.activeElement?.id; renderPanel(); if (f) { const e2 = $(f); e2?.focus(); try { e2.setSelectionRange(e2.value.length, e2.value.length); } catch {} } }, 400); } }; };
+  bind('mTo', 'to'); bind('mNote', 'note'); bind('mGold', 'gold'); bind('mCod', 'cod'); bind('mQty', 'qty');
+}
+async function mailDo(fn) {
+  mailState.busy = true; mailState.err = ''; renderPanel();
+  try { await fn(); } catch (e) { mailState.err = e.message || String(e); }
+  mailState.busy = false; if (panelKind === 'mail') renderPanel();
+}
+setInterval(() => { // new-mail badge
+  if (!G.s || !Net.mail?.ready || document.hidden) return;
+  Net.mail.count(G.s).then((n) => { if (n > mailState.count && G.toast) G.toast('📬 You have new mail'); if (n !== mailState.count) { mailState.count = n; mailState.inbox = null; } mailBadge(); });
+}, 90000);
 function pLeaderboard() {
   const s = G.s, B = Net.BRACKETS || [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }];
   if (!lbState.b) lbState.b = Net.bracketOf ? Net.bracketOf(s.level) : 1;
@@ -334,7 +406,7 @@ function renderPanel() {
   if (panelKind !== 'map') { $('panel').classList.remove('mapmode'); MAP.unmountMap(); }
   if (sub) return sub.promo ? renderPromotion() : renderItemView();
   const body = $('pBody'), sc = body.scrollTop;
-  ({ char: pChar, bag: pBag, skills: pSkills, quests: pQuests, map: pMap, sys: pSys, npc: pNpc, lb: pLeaderboard, raid: pRaid })[panelKind]();
+  ({ char: pChar, bag: pBag, skills: pSkills, quests: pQuests, map: pMap, sys: pSys, npc: pNpc, lb: pLeaderboard, raid: pRaid, mail: pMail })[panelKind]();
   body.scrollTop = sc;
 }
 const slotTile = (it, act, data = '', extra = '') => {
@@ -1083,6 +1155,18 @@ function act(a, d) {
   const bagIt = () => s.bag[+d.i];
   switch (a) {
     case 'back': sub = null; renderPanel(); return;
+    case 'noop': return;
+    case 'mailpick': mailState.uid = d.u || null; mailState.qty = 0; mailState.confirm = false; renderPanel(); return;
+    case 'mailrefresh': mailState.inbox = null; mailState.err = ''; renderPanel(); return;
+    case 'mailret': mailDo(async () => { await Net.mail.ret(s, +d.id); mailState.inbox = null; mailState.sent = null; G.toast('Returned to sender.'); }); return;
+    case 'mailtake': mailDo(async () => { const r = await Net.mail.take(s, +d.id); mailState.inbox = null; G.toast(r.item ? `Took ${itemName(r.item)}${r.item.qty > 1 ? ' ×' + r.item.qty : ''}` : 'Gold collected.'); G.recalc?.(); }); return;
+    case 'mailsend': {
+      if (!mailState.confirm) { mailState.confirm = true; renderPanel(); return; }
+      mailState.confirm = false;
+      const it = mailState.uid ? s.bag.find((x) => x && x.uid === mailState.uid) : null;
+      mailDo(async () => { const r = await Net.mail.send(s, { to: mailState.to.trim(), uid: it?.uid, qty: it && it.qty > 1 ? clamp(+mailState.qty || it.qty, 1, it.qty) : null, gold: +mailState.gold || 0, cod: it ? +mailState.cod || 0 : 0, note: mailState.note });
+        G.toast(`Sent to ${r.to} (postage ${fmt(r.fee)}g)`); Object.assign(mailState, { uid: null, qty: 0, gold: '', cod: '', note: '', sent: null }); G.recalc?.(); }); return;
+    }
     case 'compare': sub.compare = true; renderItemView(); return;
     case 'rerollopen': sub.reroll = true; renderItemView(); return;
     case 'rerollback': if (sub) { sub.reroll = false; renderItemView(); } else renderPanel(); return;
