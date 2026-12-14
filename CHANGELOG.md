@@ -2,6 +2,10 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-14 — v0.16.1: Class-neutral drops
+- Gear drops no longer favour your own class: normal drops, set pieces, elite armor, unique and ultra-rare weapons, jewelry stat rolls and Vyrnax's raid loot now pick each class equally (was 70–80% your class, plus an extra own-class set roll). Use mail to trade off-class finds.
+- Vendors (raid Ember-Warden, PvP quartermaster) and quest rewards still give gear for your class.
+
 ## 2026-12-14 — v0.16.0: Mail & trading
 - **Mail (📬 in the menu, works anywhere)**: send any item or stack from your bag, gold, and a note to another hero by name.
 - **Cash on delivery**: put a price on a parcel; the recipient pays that gold to take the item and it is mailed back to you automatically. They can also return the parcel unopened.
