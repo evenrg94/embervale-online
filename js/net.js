@@ -8,7 +8,7 @@ import { applyGearKnobs } from './data.js';
 export const SUPABASE_URL = 'https://weqhkwrqthnkaodjbzuf.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_sJWJHfcvHKBAuiwCDpc-aQ_GnGj1H3y'; // publishable key: safe to ship in the page
 export const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-export const VERSION = 'v0.15.0'; // THE game version (shown on login/hero screens, sent with telemetry and bug reports). Bump on every release.
+export const VERSION = 'v0.16.0'; // THE game version (shown on login/hero screens, sent with telemetry and bug reports). Bump on every release.
 
 // The URL hash as the page was opened (email links land here: #access_token=...&type=recovery|signup,
 // #error=..., or our own #reset). Captured before supabase-js parses and clears it.
@@ -267,7 +267,44 @@ function queueSave(s, now) {
   saveTimers.set(id, { t: setTimeout(run, now ? 0 : 1500), run });
 }
 
+// ---- mail & trade (schema_v6). Each op runs in the same per-hero queue as saves: flush the save, then call the RPC with
+// the save_seq the cloud has, then mirror the server's change locally and adopt its new seq. The server edits the cloud save
+// in the same transaction as the mail row, so an item is never in two places.
+async function mailOp(s, fn, params) {
+  if (!sb || !user || !s) throw new Error('Sign in to use mail.');
+  const id = s.id, p = saveTimers.get(id); if (p) { clearTimeout(p.t); saveTimers.delete(id); }
+  const prev = inflight.get(id) || Promise.resolve();
+  const run = prev.catch(() => {}).then(async () => {
+    await upsertChar(s, user); // flush: the cloud must hold this exact bag/gold
+    const { data, error } = await sb.rpc(fn, { p_char: s.id, p_session: SESSION_ID, p_base_seq: +s.saveSeq || 0, ...params });
+    if (error) throw new Error(/mail_resync/.test(error.message) ? 'Your game was still saving — try again.' : error.message);
+    if (data?.seq != null) s.saveSeq = +data.seq;
+    return data;
+  });
+  inflight.set(id, run); run.finally(() => { if (inflight.get(id) === run) inflight.delete(id); }).catch(() => {});
+  return run;
+}
+const mailRpc = async (fn, params) => { if (!sb || !user) return null; const { data, error } = await sb.rpc(fn, params); if (error) throw new Error(error.message); return data; };
+
 export const Net = {
+  // mail: send(s, {to, uid, qty, gold, cod, note}) / take(s, id) / ret(s, id) / list(s) / sent(s) / count(s)
+  mail: {
+    get ready() { return !!sb && !!user; },
+    async send(s, o) {
+      const d = await mailOp(s, 'send_mail', { p_to: o.to, p_uid: o.uid || null, p_qty: o.qty || null, p_gold: Math.floor(o.gold || 0), p_cod: Math.floor(o.cod || 0), p_note: o.note || '' });
+      if (o.uid) { const i = s.bag.findIndex((x) => x && x.uid === o.uid); if (i >= 0) { if (d.qtyLeft > 0) s.bag[i].qty = d.qtyLeft; else s.bag[i] = null; } }
+      s.gold = +d.gold; G.writeStore?.(); return d;
+    },
+    async take(s, id) {
+      const d = await mailOp(s, 'take_mail', { p_id: id });
+      if (d.item) { while (s.bag.length <= d.slot) s.bag.push(null); s.bag[d.slot] = d.item; }
+      s.gold = +d.gold; G.writeStore?.(); return d;
+    },
+    async ret(s, id) { return mailRpc('return_mail', { p_char: s.id, p_id: id }); },
+    async list(s) { return (await mailRpc('my_mail', { p_char: s.id })) || []; },
+    async sent(s) { return (await mailRpc('my_sent_mail', { p_char: s.id })) || []; },
+    async count(s) { try { return (await mailRpc('mail_count', { p_char: s.id })) || 0; } catch { return 0; } },
+  },
   VERSION,
   knobs: {},              // live tuning numbers from game_knobs (xpMult, goldMult, dropMult, bossRespawnMult, ...)
   get online() { return !!user; },

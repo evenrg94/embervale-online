@@ -121,7 +121,7 @@ const S = { me: null, tab: (location.hash.slice(1) || 'players'), days: 7, q: ''
 let I = {}, DG = {};
 try { DG = await import('./js/diag.js'); } catch (e) { console.warn('diag.js not loaded', e); }
 try { I = await import('./js/items.js'); } catch (e) { console.warn('items.js not loaded', e); }
-const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear'], ['diag', 'Diagnostics']];
+const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear'], ['mail', 'Mail'], ['diag', 'Diagnostics']];
 // what a knob value actually means in the game ("effect" line in the Tuning tab)
 const pctS = (v) => `${+(v * 100).toFixed(2)}%`;
 const KNOB_EFFECT = {
@@ -167,6 +167,9 @@ const KNOWN_KNOBS = {
   raidRespawnH: ['Raid: respawn (hours)', 'Hours after a kill before Vyrnax wakes again.', 1, 168, 1, 24],
   raidWarnMin: ['Raid: wake-up warning (minutes)', 'Toast this many minutes before Vyrnax wakes.', 0, 120, 1, 15],
   raidPotCd: ['Raid: potion cooldown (seconds)', 'Potion cooldown inside the caldera.', 0, 60, 1, 6],
+  mailPostage: ['Mail: postage per item (gold)', 'Gold charged for each item mailed.', 0, 1000, 10, 100],
+  mailGoldFeePct: ['Mail: fee on gold sent (%)', 'Percent of mailed gold taken as postage.', 0, 50, 0.5, 1],
+  mailPerHour: ['Mail: letters per hour per account', 'Anti-spam limit on sending.', 1, 1000, 1, 40],
   pvpPotCd: ['PvP: potion cooldown (seconds)', 'Potion cooldown in PvP zones (the Warfront). Outside PvP it is 1 s.', 0, 60, 1, 8],
   pvpRegenMult: ['PvP: in-combat HP regen', 'Multiplier on HP regen while fighting in PvP zones.', 0, 1, 0.05, 0.25],
   pvpArmorK: ['PvP: armor softness', 'Higher = armor blocks less of PvP damage (PvE uses 14).', 0, 100, 1, 20],
@@ -261,19 +264,19 @@ const heroCell = (r) => `${esc(r.char_name || '–')}${r.level ? ` <span class="
 // ---------------------------------------------------------------- shell
 function render() {
   const role = S.me.role;
-  const days = ['stats', 'drops', 'combat'].includes(S.tab) ? `<label class="sr" for="rng">Period</label><select id="rng" style="width:auto">${[1, 7, 30, 90].map((d) => `<option value="${d}" ${d === S.days ? 'selected' : ''}>Last ${d === 1 ? '24 hours' : d + ' days'}</option>`).join('')}</select><button id="rf" class="sm">Refresh</button>` : '';
+  const days = ['stats', 'drops', 'combat', 'mail'].includes(S.tab) ? `<label class="sr" for="rng">Period</label><select id="rng" style="width:auto">${[1, 7, 30, 90].map((d) => `<option value="${d}" ${d === S.days ? 'selected' : ''}>Last ${d === 1 ? '24 hours' : d + ' days'}</option>`).join('')}</select><button id="rf" class="sm">Refresh</button>` : '';
   app.innerHTML = `<div class="top"><div class="grow"><h1>Embervale Admin</h1><div class="soft small">${esc(S.me.email)}<span class="badge ${role}">${role}</span></div></div><div class="row">${days}<a class="btn sm" href="${GAME_URL}">Game</a><a class="btn sm" href="diag.html" target="_blank" rel="noopener" title="Checks whether a device can reach the game servers">Connection test</a><button class="sm" id="cpdiag" title="Copy the connection test link to send to a player">Copy test link</button><button class="sm" id="so">Sign out</button></div></div>
    <nav class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" aria-selected="${S.tab === k}" data-tab="${k}">${n}</button>`).join('')}</nav>
    ${S.err ? `<div class="msg err" role="alert">${esc(S.err)}</div>` : ''}
    <section id="tabBody">${body()}</section>`;
   $('so').onclick = async () => { await sb.auth.signOut(); loginView(); };
   app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; S.err = ''; history.replaceState(null, '', '#' + S.tab); render(); loadTab(); }));
-  if ($('rng')) $('rng').onchange = (e) => { S.days = +e.target.value; S.stats = S.drops = S.combat = S.diags = null; render(); loadTab(); };
-  if ($('rf')) $('rf').onclick = () => { S.stats = S.drops = S.combat = S.diags = null; render(); loadTab(); };
+  if ($('rng')) $('rng').onchange = (e) => { S.days = +e.target.value; S.stats = S.drops = S.combat = S.diags = S.mail = null; render(); loadTab(); };
+  if ($('rf')) $('rf').onclick = () => { S.stats = S.drops = S.combat = S.diags = S.mail = null; render(); loadTab(); };
   bind();
 }
-function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, honor: honorH, bugs: bugsH, tuning: tuningH, gear: gearH, diag: diagH })[S.tab]?.() || ''; }
-function bind() { ({ players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB, diag: diagB })[S.tab]?.(); }
+function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, honor: honorH, bugs: bugsH, tuning: tuningH, gear: gearH, mail: mailH, diag: diagH })[S.tab]?.() || ''; }
+function bind() { ({ players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB, mail: mailB, diag: diagB })[S.tab]?.(); }
 async function loadTab() {
   try {
     if (S.tab === 'players' && !S.players) S.players = await rpc('admin_players', { p_search: S.q, p_anon: S.anon });
@@ -281,6 +284,7 @@ async function loadTab() {
     if (S.tab === 'drops' && !S.drops) S.drops = await rpc('admin_drops', { p_days: S.days });
     if (S.tab === 'combat' && !S.combat) S.combat = await rpc('admin_combat', { p_days: S.days });
     if (S.tab === 'honor' && !S.honor) S.honor = await rpc('admin_honor_board', { p_bracket: S.hb, p_period: S.hp, p_limit: 100 });
+    if (S.tab === 'mail' && !S.mail) S.mail = await rpc('admin_mail', { p_days: S.days, p_search: S.mq || null });
     if (S.tab === 'diag' && !S.diags) S.diags = await rpc('admin_diags', { p_days: S.days, p_search: S.dq || null });
     if (S.tab === 'bugs' && !S.bugs) S.bugs = await rpc('admin_bugs', { p_status: S.bugF === 'all' ? null : S.bugF });
     if ((S.tab === 'tuning' || S.tab === 'gear') && !S.knobs) { const { data, error } = await sb.from('game_knobs').select('key,value,description,updated_at'); if (error) throw error; S.knobs = data || []; }
@@ -635,6 +639,22 @@ function gearB() {
 
 
 // ---------------------------------------------------------------- Diagnostics (connection test reports)
+function mailH() {
+  if (!S.mail) return loading;
+  const g = (n) => (n ? Math.round(n).toLocaleString() + 'g' : '');
+  const st = { taken: ['#1f4a2a', '#8ff09a', 'Taken'], returned: ['#5a1f1a', '#ffb0a6', 'Returned'], waiting: ['#3a3020', '#f0d090', 'Waiting'] };
+  const rows = S.mail.map((m) => `<tr><td class="n" title="${esc(full(m.created_at))}">${esc(when(m.created_at))}</td><td>${esc(m.from_name)} → <b>${esc(m.to_name)}</b><div class="tiny soft">${esc(m.kind)}${m.note ? ' · “' + esc(m.note) + '”' : ''}</div></td>
+    <td>${m.item ? `<b class="r-${esc(m.rarity || 'white')}">${esc(m.item)}</b>${m.qty > 1 ? ' ×' + m.qty : ''}` : '—'}</td><td class="n">${g(m.gold)}${m.cod ? `<div class="tiny">COD ${g(m.cod)}</div>` : ''}</td>
+    <td><span class="badge" style="background:${st[m.state][0]};color:${st[m.state][1]}">${st[m.state][2]}</span></td></tr>`).join('');
+  return `<div class="card"><h2>Mail &amp; trades (${S.mail.length})</h2><p class="soft small" style="margin-top:0">Every letter between heroes: items, gold and cash-on-delivery payments. Postage and limits are in Tuning (mailPostage, mailGoldFeePct, mailPerHour).</p>
+    <div class="row"><input id="mq" placeholder="Search a hero or item name" value="${esc(S.mq || '')}" style="flex:1"><button id="mgo" class="pri">Search</button></div>
+    ${S.mail.length ? `<div class="tw" style="margin-top:8px"><table><thead><tr><th>When</th><th>From → To</th><th>Item</th><th>Gold</th><th>State</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="soft">No mail in this period.</p>'}</div>`;
+}
+function mailB() {
+  const go = $('mgo'); if (!go) return;
+  const run = async () => { S.mq = $('mq').value.trim(); S.mail = null; render(); try { S.mail = await rpc('admin_mail', { p_days: S.days, p_search: S.mq || null }); } catch (e) { S.err = e.message; S.mail = []; } render(); };
+  go.onclick = run; $('mq').onkeydown = (e) => { if (e.key === 'Enter') run(); };
+}
 function diagH() {
   if (!S.diags) return loading;
   const ex = (c) => (DG.explain ? DG.explain(c) : '');
