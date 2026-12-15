@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-14 — v0.17.2
+- Mail: the "To" box is now a hero picker. Tap it to see heroes you've mailed recently and the most recently active players; type to filter (name, class and level shown). Heroes sharing a name are flagged. (supabase/schema_v8.sql, installed)
+
 ## 2026-12-14 — v0.17.1
 - Legendary mercenary Bane now costs 10x a normal mercenary (was 5x; admin knob baneCostMult).
 

@@ -8,7 +8,7 @@ import { applyGearKnobs } from './data.js';
 export const SUPABASE_URL = 'https://weqhkwrqthnkaodjbzuf.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_sJWJHfcvHKBAuiwCDpc-aQ_GnGj1H3y'; // publishable key: safe to ship in the page
 export const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-export const VERSION = 'v0.17.1'; // THE game version (shown on login/hero screens, sent with telemetry and bug reports). Bump on every release.
+export const VERSION = 'v0.17.2'; // THE game version (shown on login/hero screens, sent with telemetry and bug reports). Bump on every release.
 
 // The URL hash as the page was opened (email links land here: #access_token=...&type=recovery|signup,
 // #error=..., or our own #reset). Captured before supabase-js parses and clears it.
@@ -310,6 +310,7 @@ export const Net = {
     async ret(s, id) { return mailRpc('return_mail', { p_char: s.id, p_id: id }); },
     async list(s) { return (await mailRpc('my_mail', { p_char: s.id })) || []; },
     async sent(s) { return (await mailRpc('my_sent_mail', { p_char: s.id })) || []; },
+    async recipients(s, q) { try { return (await mailRpc('mail_recipients', { p_char: s.id, p_search: q || '' })) || []; } catch { return []; } },
     async count(s) { try { return (await mailRpc('mail_count', { p_char: s.id })) || 0; } catch { return 0; } },
   },
   VERSION,
