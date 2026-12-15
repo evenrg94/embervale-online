@@ -8,7 +8,7 @@ import { applyGearKnobs } from './data.js';
 export const SUPABASE_URL = 'https://weqhkwrqthnkaodjbzuf.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_sJWJHfcvHKBAuiwCDpc-aQ_GnGj1H3y'; // publishable key: safe to ship in the page
 export const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-export const VERSION = 'v0.16.1'; // THE game version (shown on login/hero screens, sent with telemetry and bug reports). Bump on every release.
+export const VERSION = 'v0.17.0'; // THE game version (shown on login/hero screens, sent with telemetry and bug reports). Bump on every release.
 
 // The URL hash as the page was opened (email links land here: #access_token=...&type=recovery|signup,
 // #error=..., or our own #reset). Captured before supabase-js parses and clears it.
@@ -286,7 +286,14 @@ async function mailOp(s, fn, params) {
 }
 const mailRpc = async (fn, params) => { if (!sb || !user) return null; const { data, error } = await sb.rpc(fn, params); if (error) throw new Error(error.message); return data; };
 
+const legendCache = {};
 export const Net = {
+  // legendary mercenaries (schema_v7): the live hero's build, cached 10 min; null when offline (callers fall back to the baked copy)
+  async legend(key) {
+    const c = legendCache[key]; if (c && Date.now() - c.t < 600000) return c.v;
+    if (!sb) return null;
+    try { const { data, error } = await sb.rpc('legend_hero', { p_key: key }); if (error || !data) return null; legendCache[key] = { t: Date.now(), v: data }; return data; } catch { return null; }
+  },
   // mail: send(s, {to, uid, qty, gold, cod, note}) / take(s, id) / ret(s, id) / list(s) / sent(s) / count(s)
   mail: {
     get ready() { return !!sb && !!user; },

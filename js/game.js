@@ -2900,7 +2900,7 @@ function declutterPlates() {
 G.declutterPlates = declutterPlates;
 
 // RAID HOOK: internals raid.js / companions.js need (read-only use)
-RAID.init({ scene, camera, world: () => world, knobs: () => Net.knobs || {}, knob, track, now, groundY, MON, MODELS, buildHero, animate, heroPlateY, nameplate,
+RAID.init({ scene, camera, world: () => world, knobs: () => Net.knobs || {}, knob, track, now, groundY, MON, MODELS, buildHero, animate, heroPlateY, nameplate, heroLook: UI.heroLook, legend: (k) => Net.legend(k),
   hurtEnemy, hurtPlayer, spawnMob, aggroOn, dropAggro, tickDebuffs, applyEffects, addDebuff, mobPlate, tryMove,
   floater, addFx, ring, telegraph, burst, hitFlash, slash, beam, pillar, projectile, after: (t, fn) => G.after(t, fn) });
 

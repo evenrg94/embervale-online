@@ -4,7 +4,8 @@
 // routes companions here and lets monsters whose top threat is a companion attack it (threat tables: e.threat = Map(unit -> value)).
 import * as THREE from 'three';
 import * as D from './data.js';
-import { state as G, computeStats, genItem, genPvpPiece, genShield, hitChance, rand, pick, clamp } from './items.js';
+import { state as G, computeStats, genItem, genPvpPiece, genShield, hitChance, rand, pick, clamp, migrateEnh } from './items.js';
+import { LEGENDS } from './legends.js';
 
 let I = null; // game.js internals (RAID.init)
 export function init(int) { I = int; }
@@ -30,11 +31,24 @@ export const ROLES = {
     color: 0x3a7a3a, pants: 0x4a3a2a, trim: 0xb07a3a, cape: null, glow: 0x9aff8a, names: ['Wren', 'Kestrel', 'Fen', 'Ashe'], desc: 'Ranged damage. Shoots your target, breaks pylons.' },
   spellblade: { name: 'Spellblade', icon: '🔮', cls: 'fighter', wtype: 'greatsword', melee: true, range: 3.2, hpMul: 1, defMul: 0.9, dmgMul: 1.5, threatMul: 0.7, alloc: { str: 3, end: 1, dex: 1 },
     color: 0x5a2a9a, pants: 0x2a1a3a, trim: 0xff6ad8, cape: 0x3a1a5a, glow: 0xc86aff, names: ['Vael', 'Isolde', 'Ryn', 'Morrow'], desc: 'Melee damage. Arcane blade strikes from the flank.' },
+  // Legendary hire (owner 2026-12-14): the real hero Bane with his exact stats, gear and skills. Raid only, hired at the caldera camp, 5x cost.
+  bane: { name: 'Legend', icon: '⚔️', cls: 'fighter', wtype: 'greataxe', melee: true, range: 3.2, hpMul: 1, defMul: 1, dmgMul: 1, threatMul: 1.2, alloc: { str: 2, end: 2, dex: 1 },
+    legend: 'bane', raidOnly: true, costMul: () => knob('baneCostMult', 5),
+    color: 0x7a1a14, pants: 0x2a1a14, trim: 0xffa040, cape: 0x5a0a08, glow: 0xff7a3a, names: ['Bane'], desc: 'Bane the Gladiator — a real Lv35 hero with his own +10 raid gear. Raid only.' },
 };
+// live legend snapshots (fetched from the cloud by I.legend); falls back to the baked copy in legends.js
+const LEG_CACHE = {};
+const legendSnap = (key) => LEG_CACHE[key] || LEGENDS[key]?.snapshot;
+export function refreshLegend(key) {
+  if (!I?.legend) return;
+  Promise.resolve(I.legend(key)).then((sn) => { if (!sn || !sn.equip) return; LEG_CACHE[key] = sn;
+    for (const c of comps()) if (ROLES[c.role]?.legend === key && !c.dead) { const st = compStats(c.role, c.lvl); const f = c.hp / c.maxHp; c.st = st; c.maxHp = st.maxHp; c.hp = Math.round(st.maxHp * f); } }).catch(() => {});
+}
 export const ROLE_KEYS = Object.keys(ROLES);
 export const MAX_HIRES = 3;
 export const MERC_NPCS = ['mercenary', 'raidmerc']; // Thornwick + caldera camp
-export const hireCost = (role, lvl = G.s?.level || 1) => Math.round((20 + lvl * lvl * 0.6) * CFG.cost());
+export const hireCost = (role, lvl = G.s?.level || 1) => Math.round((20 + lvl * lvl * 0.6) * CFG.cost() * (ROLES[role]?.costMul?.() || 1));
+const offered = (k) => !ROLES[k].raidOnly || G.s?.zone === 'caldera'; // legends: only at the caldera camp
 
 // ---------- hazards (telegraphs registered by raid.js) ----------
 // {id, kind, inside(x,z)->bool, until (game secs), tank?:bool (tank-buster: Guardian stays), target?:unit}
@@ -52,6 +66,11 @@ const st0 = (u) => (u === G.p ? G.st : u.st);
 
 // ---------- stats: hero formula with set-quality gear (PvP bracket kit + green weapon, +gearPlus) ----------
 export function compStats(role, lvl) {
+  if (ROLES[role]?.legend) { // exact hero: his own gear, points and skills (formulas/knobs of this build apply)
+    const sn = JSON.parse(JSON.stringify(legendSnap(ROLES[role].legend))); for (const it of Object.values(sn.equip || {})) if (it) migrateEnh(it);
+    const s = computeStats(sn);
+    return { maxHp: s.maxHp, def: s.def, atk: s.atk, spell: s.spell, heal: s.heal, crit: s.crit, critDmg: s.critDmg, atkSpd: s.atkSpd, aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: ROLES[role].range, res: s.res };
+  }
   const R = ROLES[role], cls = R.cls, b = lvl <= 9 ? 1 : lvl <= 17 ? 2 : lvl <= 25 ? 3 : 4, plus = CFG.gearPlus();
   const equip = { weapon: genItem({ slot: 'weapon', rarity: 'green', lvl, cls, wtype: R.wtype }) };
   for (const sl of ['helmet', 'top', 'pants', 'boots', 'necklace', 'earring']) equip[sl] = genPvpPiece(cls, b, sl);
@@ -72,13 +91,14 @@ export function list() {
 }
 export function roster() { // for the hire panel
   const lvl = G.s.level, hired = new Set(mercs().map((m) => m.role));
-  return ROLE_KEYS.map((k) => ({ role: k, name: ROLES[k].name, icon: ROLES[k].icon, desc: ROLES[k].desc, cost: hireCost(k, lvl), hired: hired.has(k), ok: !hired.has(k) && mercs().length < MAX_HIRES && G.s.gold >= hireCost(k, lvl) }));
+  return ROLE_KEYS.filter(offered).map((k) => ({ role: k, name: ROLES[k].name, icon: ROLES[k].icon, desc: ROLES[k].desc, cost: hireCost(k, lvl), hired: hired.has(k), ok: !hired.has(k) && mercs().length < MAX_HIRES && G.s.gold >= hireCost(k, lvl) }));
 }
 export function hire(role) {
   const s = G.s, R = ROLES[role];
   if (!R) return { ok: false, reason: 'Unknown role' };
   if (G.Z?.pvp) return { ok: false, reason: 'Companions do not fight in the Warfront' };
   if (!nearMerc()) return { ok: false, reason: 'Talk to a Mercenary Captain (Thornwick or the Cinder Caldera camp)' };
+  if (R.raidOnly && s.zone !== 'caldera') return { ok: false, reason: `${R.names[0]} can only be hired at the Cinder Caldera camp` };
   if (mercs().some((m) => m.role === role)) return { ok: false, reason: `${R.name} already hired` };
   if (mercs().length >= MAX_HIRES) return { ok: false, reason: `Up to ${MAX_HIRES} companions` };
   const cost = hireCost(role);
@@ -116,15 +136,18 @@ function compLook(role, seed) {
 export function spawn(m) {
   if (!I || !G.p || G.Z?.pvp) return null;
   if (comps().some((c) => c.role === m.role)) return null;
-  const R = ROLES[m.role], lvl = G.s.level, seed = [...m.name].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) >>> 0;
+  const R = ROLES[m.role], seed = [...m.name].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) >>> 0;
+  if (R.raidOnly && G.s.zone !== 'caldera') return null; // legends only fight in the raid; they wait at the caldera camp
+  const sn = R.legend ? legendSnap(R.legend) : null, lvl = sn ? sn.level || 35 : G.s.level;
+  if (R.legend) refreshLegend(R.legend);
   const st = compStats(m.role, lvl);
-  const mesh = I.buildHero(compLook(m.role, seed));
+  const mesh = I.buildHero(sn && I.heroLook ? { ...I.heroLook(sn), promo: sn.promo || 0, wtype: sn.equip?.weapon?.wtype || R.wtype, outline: G.settings?.quality !== 'low' } : compLook(m.role, seed));
   const k = ROLE_KEYS.indexOf(m.role), a = G.p.yaw + Math.PI + (k - 1.5) * 0.7;
   const x = G.p.pos.x + Math.sin(a) * 2.5, z = G.p.pos.z + Math.cos(a) * 2.5;
   mesh.position.set(x, I.groundY(x, z), z);
   const e = { kind: 'companion', role: m.role, cls: R.cls, name: m.name, lvl, st, mesh, pos: mesh.position, yaw: G.p.yaw, hp: st.maxHp, maxHp: st.maxHp, dead: false, deadT: 0,
     def: { name: m.name, scale: 1, passive: true, companion: true }, anim: { t: rand(0, 9), atk: 0 }, atkT: 1, cds: {}, dmgDone: 0, healDone: 0, tanked: 0, stun: 0, root: 0, debuffs: [] };
-  e.plate = I.nameplate(m.name, '#8fe08a', `Lv ${lvl} ${R.name}`); e.plate.position.y = I.heroPlateY(mesh); mesh.add(e.plate);
+  e.plate = I.nameplate(m.name, R.legend ? '#ffb04a' : '#8fe08a', `Lv ${lvl} ${R.legend ? 'Legendary Gladiator' : R.name}`); e.plate.position.y = I.heroPlateY(mesh); mesh.add(e.plate);
   I.scene.add(mesh); G.ents.push(e);
   return e;
 }
@@ -362,7 +385,7 @@ export function update(c, dt, t) {
     c.atkT -= dt;
     if (inR && c.atkT <= 0 && (c.castT || 0) <= GT) {
       c.atkT = c.st.atkSpd * (c.role === 'lightbinder' ? 1.3 : 1);
-      const special = { guardian: ['strike', 6, 1.9], spellblade: ['arcane', 6, 2.4], ranger: ['power', 7, 2.4], lightbinder: ['smite', 8, 1.8] }[c.role];
+      const special = { guardian: ['strike', 6, 1.9], spellblade: ['arcane', 6, 2.4], ranger: ['power', 7, 2.4], lightbinder: ['smite', 8, 1.8], bane: ['sunder', 6, 2.6] }[c.role];
       if (cdReady(c, special[0])) { setCd(c, special[0], special[1]); attack(c, target, special[2], R.glow); }
       else attack(c, target, 1);
     }

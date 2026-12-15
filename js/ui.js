@@ -1635,7 +1635,7 @@ export function transferDialog() {
 
 // ================= RAID (Cinder Caldera / Vyrnax) + COMPANIONS =================
 // Reads G.raid.state() / G.raid.schedule() / G.companions.* (js/raid.js). Everything hides itself while those are missing.
-const ROLE_SK = { guardian: { id: 'role_guardian', name: 'Shield Wall guard' }, lightbinder: { id: 'role_lightbinder', name: 'Heal renew' }, ranger: { id: 'role_ranger', name: 'Aimed shot arrow' }, spellblade: { id: 'role_spellblade', name: 'Arcane blade slash', element: 'arcane' } };
+const ROLE_SK = { guardian: { id: 'role_guardian', name: 'Shield Wall guard' }, lightbinder: { id: 'role_lightbinder', name: 'Heal renew' }, ranger: { id: 'role_ranger', name: 'Aimed shot arrow' }, spellblade: { id: 'role_spellblade', name: 'Arcane blade slash', element: 'arcane' }, bane: { id: 'role_bane', name: 'Greataxe cleave', element: 'fire' } };
 const roleIcon = (r, cls = 'sico') => skillIconHtml({ ...(ROLE_SK[r] || { id: 'role_' + r, name: r }), cls: 'cleric' }, cls);
 const mmss = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; };
 export function raidCountdown() { // {up, text} for map / portal cards
