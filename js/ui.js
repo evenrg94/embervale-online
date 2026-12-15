@@ -1520,19 +1520,62 @@ export function showTitle() {
   renderTitle();
 }
 function startHero(s) { synced = false; disposePreview(); G.startGame(s); }
+// ---------- patch notes on the hero select screen (read from CHANGELOG.md, player-facing lines only) ----------
+const NOTES = { list: null, loading: false };
+const NOTES_HIDE = /admin|knob|supabase|schema_|\.sql|tuning|\bQA\b|portal|test hook|rpc\b/i;
+function notesClean(line) {
+  let t = line.replace(/\(([^()]*)\)/g, (m, inner) => (NOTES_HIDE.test(inner) ? '' : m)); // drop technical parentheticals
+  t = t.split(/(?<=[.!?])\s+/).filter((x) => !NOTES_HIDE.test(x)).join(' ').trim(); // drop technical sentences
+  return t.replace(/\s+([.,;:])/g, '$1').replace(/\s{2,}/g, ' ');
+}
+const notesMd = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '$1');
+function loadNotes() {
+  if (NOTES.list || NOTES.loading) return; NOTES.loading = true;
+  fetch('./CHANGELOG.md', { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).then((txt) => {
+    NOTES.list = txt.split(/^## /m).slice(1).map((blk) => {
+      const [head, ...rest] = blk.split('\n'); const m = head.match(/^(\S+)\s+—\s+(v[\d.]+)(?::\s*(.*))?/);
+      if (!m) return null;
+      const items = rest.filter((l) => /^- /.test(l)).map((l) => notesClean(l.slice(2))).filter((l) => l.length > 3);
+      return items.length ? { date: m[1], ver: m[2], title: (m[3] || '').trim(), items } : null;
+    }).filter(Boolean).slice(0, 15);
+  }).catch(() => { NOTES.list = []; }).finally(() => { NOTES.loading = false; if ($('tNotes')) $('tNotes').innerHTML = notesCard(); bindNotes(); });
+}
+const notesSeen = () => { try { return localStorage.getItem('embervale.notesSeen'); } catch { return null; } };
+const fmtDate = (d) => { try { return new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); } catch { return d; } };
+function notesCard() {
+  const L = NOTES.list; if (!L) return '<div class="soft" style="font-size:12px">Loading patch notes…</div>';
+  if (!L.length) return '';
+  const n = L[0], isNew = notesSeen() !== n.ver;
+  return `<div class="pnhead"><b>📜 Patch notes</b>${isNew ? '<span class="pnnew">NEW</span>' : ''}<small class="soft">${esc(n.ver)} · ${fmtDate(n.date)}</small></div>
+    ${n.title ? `<div class="pntitle">${esc(n.title)}</div>` : ''}<ul class="pnlist">${n.items.slice(0, 3).map((x) => `<li>${notesMd(x)}</li>`).join('')}</ul>
+    <button class="btn sm" id="tNotesAll" style="width:100%">See all updates${n.items.length > 3 ? ` (+${n.items.length - 3} more in this one)` : ''}</button>`;
+}
+function bindNotes() {
+  const all = $('tNotesAll'); if (!all) return;
+  all.onclick = () => {
+    const L = NOTES.list || []; try { if (L[0]) localStorage.setItem('embervale.notesSeen', L[0].ver); } catch {}
+    const ov = document.createElement('div'); ov.className = 'pnov';
+    ov.innerHTML = `<div class="pnbox frame"><div class="pnbar"><b>📜 Patch notes</b><button class="btn sm" data-x>✕</button></div><div class="pnscroll">${L.map((n) => `<section><h3>${esc(n.ver)}${n.title ? ` — ${esc(n.title)}` : ''} <small class="soft">${fmtDate(n.date)}</small></h3><ul class="pnlist">${n.items.map((x) => `<li>${notesMd(x)}</li>`).join('')}</ul></section>`).join('')}</div></div>`;
+    const close = () => { ov.remove(); if ($('tNotes')) { $('tNotes').innerHTML = notesCard(); bindNotes(); } };
+    ov.onclick = (e) => { if (e.target === ov || e.target.closest('[data-x]')) close(); };
+    document.body.appendChild(ov);
+  };
+}
 function renderTitle() {
   const b = $('tbody'), chars = G.store.chars;
   if (tState.mode === 'list') {
     const cur = chars[tState.sel] || chars[0];
     b.innerHTML = `<div class="cwrap"><div class="pvbox" id="pvSlot"><div class="pvhint">drag to rotate</div><div class="pvname">${cur ? `${esc(cur.name)}<small>Level ${cur.level} ${esc(cTitle(cur))}</small>` : ''}</div></div>
       <div class="cform"><h2>Choose your hero <small style="font-size:12px;opacity:.6;font-weight:400">${VERSION}</small></h2>${chars.map((c, i) => { const por = snapshot(heroLook(c, { bare: true }), 'head', 60, 60); return `<div class="charrow ${i === tState.sel ? 'sel' : ''}" data-pick="${i}"><div class="ci">${por ? `<img src="${por}" alt="">` : `<img src="${crestURL(c.cls)}" alt="" style="width:80%;height:80%">`}</div><div class="meta"><b>${esc(c.name)}</b><small><img class="gi" src="${crestURL(c.cls, 48)}" alt=""> Level ${c.level} ${esc(cTitle(c))} · ${esc(D.ZONES[c.zone]?.name || 'Thornwick')} ${c.honor ? rankBadge(c) : ''} <span class="sbadge">${Net.syncBadgeHtml?.(c) || ''}</span></small></div><button class="btn pri" data-play="${i}">Play</button><button class="btn sm bad" data-del="${i}" aria-label="Delete">✕</button></div>`; }).join('')}
-      ${chars.length < 4 ? '<button class="btn" id="tNew" style="width:100%;margin-top:4px">＋ Create a new hero</button>' : ''}<button class="btn sm" id="tXfer" style="width:100%;margin-top:8px">⇄ Transfer heroes (export / import)</button></div></div>`;
+      ${chars.length < 4 ? '<button class="btn" id="tNew" style="width:100%;margin-top:4px">＋ Create a new hero</button>' : ''}<button class="btn sm" id="tXfer" style="width:100%;margin-top:8px">⇄ Transfer heroes (export / import)</button>
+      <div class="pncard" id="tNotes">${notesCard()}</div></div></div>`;
     if (cur) pvShow(heroLook(cur), $('pvSlot'));
     b.querySelectorAll('[data-pick]').forEach((x) => { x.onclick = () => { if (tState.sel === +x.dataset.pick) return; tState.sel = +x.dataset.pick; renderTitle(); }; });
     b.querySelectorAll('[data-play]').forEach((x) => { x.onclick = (ev) => { ev.stopPropagation(); startHero(chars[+x.dataset.play]); }; });
     b.querySelectorAll('[data-del]').forEach((x) => { x.onclick = (ev) => { ev.stopPropagation(); const c = chars[+x.dataset.del]; if (x.dataset.sure) { chars.splice(+x.dataset.del, 1); G.writeStore(); Net.deleteChar(c); tState.sel = 0; showTitle(); } else { x.dataset.sure = 1; x.textContent = 'Sure?'; } }; });
     const n = $('tNew'); if (n) n.onclick = () => { tState.mode = 'create'; renderTitle(); };
     const xf = $('tXfer'); if (xf) xf.onclick = () => transferDialog();
+    loadNotes(); bindNotes();
   } else {
     tState.look ||= randomLook();
     const L = tState.look, C = D.CLASSES[tState.cls];

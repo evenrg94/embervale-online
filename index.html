@@ -769,6 +769,14 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
 .mb.mbnew{animation:mbwig 2.4s ease-in-out infinite;box-shadow:0 0 0 2px #ffcf5a,0 0 14px 4px rgba(255,190,70,.75)}
 @keyframes mbwig{0%,58%,100%{transform:rotate(0) scale(1)}62%{transform:rotate(-14deg) scale(1.12)}68%{transform:rotate(12deg) scale(1.12)}74%{transform:rotate(-9deg) scale(1.08)}80%{transform:rotate(6deg) scale(1.04)}86%{transform:rotate(0) scale(1)}}
 @media (prefers-reduced-motion:reduce){.mb.mbnew{animation:none}}
+.pncard{margin-top:12px;background:rgba(0,0,0,.28);border:1px solid rgba(224,178,90,.25);border-radius:10px;padding:9px 11px;text-align:left}
+.pnhead{display:flex;align-items:center;gap:8px;margin-bottom:3px}.pnhead small{margin-left:auto}.pnnew{background:#e0533a;color:#fff;font-size:10px;font-weight:700;border-radius:8px;padding:1px 6px;animation:pnpulse 1.6s ease-in-out infinite}
+@keyframes pnpulse{50%{opacity:.55}}.pntitle{color:#ffd88a;font-weight:600;font-size:13px;margin-bottom:2px}
+.pnlist{margin:4px 0 8px;padding-left:18px;font-size:12px;line-height:1.4;color:#eadfc6}.pnlist li{margin:3px 0}.pnlist b{color:#ffe0a0}
+.pnov{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.65);display:grid;place-items:center;padding:14px}
+.pnbox{width:min(640px,96vw);max-height:86vh;display:flex;flex-direction:column;background:#1a140d;border-radius:12px;padding:10px 12px}
+.pnbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.pnscroll{overflow:auto;padding-right:4px}
+.pnscroll h3{font-size:14px;margin:12px 0 2px;color:#ffd88a}.pnscroll section:first-child h3{margin-top:2px}
 .msugg{position:absolute;left:0;right:0;top:100%;z-index:30;background:#1a140d;border:1px solid #6a5634;border-radius:8px;max-height:220px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.6)}.msi{padding:7px 10px;cursor:pointer;font-size:13px;color:#f1e6cc}.msi[data-n]:hover{background:#3a2e1c}.mgrid{max-height:180px;overflow:auto}.msel .slot{outline:2px solid #ffd86a;outline-offset:1px}.mailerr{background:#4a1e18;border:1px solid #a0483a;color:#ffd0c4;border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13px}
 .lbl{display:flex;flex-direction:column;gap:4px}
 .lbr{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:9px;background:linear-gradient(90deg,#3a2a1e88,#1a120c66);border:1px solid #5a443088}

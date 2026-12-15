@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-14 — v0.18.1: Patch notes
+- **Patch notes on the hero select screen**: the latest update's highlights are shown under your heroes (with a NEW tag until you've read them), and "See all updates" opens the full history.
+
 ## 2026-12-14 — v0.18.0: Blessings
 - **Four cleric Blessings** (party buffs, 15 minutes, saved with your hero): Blessing of Valor (+4–12% attack & skill power, Lv 6), Blessing of the Aegis (+6–18% defense, Lv 11), Blessing of Vigor (+5–15% max HP, Lv 15), Blessing of Clarity (+6–18% max MP, Lv 19). They bless you and every hired mercenary; the strongest copy wins. Castable in town; auto-play recasts them when they're about to run out.
 - **The Lightbinder mercenary blesses the party**: she keeps all four up on you and your mercenaries (rank grows with her level — rank 5 at Lv 32+), between heals.
@@ -25,7 +28,8 @@ Newest first. Each entry lists what changed for players; technical notes are ind
 
 ## 2026-12-14 — v0.17.0: Legendary mercenary — Bane
 - **Bane the Gladiator can be hired**: a real Lv35 hero with his own stats, +10 raid gear and look. Only at Sergeant Kira's camp in the Cinder Caldera, raid only (he waits at the camp if you leave), 5x a normal mercenary's cost (10x from v0.17.1) (admin knob baneCostMult). Counts as one of your 3 companions.
-- He stays in sync with the owner's live character via the cloud (supabase/schema_v7.sql, function legend_hero); until that is installed or when offline he uses a built-in copy from 2026-12-13.
+- He stays in sync with the owner's live character, so his gear and stats update as Bane's do.
+  - Technical: supabase/schema_v7.sql (legend_hero); offline he uses a built-in copy from 2026-12-13.
 
 ## 2026-12-14 — v0.16.1: Class-neutral drops
 - Gear drops no longer favour your own class: normal drops, set pieces, elite armor, unique and ultra-rare weapons, jewelry stat rolls and Vyrnax's raid loot now pick each class equally (was 70–80% your class, plus an extra own-class set roll). Use mail to trade off-class finds.
