@@ -2,6 +2,10 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-14 — v0.17.3: Respecs
+- **Skill reset**: a new Reset button on the Skills page refunds every skill point you've spent (you keep your class's free starting skill; the hotbar keeps only skills you still know). Tap twice to confirm.
+- **Stat reset is now hefty**: both resets cost 800 × level² gold — 980,000g at Lv 35, 320,000g at Lv 20, 80,000g at Lv 10 — and are free up to Lv 5. Admin Tuning: statResetMult, skillResetMult.
+
 ## 2026-12-14 — v0.17.2
 - Mail: the "To" box is now a hero picker. Tap it to see heroes you've mailed recently and the most recently active players; type to filter (name, class and level shown). Heroes sharing a name are flagged. (supabase/schema_v8.sql, installed)
 

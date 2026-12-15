@@ -488,14 +488,31 @@ G.allocRecommended = () => {
   }
   s.statPoints = 0; statsChanged(); return true;
 };
-G.resetStatsCost = () => D.resetStatsCost(G.s?.level || 1);
+// v0.17.3 (owner: respecs should cost a hefty fee): free up to Lv 5, then knob × level² gold (default 800 → Lv35 980,000g)
+const respecCost = (k) => { const lv = G.s?.level || 1; return lv <= 5 ? 0 : Math.round(knobOr(k, 800) * lv * lv); };
+G.resetStatsCost = () => respecCost('statResetMult');
+G.resetSkillsCost = () => respecCost('skillResetMult');
+G.skillPointsSpent = () => { const s = G.s; if (!s) return 0; return Math.max(0, Object.values(s.skills || {}).reduce((a, b) => a + (b || 0), 0) - 1); };
+G.resetSkills = () => { // refunds every rank except the free starting skill; clears the hotbar of unlearned skills
+  const s = G.s; if (!s) return false;
+  const cost = G.resetSkillsCost(), spent = G.skillPointsSpent();
+  if (!spent) { G.toast('No skill points spent.'); return false; }
+  if (s.gold < cost) { G.toast(`Resetting skills costs ${cost.toLocaleString()} gold.`); return false; }
+  s.gold -= cost;
+  const first = treeOf(s.cls)[0].id;
+  s.skills = { [first]: 1 }; s.skillPoints = (s.skillPoints || 0) + spent;
+  s.hotbar = (s.hotbar || []).map((id) => (id && s.skills[id] ? id : null)); if (!s.hotbar.includes(first)) { const i = s.hotbar.indexOf(null); if (i >= 0) s.hotbar[i] = first; }
+  track('respec', { kind: 'skills', lvl: s.level, cost, spent });
+  G.toast(`Skills reset${cost ? ` (-${cost.toLocaleString()} gold)` : ''}. ${s.skillPoints} skill points to spend.`);
+  statsChanged(); return true;
+};
 G.resetStats = () => {
   const s = G.s; if (!s) return false;
   const cost = G.resetStatsCost();
   if (s.gold < cost) { G.toast(`Resetting stats costs ${cost.toLocaleString()} gold.`); return false; }
   s.gold -= cost;
   const spent = STAT_KEYS.reduce((a, k) => a + (s.alloc[k] || 0), 0);
-  s.alloc = { str: 0, end: 0, dex: 0, spr: 0, int: 0 }; s.statPoints = (s.statPoints || 0) + spent;
+  s.alloc = { str: 0, end: 0, dex: 0, spr: 0, int: 0 }; s.statPoints = (s.statPoints || 0) + spent; track('respec', { kind: 'stats', lvl: s.level, cost, spent });
   G.toast(`Stats reset${cost ? ` (-${cost.toLocaleString()} gold)` : ''}. ${s.statPoints} points to spend.`);
   statsChanged(); return true;
 };
