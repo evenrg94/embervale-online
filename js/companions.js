@@ -31,9 +31,9 @@ export const ROLES = {
     color: 0x3a7a3a, pants: 0x4a3a2a, trim: 0xb07a3a, cape: null, glow: 0x9aff8a, names: ['Wren', 'Kestrel', 'Fen', 'Ashe'], desc: 'Ranged damage. Shoots your target, breaks pylons.' },
   spellblade: { name: 'Spellblade', icon: '🔮', cls: 'fighter', wtype: 'greatsword', melee: true, range: 3.2, hpMul: 1, defMul: 0.9, dmgMul: 1.5, threatMul: 0.7, alloc: { str: 3, end: 1, dex: 1 },
     color: 0x5a2a9a, pants: 0x2a1a3a, trim: 0xff6ad8, cape: 0x3a1a5a, glow: 0xc86aff, names: ['Vael', 'Isolde', 'Ryn', 'Morrow'], desc: 'Melee damage. Arcane blade strikes from the flank.' },
-  // Legendary hire (owner 2026-12-14): the real hero Bane with his exact stats, gear and skills. Raid only, hired at the caldera camp, 5x cost.
+  // Legendary hire (owner 2026-12-14): the real hero Bane with his exact stats, gear and skills. Raid only, hired at the caldera camp, 10x cost.
   bane: { name: 'Legend', icon: '⚔️', cls: 'fighter', wtype: 'greataxe', melee: true, range: 3.2, hpMul: 1, defMul: 1, dmgMul: 1, threatMul: 1.2, alloc: { str: 2, end: 2, dex: 1 },
-    legend: 'bane', raidOnly: true, costMul: () => knob('baneCostMult', 5),
+    legend: 'bane', raidOnly: true, costMul: () => knob('baneCostMult', 10),
     color: 0x7a1a14, pants: 0x2a1a14, trim: 0xffa040, cape: 0x5a0a08, glow: 0xff7a3a, names: ['Bane'], desc: 'Bane the Gladiator — a real Lv35 hero with his own +10 raid gear. Raid only.' },
 };
 // live legend snapshots (fetched from the cloud by I.legend); falls back to the baked copy in legends.js

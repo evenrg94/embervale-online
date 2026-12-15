@@ -2,8 +2,11 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-14 — v0.17.1
+- Legendary mercenary Bane now costs 10x a normal mercenary (was 5x; admin knob baneCostMult).
+
 ## 2026-12-14 — v0.17.0: Legendary mercenary — Bane
-- **Bane the Gladiator can be hired**: a real Lv35 hero with his own stats, +10 raid gear and look. Only at Sergeant Kira's camp in the Cinder Caldera, raid only (he waits at the camp if you leave), 5x a normal mercenary's cost (admin knob baneCostMult). Counts as one of your 3 companions.
+- **Bane the Gladiator can be hired**: a real Lv35 hero with his own stats, +10 raid gear and look. Only at Sergeant Kira's camp in the Cinder Caldera, raid only (he waits at the camp if you leave), 5x a normal mercenary's cost (10x from v0.17.1) (admin knob baneCostMult). Counts as one of your 3 companions.
 - He stays in sync with the owner's live character via the cloud (supabase/schema_v7.sql, function legend_hero); until that is installed or when offline he uses a built-in copy from 2026-12-13.
 
 ## 2026-12-14 — v0.16.1: Class-neutral drops
