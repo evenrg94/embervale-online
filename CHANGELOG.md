@@ -2,6 +2,10 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-14 — v0.17.0: Legendary mercenary — Bane
+- **Bane the Gladiator can be hired**: a real Lv35 hero with his own stats, +10 raid gear and look. Only at Sergeant Kira's camp in the Cinder Caldera, raid only (he waits at the camp if you leave), 5x a normal mercenary's cost (admin knob baneCostMult). Counts as one of your 3 companions.
+- He stays in sync with the owner's live character via the cloud (supabase/schema_v7.sql, function legend_hero); until that is installed or when offline he uses a built-in copy from 2026-12-13.
+
 ## 2026-12-14 — v0.16.1: Class-neutral drops
 - Gear drops no longer favour your own class: normal drops, set pieces, elite armor, unique and ultra-rare weapons, jewelry stat rolls and Vyrnax's raid loot now pick each class equally (was 70–80% your class, plus an extra own-class set roll). Use mail to trade off-class finds.
 - Vendors (raid Ember-Warden, PvP quartermaster) and quest rewards still give gear for your class.
