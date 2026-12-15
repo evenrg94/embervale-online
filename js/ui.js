@@ -74,10 +74,17 @@ const ago = (t) => { const m = (Date.now() - new Date(t)) / 60000; return m < 60
 function mailLoad(which) {
   const s = G.s; if (!Net.mail?.ready) return;
   mailState[which] = 'loading';
-  Net.mail[which === 'inbox' ? 'list' : 'sent'](s).then((r) => { mailState[which] = r || []; if (which === 'inbox') { mailState.count = r.length; mailBadge(); } }, (e) => { mailState[which] = []; mailState.err = e.message; })
+  Net.mail[which === 'inbox' ? 'list' : 'sent'](s).then((r) => { mailState[which] = r || []; if (which === 'inbox') { mailState.count = r.length; mailState.maxId = Math.max(0, ...r.map((m) => +m.id)); if (panelKind === 'mail' && panelTab === 'inbox') mailMarkSeen(); mailBadge(); } }, (e) => { mailState[which] = []; mailState.err = e.message; })
     .finally(() => { if (panelKind === 'mail') renderPanel(); });
 }
-function mailBadge() { const d = $('mdot'); if (d) d.classList.toggle('hidden', !mailState.count); }
+// unread = any letter newer than the newest one shown in your Inbox (mail ids only grow); stored per hero
+const mailSeenKey = () => 'embervale.mailSeen.' + (G.s?.id || '');
+const mailSeen = () => { try { return +localStorage.getItem(mailSeenKey()) || 0; } catch { return 0; } };
+function mailMarkSeen() { if (!(mailState.maxId > mailSeen())) return; try { localStorage.setItem(mailSeenKey(), String(mailState.maxId)); } catch {} mailBadge(); }
+function mailBadge() {
+  const d = $('mdot'); if (d) d.classList.toggle('hidden', !mailState.count);
+  const b = document.querySelector('.mb[data-open="mail"]'); if (b) b.classList.toggle('mbnew', !!mailState.count && mailState.maxId > mailSeen());
+}
 function pMail() {
   const s = G.s; mailHookTips(); panelTab ||= 'inbox';
   const tabs = [['inbox', `Inbox${mailState.count ? ` (${mailState.count})` : ''}`], ['send', 'Send'], ['sent', 'Sent']];
@@ -87,7 +94,7 @@ function pMail() {
   let html = '';
   if (panelTab === 'inbox') {
     if (mailState.inbox == null) mailLoad('inbox');
-    const L = Array.isArray(mailState.inbox) ? mailState.inbox : null;
+    const L = Array.isArray(mailState.inbox) ? mailState.inbox : null; if (L) mailMarkSeen();
     html = !L ? '<div class="lbload"><div class="spin"></div>Checking your mail…</div>' : !L.length ? '<p class="soft">No mail. Letters from other heroes arrive here.</p>' :
       `<div class="mlist">${L.map((m) => { if (m.item?.uid) mailItems.set(m.item.uid, m.item);
         const icon = m.kind === 'return' ? '↩️' : m.kind === 'cod_paid' ? '💰' : m.kind === 'system' ? '📜' : '✉️';
@@ -152,10 +159,22 @@ async function mailDo(fn) {
   try { await fn(); } catch (e) { mailState.err = e.message || String(e); }
   mailState.busy = false; if (panelKind === 'mail') renderPanel();
 }
-setInterval(() => { // new-mail badge
-  if (!G.s || !Net.mail?.ready || document.hidden) return;
-  Net.mail.count(G.s).then((n) => { if (n > mailState.count && G.toast) G.toast('📬 You have new mail'); if (n !== mailState.count) { mailState.count = n; mailState.inbox = null; } mailBadge(); });
-}, 90000);
+let mailPollT = 0, mailPollChar = null, mailPolling = false;
+setInterval(() => { // new-mail check: right after you enter the world, then every 90 s
+  if (!G.s || !Net.mail?.ready || document.hidden || mailPolling) return;
+  if (mailPollChar !== G.s.id) { mailPollChar = G.s.id; mailPollT = 0; Object.assign(mailState, { count: 0, maxId: 0, inbox: null, sent: null }); }
+  if (Date.now() - mailPollT < 90000) return;
+  mailPollT = Date.now(); mailPolling = true;
+  Net.mail.count(G.s).then(async (n) => {
+    if (n && (n !== mailState.count || !mailState.maxId)) { // something changed: fetch the letters to see what is new
+      const L = await Net.mail.list(G.s).catch(() => null); if (!L) return;
+      const prevMax = mailState.maxId || 0; mailState.inbox = L; mailState.count = L.length; mailState.maxId = Math.max(0, ...L.map((m) => +m.id));
+      if (mailState.maxId > prevMax && mailState.maxId > mailSeen() && G.toast) { const nw = L.filter((m) => +m.id > Math.max(prevMax, mailSeen())); G.toast(`📬 New mail${nw.length === 1 ? ` from ${nw[0].from}` : ` (${nw.length})`}`); }
+      if (panelKind === 'mail') renderPanel();
+    } else if (!n) { mailState.count = 0; mailState.inbox = mailState.inbox && []; }
+    mailBadge();
+  }).finally(() => { mailPolling = false; });
+}, 4000);
 function pLeaderboard() {
   const s = G.s, B = Net.BRACKETS || [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }];
   if (!lbState.b) lbState.b = Net.bracketOf ? Net.bracketOf(s.level) : 1;
