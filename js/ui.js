@@ -694,7 +694,7 @@ function pSkills() {
   }
   const set = G.skills?.[8], sets = D.SET_SKILLS[cls];
   setPanel(`${gi('skills')} Skills`, `
-    <div class="row" style="margin-bottom:8px"><span class="pill ptsb ${s.skillPoints ? 'has' : ''}">${gi('xp')} ${s.skillPoints || 0} skill point${s.skillPoints === 1 ? '' : 's'}</span><span class="soft" style="font-size:12px">Tap a skill to learn it or put it on your hotbar.</span></div>
+    <div class="row" style="margin-bottom:8px"><span class="pill ptsb ${s.skillPoints ? 'has' : ''}">${gi('xp')} ${s.skillPoints || 0} skill point${s.skillPoints === 1 ? '' : 's'}</span><span class="soft" style="font-size:12px">Tap a skill to learn it or put it on your hotbar.</span>${G.skillPointsSpent?.() ? `<button class="btn sm bad" data-act="skreset" style="margin-left:auto">Reset · ${fmt(G.resetSkillsCost())}g</button>` : ''}</div>
     ${det}
     <div class="brtabs">${branches.map((b) => `<button class="brt ${b.key === skBranch ? 'on' : ''}" data-act="skbr" data-br="${b.key}" style="--bc:${col(b.color)}">${esc(b.name)}</button>`).join('')}</div>
     <div class="tree n${branches.length}">${branches.map(colHtml).join('')}</div>
@@ -1265,6 +1265,7 @@ function act(a, d) {
     case 'autoeq': G.settings.autoEquip = G.settings.autoEquip === false; G.writeStore?.(); renderPanel(); return;
     case 'eqbest': G.equipBest?.(); renderPanel(); return;
     case 'streset': { if (sub?.resetArm !== true && !G._resetArm) { G._resetArm = true; G.toast(`Tap Reset again to confirm (${fmt(G.resetStatsCost?.() || 0)} gold)`); setTimeout(() => { G._resetArm = false; }, 4000); return; } G._resetArm = false; statDraft = {}; if (G.resetStats?.()) G.toast('Stat points refunded.'); renderPanel(); return; }
+    case 'skreset': { if (!G._skResetArm) { G._skResetArm = true; G.toast(`Tap Reset again to confirm: refund ${G.skillPointsSpent()} skill points for ${fmt(G.resetSkillsCost() || 0)} gold`); setTimeout(() => { G._skResetArm = false; }, 4000); return; } G._skResetArm = false; G.resetSkills(); renderPanel(); return; }
     case 'aptoggle': if (G.autoPlay) G.toggleAutoPlay(false); else apStart(G.settings.autoMode !== 'hunt' && apQuestOK() ? 'quest' : 'hunt'); renderPanel(); return;
     case 'apmode': G.settings.autoMode = d.v; G.writeStore(); renderPanel(); return;
     case 'apset': { const k = d.k, v = G.settings[k]; G.settings[k] = typeof v === 'boolean' ? !v : +d.v; G.writeStore(); renderPanel(); return; }
