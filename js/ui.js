@@ -63,7 +63,10 @@ function rankOf(s) { const t = s?.honorRank || s?.rankTitle || (Net.rankTitle ? 
 function rankBadge(s) { const t = rankOf(s); return t ? `<span class="rbadge" style="--rc:${RANK_COL[t] || '#e0b25a'}">${gi('honor')}${esc(t)}</span>` : ''; }
 const lbState = { b: 0, p: 'week', cache: new Map() };
 // ---------- mail & trade (Net.mail, schema_v6) ----------
-const mailState = { tab: 'inbox', inbox: null, sent: null, busy: false, err: '', to: '', uid: null, qty: 0, gold: '', cod: '', note: '', confirm: false, count: 0 };
+const CLS_ICO = { fighter: '⚔️', cleric: '✨', archer: '🏹', mage: '🔮' };
+const mailRecent = () => { try { return JSON.parse(localStorage.getItem('embervale.mailRecent') || '[]'); } catch { return []; } };
+const mailRemember = (n) => { try { localStorage.setItem('embervale.mailRecent', JSON.stringify([n, ...mailRecent().filter((x) => x.toLowerCase() !== n.toLowerCase())].slice(0, 8))); } catch {} };
+const mailState = { tab: 'inbox', sugg: null, suggQ: null, suggOpen: false, inbox: null, sent: null, busy: false, err: '', to: '', uid: null, qty: 0, gold: '', cod: '', note: '', confirm: false, count: 0 };
 const mailItems = new Map(); // uid -> item shown in mail, so hover tooltips work for items not in the bag
 function mailHookTips() { if (G.findItem && !G.findItem._mail) { const f = G.findItem; G.findItem = Object.assign((u) => f(u) || mailItems.get(u), { _mail: true }); } }
 const mailFee = (hasItem, gold) => (hasItem ? Math.round(Net.knobs?.mailPostage ?? 100) : 0) + Math.ceil((+gold || 0) * (Net.knobs?.mailGoldFeePct ?? 1) / 100);
@@ -102,7 +105,8 @@ function pMail() {
     const fee = mailFee(!!it, mailState.gold), total = (+mailState.gold || 0) + fee;
     const bagItems = s.bag.map((x, i) => [x, i]).filter(([x]) => x);
     html = `<div class="mform">
-      <label>To (hero name)<input id="mTo" maxlength="40" value="${esc(mailState.to)}" placeholder="e.g. Aria" autocomplete="off"></label>
+      <label style="position:relative">To (hero name)<input id="mTo" maxlength="40" value="${esc(mailState.to)}" placeholder="Type or pick a hero" autocomplete="off">
+        <div id="mSugg" class="msugg ${mailState.suggOpen ? '' : 'hidden'}"></div></label>
       <label>Note<input id="mNote" maxlength="200" value="${esc(mailState.note)}" placeholder="optional"></label>
       <div class="mpick"><div class="soft" style="font-size:12px;margin-bottom:4px">Item (optional) — tap one from your bag:</div>
         <div class="grid mgrid">${bagItems.map(([x]) => `<span class="${x.uid === mailState.uid ? 'msel' : ''}">${slotTile(x, 'mailpick', `data-u="${esc(x.uid)}"`)}</span>`).join('') || '<span class="soft">Your bag is empty.</span>'}</div></div>
@@ -123,7 +127,25 @@ function pMail() {
   }
   setPanel('📬 Mail', err + html, tabs);
   const bind = (id, k) => { const el = $(id); if (el) el.oninput = () => { mailState[k] = el.value; mailState.confirm = false; if (k === 'gold' || k === 'qty') { clearTimeout(bind.t); bind.t = setTimeout(() => { const f = document.activeElement?.id; renderPanel(); if (f) { const e2 = $(f); e2?.focus(); try { e2.setSelectionRange(e2.value.length, e2.value.length); } catch {} } }, 400); } }; };
-  bind('mTo', 'to'); bind('mNote', 'note'); bind('mGold', 'gold'); bind('mCod', 'cod'); bind('mQty', 'qty');
+  bind('mTo', 'to'); bind('mNote', 'note');
+  const to = $('mTo'), box = $('mSugg');
+  if (to && box) {
+    const draw = () => {
+      const q = to.value.trim().toLowerCase(), rec = mailRecent();
+      let L = Array.isArray(mailState.sugg) ? mailState.sugg : [];
+      const recent = !q ? rec.map((n) => L.find((x) => x.name.toLowerCase() === n.toLowerCase()) || { name: n, recent: true }) : [];
+      const rows = [...recent.map((x) => ({ ...x, recent: true })), ...L.filter((x) => !recent.some((r) => r.name.toLowerCase() === x.name.toLowerCase()))].slice(0, 25);
+      box.innerHTML = mailState.sugg === 'loading' && !rows.length ? '<div class="soft msi">Searching…</div>' : !rows.length ? '<div class="soft msi">No heroes found</div>' :
+        rows.map((x) => `<div class="msi" data-n="${esc(x.name)}">${x.recent ? '🕘' : CLS_ICO[x.cls] || '👤'} <b>${esc(x.name)}</b>${x.lvl ? ` <small class="soft">Lv ${x.lvl} ${esc(x.cls || '')}</small>` : ''}${x.dup ? ' <small class="mailerr" style="padding:0 4px;margin:0">name shared</small>' : ''}</div>`).join('');
+      box.querySelectorAll('.msi[data-n]').forEach((el) => { el.onpointerdown = (ev) => { ev.preventDefault(); to.value = mailState.to = el.dataset.n; mailState.suggOpen = false; mailState.confirm = false; box.classList.add('hidden'); renderPanel(); }; });
+    };
+    const fetchS = () => { const q = to.value.trim(); if (mailState.suggQ === q && Array.isArray(mailState.sugg)) return draw(); mailState.suggQ = q; mailState.sugg = 'loading'; draw();
+      Net.mail.recipients(s, q).then((r) => { if (mailState.suggQ !== q) return; mailState.sugg = r; draw(); }); };
+    const open = () => { mailState.suggOpen = true; box.classList.remove('hidden'); clearTimeout(open.t); open.t = setTimeout(fetchS, 220); draw(); };
+    to.onfocus = open; to.addEventListener('input', open);
+    to.onblur = () => setTimeout(() => { mailState.suggOpen = false; box.classList.add('hidden'); }, 150);
+    if (mailState.suggOpen) draw();
+  } bind('mGold', 'gold'); bind('mCod', 'cod'); bind('mQty', 'qty');
 }
 async function mailDo(fn) {
   mailState.busy = true; mailState.err = ''; renderPanel();
@@ -1165,7 +1187,7 @@ function act(a, d) {
       mailState.confirm = false;
       const it = mailState.uid ? s.bag.find((x) => x && x.uid === mailState.uid) : null;
       mailDo(async () => { const r = await Net.mail.send(s, { to: mailState.to.trim(), uid: it?.uid, qty: it && it.qty > 1 ? clamp(+mailState.qty || it.qty, 1, it.qty) : null, gold: +mailState.gold || 0, cod: it ? +mailState.cod || 0 : 0, note: mailState.note });
-        G.toast(`Sent to ${r.to} (postage ${fmt(r.fee)}g)`); Object.assign(mailState, { uid: null, qty: 0, gold: '', cod: '', note: '', sent: null }); G.recalc?.(); }); return;
+        mailRemember(r.to); G.toast(`Sent to ${r.to} (postage ${fmt(r.fee)}g)`); Object.assign(mailState, { uid: null, qty: 0, gold: '', cod: '', note: '', sent: null }); G.recalc?.(); }); return;
     }
     case 'compare': sub.compare = true; renderItemView(); return;
     case 'rerollopen': sub.reroll = true; renderItemView(); return;
