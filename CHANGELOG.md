@@ -2,6 +2,9 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-14 — v0.17.5
+- Fix: the Lightbinder healer now walks toward a hurt ally who is out of her reach (she used to only heal whoever was already close, so melee mercenaries like Bane fighting on the boss's far flank got no heals). Her reach in the Cinder Caldera is 30 m (22 m elsewhere), and resurrection uses the same reach. Bane received ~9x more healing in the raid test.
+
 ## 2026-12-14 — v0.17.4
 - Mailbox: the 📬 button glows and wiggles while you have unread mail, until you open your Inbox; new letters start it again. Mail is checked as soon as you enter the world (then every 90 s), and the "New mail" toast names the sender.
 

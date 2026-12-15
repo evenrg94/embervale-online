@@ -214,7 +214,7 @@ function dieComp(c, src) {
 export function heal(u, amt, from) {
   if (!alive(u) || amt <= 0) return 0;
   const tgt = u === G.p ? G.p : u, h = Math.round(Math.min(amt, tgt.maxHp - tgt.hp));
-  tgt.hp += h;
+  tgt.hp += h; tgt.healTaken = (tgt.healTaken || 0) + h; // per-unit healing received (raid summary / QA)
   if (h > 0) { I.floater(tgt.pos, '+' + h, 'heal', u === G.p ? 2.6 : 2.4); if (from) { from.healDone += h; extra.onHeal?.(from, h); } }
   return h;
 }
@@ -308,12 +308,18 @@ function standPoint(c, e) { // where to stand vs target e
   return { x: e.pos.x + dx / L * want, z: e.pos.z + dz / L * want };
 }
 const healRange = 22;
+const healReach = () => (extra.inRaid ? 30 : healRange); // the caldera is big and melee spread around the boss (v0.17.5)
 function healerThink(c) { // returns true if it acted
+  // v0.17.5: walk toward a hurt (or fallen) ally who is out of reach — melee on the far flank used to get no heals at all
+  c.healGo = null;
+  const far = units().filter((u) => u !== c && ((alive(u) && u.hp / u.maxHp < 0.7) || (u.dead && u !== G.p && cdReady(c, 'rez'))) && d2(u.pos, c.pos) >= healReach() - 2)
+    .sort((a, b) => (a.dead ? 0 : a.hp / a.maxHp) - (b.dead ? 0 : b.hp / b.maxHp))[0];
+  if (far && !inHazard(far.pos.x, far.pos.z, c)) c.healGo = far;
   if (cdReady(c, 'rez')) { // battle resurrection: one fallen companion every 45 s
-    const dead = comps().find((u) => u.dead && u !== c && d2(u.pos, c.pos) < healRange && !inHazard(u.pos.x, u.pos.z, u));
+    const dead = comps().find((u) => u.dead && u !== c && d2(u.pos, c.pos) < healReach() && !inHazard(u.pos.x, u.pos.z, u));
     if (dead) { setCd(c, 'rez', 45); c.anim.atk = 0.001; c.anim.cast = true; I.pillar(dead.pos, 0xffe28a, 6); dead.dead = false; dead.deadT = 0; dead.hp = dead.maxHp * 0.35; dead.burn = null; dead.flee = null; I.floater(dead.pos, 'Resurrected', 'heal', 2.9); G.log(`✨ ${c.name} raises ${dead.name}!`); G.onCompanions?.(); return true; }
   }
-  const team = units().filter((u) => alive(u) && d2(u.pos, c.pos) < healRange);
+  const team = units().filter((u) => alive(u) && d2(u.pos, c.pos) < healReach());
   if (!team.length) return false;
   if (cdReady(c, 'cleanse')) { const b = team.find((u) => u.burn && u.burn.until > GT); if (b && Math.random() < 0.5 + CFG.skill() * 0.5) { setCd(c, 'cleanse', 5); b.burn = null; extra.onCleanse?.(b); I.floater(b.pos, 'Cleansed', 'heal', 2.9); I.burst(b.pos, 0xffffff, 8, 3); c.anim.atk = 0.001; c.anim.cast = true; return true; } }
   const pct = (u) => u.hp / u.maxHp;
@@ -377,6 +383,10 @@ export function update(c, dt, t) {
     }
   }
   if (c.role === 'lightbinder' && (c.castT || 0) <= GT && !mv) { if (healerThink(c)) c.castT = GT + 0.9; } // short cast lock
+  if (c.role === 'lightbinder' && !mv && c.healGo && d2(c.healGo.pos, c.pos) > healReach() - 6) { // close the gap to a hurt ally (stop ~6 m inside reach)
+    const g = c.healGo.pos, L = d2(g, c.pos) || 1, k = (L - (healReach() - 8)) / L; mv = { x: c.pos.x + (g.x - c.pos.x) * k, z: c.pos.z + (g.z - c.pos.z) * k };
+    if (inHazard(mv.x, mv.z, c)) mv = null;
+  }
   if (!mv && (c.castT || 0) > GT) { /* casting: stand still */ }
   else if (!mv && target) {
     const sp = standPoint(c, target);
