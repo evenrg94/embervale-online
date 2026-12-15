@@ -1,6 +1,6 @@
 // Embervale Online — HUD, panels, NPC services, title screen.
 import * as D from './data.js';
-import { state as G, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf } from './items.js';
+import { state as G, BLESSINGS, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf } from './items.js';
 import { Net, VERSION as GAME_VERSION } from './net.js';
 import * as MAP from './mapui.js';
 import * as AUTH from './auth.js';
@@ -360,7 +360,11 @@ export function renderSkillBar() {
   $('potH').innerHTML = `${ico({ type: 'cons', key: ph })}<span class="q" id="potHq">0</span>`; $('potM').innerHTML = `${ico({ type: 'cons', key: pm })}<span class="q" id="potMq">0</span>`;
   last = {};
 }
-export function renderBuffs() { $('buffs').innerHTML = G.buffs.map((b) => `<i title="${esc(b.name)}">${skillOf(b.id) ? skillIconHtml(skillOf(b.id), '') : b.icon}</i>`).join(''); }
+export function renderBuffs() {
+  const t = Date.now(), bl = Object.entries(G.s?.blessings || {}).filter(([k, b]) => b && b.until > t && BLESSINGS[k]);
+  $('buffs').innerHTML = bl.map(([k, b]) => `<i class="bless" title="${esc(BLESSINGS[k].name)}: +${Math.round(b.pct * 100)}% ${BLESSINGS[k].what} · ${Math.ceil((b.until - t) / 60000)} min left${b.by && b.by !== 'you' ? ' · from ' + esc(b.by) : ''}">${BLESSINGS[k].icon}<small>${Math.ceil((b.until - t) / 60000)}m</small></i>`).join('')
+    + G.buffs.map((b) => `<i title="${esc(b.name)}">${skillOf(b.id) ? skillIconHtml(skillOf(b.id), '') : b.icon}</i>`).join('');
+}
 export function renderTracker() {
   const s = G.s; if (!s) return;
   const narrow = matchMedia('(max-width:600px), (max-height:430px)').matches;

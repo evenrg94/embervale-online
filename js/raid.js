@@ -832,6 +832,6 @@ const API = {
   mounts: () => [...ensureRaid().mounts],
 };
 const CAPI = {
-  ROLES: C.ROLES, roster: C.roster, list: C.list, hire: C.hire, dismiss: C.dismiss, dismissAll: C.dismissAll, revive: () => C.revive(), cost: C.hireCost, inCombat: C.inCombat,
+  ROLES: C.ROLES, blessAll: C.blessAll, blessMissing: C.blessMissing, roster: C.roster, list: C.list, hire: C.hire, dismiss: C.dismiss, dismissAll: C.dismissAll, revive: () => C.revive(), cost: C.hireCost, inCombat: C.inCombat,
   ents: () => C.comps(), CFG: C.CFG, open: () => openPanel('mercs'),
 };
