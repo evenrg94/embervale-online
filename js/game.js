@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
-import { state as G, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor } from './items.js';
+import { state as G, BLESSINGS, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
 import * as HERO from './assets.js';
@@ -1413,7 +1413,7 @@ G.doBasicAttack = doBasicAttack;
 const TARGET_KINDS = ['single', 'aoeTarget', 'chain'];
 G.castSkill = (i) => {
   const p = G.p, s = G.s, sk = G.skills?.[i];
-  if (!sk || sk.empty || !sk.id || !p || p.dead || G.Z.safe) return;
+  if (!sk || sk.empty || !sk.id || !p || p.dead || (G.Z.safe && sk.kind !== 'bless')) return; // blessings can be cast in town
   if (sk.locked) { G.toast(`${sk.name}: learn it in the Skills panel first`); return; }
   if (sk.passive) { G.toast(`${sk.name} is passive (always on)`); return; }
   if (sk.wreq && (G.st.wtype !== sk.wreq || (sk.wreq === 'sword_shield' && !G.st.shield))) { G.toast(`${sk.name} needs ${sk.wreq === 'sword_shield' ? 'a one-handed sword and a shield' : `a ${D.WEAPON_TYPES[sk.wreq].name} weapon`}`); return; }
@@ -1434,6 +1434,23 @@ G.castSkill = (i) => {
   p.anim.atk = 0.001; p.anim.cast = true; p.anim.bow = s.cls === 'archer';
   try { execSkill(sk); } catch (e) { console.error('skill', sk.id, e); }
 };
+// Blessings (v0.17.6): party-wide 15-minute buffs saved on the hero; the strongest copy wins and refreshes the timer
+G.bless = (key, pct, durSec = 900, by = 'you') => {
+  const s = G.s; if (!s) return; s.blessings ||= {};
+  const t = Date.now(), until = t + durSec * 1000, cur = s.blessings[key];
+  const keep = cur && cur.until > t && cur.pct > pct;
+  if (!keep) { const hp0 = G.st?.maxHp || 0; s.blessings[key] = { pct, until, by }; G.recalc(); if (key === 'vigor' && G.p && G.st.maxHp > hp0) G.p.hp = Math.min(G.p.maxHp, G.p.hp + (G.st.maxHp - hp0)); }
+  else s.blessings[key].until = Math.max(cur.until, until);
+  G.companions?.blessAll?.(key, keep ? cur.pct : pct, until);
+  const B = BLESSINGS[key]; if (G.p) floater(G.p.pos, `${B.icon} ${B.name}`, 'heal', 3.1);
+  UI.renderBuffs?.();
+};
+let blessCheckT = 0;
+function blessTick() { // expire blessings (hero)
+  const s = G.s; if (!s?.blessings || (blessCheckT += 1) % 30) return;
+  const t = Date.now(); let gone = false; for (const [k, b] of Object.entries(s.blessings)) if (!b || b.until <= t) { delete s.blessings[k]; gone = true; }
+  if (gone) { G.recalc(); UI.renderBuffs?.(); } else if (blessCheckT % 600 === 0 && Object.keys(s.blessings).length) UI.renderBuffs?.(); // minute counters
+}
 function addBuff(sk, vals, dur) {
   G.buffs = G.buffs.filter((b) => b.id !== sk.id);
   G.buffs.push({ id: sk.id, name: sk.name, icon: sk.icon, until: now() + (dur || sk.dur || 8), ...vals });
@@ -1516,6 +1533,7 @@ function execSkill(sk) {
       }
       break;
     }
+    case 'bless': { G.bless(sk.bless, sk.pct, sk.dur || 900, 'you'); ring(p.pos, 7, col, 0.7); pillar(p.pos, col, 5); break; }
     case 'buff': {
       addBuff(sk, sk.buff);
       ring(p.pos, 3, col, 0.6); pillar(p.pos, col, 4);
@@ -2247,6 +2265,7 @@ function apUseSkills(t) {
     let use = false;
     switch (sk.kind) {
       case 'buff': use = !!t && !G.buffs.some((b) => b.id === sk.id); break;
+      case 'bless': use = !!(G.companions?.blessMissing ? G.companions.blessMissing(sk.bless) : !(G.s.blessings?.[sk.bless]?.until > Date.now() + 60000)); break;
       case 'heal': use = hpF < 0.6; break;
       case 'shield': use = hpF < 0.7 && !G.buffs.some((b) => b.shield > 0); break;
       case 'mana': use = mpF < 0.3; break;
@@ -2944,6 +2963,7 @@ function tick() {
   for (let i = G.timers.length - 1; i >= 0; i--) { const tm = G.timers[i]; tm.t -= dt; if (tm.t <= 0) { G.timers.splice(i, 1); tm.fn(); } }
   // buffs
   const tn = now();
+  blessTick();
   if (G.buffs.length) { const before = G.buffs.length; G.buffs = G.buffs.filter((b) => b.until > tn); if (before !== G.buffs.length) UI.renderBuffs(); }
   // regen
   if (!p.dead) {

@@ -410,7 +410,24 @@ export function passiveBonuses(s) {
   return out;
 }
 
-export function computeStats(s) {
+// ---- Blessings (party buffs, v0.17.6): { valor|aegis|vigor|clarity: { pct, until(ms epoch), by } } on a save or a companion
+export const BLESSINGS = {
+  valor: { name: 'Blessing of Valor', icon: '🗡️', what: 'attack & skill power' },
+  aegis: { name: 'Blessing of the Aegis', icon: '🛡️', what: 'defense' },
+  vigor: { name: 'Blessing of Vigor', icon: '❤️', what: 'max HP' },
+  clarity: { name: 'Blessing of Clarity', icon: '💧', what: 'max MP' },
+};
+export function activeBlessings(bl, t = Date.now()) { const o = {}; for (const [k, b] of Object.entries(bl || {})) if (b && b.until > t && BLESSINGS[k]) o[k] = b.pct; return o; }
+export function blessStats(st, bl) {
+  const B = activeBlessings(bl); if (!Object.keys(B).length) return st;
+  if (B.valor) { st.atk = Math.round(st.atk * (1 + B.valor)); st.spell = Math.round(st.spell * (1 + B.valor)); }
+  if (B.aegis) st.def = Math.round(st.def * (1 + B.aegis));
+  if (B.vigor) st.maxHp = Math.round(st.maxHp * (1 + B.vigor));
+  if (B.clarity) st.maxMp = Math.round(st.maxMp * (1 + B.clarity));
+  st.blessed = B; return st;
+}
+export function computeStats(s) { return blessStats(computeStatsBase(s), s?.blessings); }
+function computeStatsBase(s) {
   const C = CLASSES[s.cls];
   const lv = s.level;
   const base = {};

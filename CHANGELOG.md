@@ -2,6 +2,11 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-14 — v0.18.0: Blessings
+- **Four cleric Blessings** (party buffs, 15 minutes, saved with your hero): Blessing of Valor (+4–12% attack & skill power, Lv 6), Blessing of the Aegis (+6–18% defense, Lv 11), Blessing of Vigor (+5–15% max HP, Lv 15), Blessing of Clarity (+6–18% max MP, Lv 19). They bless you and every hired mercenary; the strongest copy wins. Castable in town; auto-play recasts them when they're about to run out.
+- **The Lightbinder mercenary blesses the party**: she keeps all four up on you and your mercenaries (rank grows with her level — rank 5 at Lv 32+), between heals.
+- Blessings show on the buff bar with a gold glow and minutes left.
+
 ## 2026-12-14 — v0.17.5
 - Fix: the Lightbinder healer now walks toward a hurt ally who is out of her reach (she used to only heal whoever was already close, so melee mercenaries like Bane fighting on the boss's far flank got no heals). Her reach in the Cinder Caldera is 30 m (22 m elsewhere), and resurrection uses the same reach. Bane received ~9x more healing in the raid test.
 

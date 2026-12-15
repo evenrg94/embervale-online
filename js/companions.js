@@ -4,7 +4,7 @@
 // routes companions here and lets monsters whose top threat is a companion attack it (threat tables: e.threat = Map(unit -> value)).
 import * as THREE from 'three';
 import * as D from './data.js';
-import { state as G, computeStats, genItem, genPvpPiece, genShield, hitChance, rand, pick, clamp, migrateEnh } from './items.js';
+import { state as G, computeStats, genItem, genPvpPiece, genShield, hitChance, rand, pick, clamp, migrateEnh, blessStats, skillAt, BLESSINGS } from './items.js';
 import { LEGENDS } from './legends.js';
 
 let I = null; // game.js internals (RAID.init)
@@ -39,10 +39,21 @@ export const ROLES = {
 // live legend snapshots (fetched from the cloud by I.legend); falls back to the baked copy in legends.js
 const LEG_CACHE = {};
 const legendSnap = (key) => LEG_CACHE[key] || LEGENDS[key]?.snapshot;
+// blessings on companions: c.baseSt is the unblessed sheet; c.st = baseSt + active blessings
+function applyBless(c) { const f = c.maxHp ? c.hp / c.maxHp : 1, st = blessStats({ ...c.baseSt }, c.blessings); const gain = Math.max(0, st.maxHp - (c.maxHp || st.maxHp)); c.st = st; c.maxHp = st.maxHp; c.hp = Math.min(c.maxHp, Math.max(c.hp + gain, Math.round(c.maxHp * f) - 0)); }
+export function blessAll(key, pct, until) {
+  for (const c of comps()) { if (c.dead) continue; c.blessings ||= {}; const cur = c.blessings[key];
+    if (!cur || cur.until < Date.now() || cur.pct <= pct) { c.blessings[key] = { pct: Math.max(pct, cur && cur.until > Date.now() ? cur.pct : 0), until }; applyBless(c); } }
+}
+export function blessMissing(key, within = 60000) { // any living party member without this blessing (or about to lose it)?
+  const t = Date.now() + within;
+  if (!(G.s?.blessings?.[key]?.until > t)) return true;
+  return comps().some((c) => !c.dead && !(c.blessings?.[key]?.until > t));
+}
 export function refreshLegend(key) {
   if (!I?.legend) return;
   Promise.resolve(I.legend(key)).then((sn) => { if (!sn || !sn.equip) return; LEG_CACHE[key] = sn;
-    for (const c of comps()) if (ROLES[c.role]?.legend === key && !c.dead) { const st = compStats(c.role, c.lvl); const f = c.hp / c.maxHp; c.st = st; c.maxHp = st.maxHp; c.hp = Math.round(st.maxHp * f); } }).catch(() => {});
+    for (const c of comps()) if (ROLES[c.role]?.legend === key && !c.dead) { c.baseSt = compStats(c.role, c.lvl); applyBless(c); } }).catch(() => {});
 }
 export const ROLE_KEYS = Object.keys(ROLES);
 export const MAX_HIRES = 3;
@@ -145,7 +156,7 @@ export function spawn(m) {
   const k = ROLE_KEYS.indexOf(m.role), a = G.p.yaw + Math.PI + (k - 1.5) * 0.7;
   const x = G.p.pos.x + Math.sin(a) * 2.5, z = G.p.pos.z + Math.cos(a) * 2.5;
   mesh.position.set(x, I.groundY(x, z), z);
-  const e = { kind: 'companion', role: m.role, cls: R.cls, name: m.name, lvl, st, mesh, pos: mesh.position, yaw: G.p.yaw, hp: st.maxHp, maxHp: st.maxHp, dead: false, deadT: 0,
+  const e = { kind: 'companion', role: m.role, cls: R.cls, name: m.name, lvl, st, baseSt: st, blessings: {}, mesh, pos: mesh.position, yaw: G.p.yaw, hp: st.maxHp, maxHp: st.maxHp, dead: false, deadT: 0,
     def: { name: m.name, scale: 1, passive: true, companion: true }, anim: { t: rand(0, 9), atk: 0 }, atkT: 1, cds: {}, dmgDone: 0, healDone: 0, tanked: 0, stun: 0, root: 0, debuffs: [] };
   e.plate = I.nameplate(m.name, R.legend ? '#ffb04a' : '#8fe08a', `Lv ${lvl} ${R.legend ? 'Legendary Gladiator' : R.name}`); e.plate.position.y = I.heroPlateY(mesh); mesh.add(e.plate);
   I.scene.add(mesh); G.ents.push(e);
@@ -335,6 +346,15 @@ function healerThink(c) { // returns true if it acted
   }
   return false;
 }
+// Lightbinder blessings: rank grows with her level (Lv 1-7: rank 1 ... Lv 32+: rank 5); one blessing per cast
+function blessThink(c) {
+  if (!cdReady(c, 'bless') || !G.bless) return false;
+  const key = Object.keys(BLESSINGS).find((k) => blessMissing(k, 90000)); if (!key) return false;
+  if (units().some((u) => alive(u) && u !== c && d2(u.pos, c.pos) > healReach())) return false; // wait until the party is together
+  const rank = clamp(1 + Math.floor(c.lvl / 8), 1, 5), sk = skillAt('c_bl_' + key, rank);
+  setCd(c, 'bless', 2.5); c.anim.atk = 0.001; c.anim.cast = true; I.ring(c.pos, 6, 0xffe28a, 0.7, 0.9);
+  G.bless(key, sk.pct, 900, c.name); return true;
+}
 let lastThinkLog = 0;
 export function update(c, dt, t) {
   const R = ROLES[c.role], p = G.p;
@@ -382,7 +402,8 @@ export function update(c, dt, t) {
       if (loose.length) { setCd(c, 'taunt', 9); loose.forEach((e) => { const T = e.threat || new Map(); let mx = 0; for (const v of T.values()) mx = Math.max(mx, v); addThreat(e, c, mx * 1.3 + 200 - (T.get(c) || 0)); if (e.target !== 'player') { e.target = 'player'; e.returning = false; } }); I.ring(c.pos, 10, 0xff4a4a, 0.6, 0.9); I.floater(c.pos, 'Taunt', 'miss', 2.9); }
     }
   }
-  if (c.role === 'lightbinder' && (c.castT || 0) <= GT && !mv) { if (healerThink(c)) c.castT = GT + 0.9; } // short cast lock
+  if (c.role === 'lightbinder' && (c.castT || 0) <= GT && !mv) { if (healerThink(c) || blessThink(c)) c.castT = GT + 0.9; } // short cast lock
+  if (c.blessings && (c._blT = (c._blT || 0) + dt) > 2) { c._blT = 0; const t = Date.now(); if (Object.values(c.blessings).some((b) => b && b.until <= t && !b.gone)) { for (const b of Object.values(c.blessings)) if (b && b.until <= t) b.gone = true; applyBless(c); } }
   if (c.role === 'lightbinder' && !mv && c.healGo && d2(c.healGo.pos, c.pos) > healReach() - 6) { // close the gap to a hurt ally (stop ~6 m inside reach)
     const g = c.healGo.pos, L = d2(g, c.pos) || 1, k = (L - (healReach() - 8)) / L; mv = { x: c.pos.x + (g.x - c.pos.x) * k, z: c.pos.z + (g.z - c.pos.z) * k };
     if (inHazard(mv.x, mv.z, c)) mv = null;
