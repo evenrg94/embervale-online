@@ -32,7 +32,7 @@ function safeJson(x) { try { return JSON.stringify(x).slice(0, 300); } catch { r
 
 // ---- Warfront honor (schema_v4.sql) ----
 // Brackets by hero level; rank titles from all-time leaderboard honor in a bracket (same table as SQL honor_rank()).
-export const BRACKETS = [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }];
+export const BRACKETS = [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }, { id: 5, min: 36, max: 47 }, { id: 6, min: 48, max: 60 }];
 export const HONOR_RANKS = [[0, 'Recruit'], [100, 'Skirmisher'], [400, 'Vanguard'], [1200, 'Warden'], [3000, 'Champion'], [7500, 'Warlord']];
 export const bracketOf = (lv) => (lv <= 9 ? 1 : lv <= 17 ? 2 : lv <= 25 ? 3 : 4);
 export const rankTitle = (honor) => { let t = HONOR_RANKS[0][1]; for (const [n, name] of HONOR_RANKS) if ((+honor || 0) >= n) t = name; return t; };

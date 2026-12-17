@@ -315,7 +315,7 @@ function placeInHome(ent) {
 function rivalLook(cls, lvl) {
   const C = D.CLASSES[cls], t = D.tierOf(lvl);
   const setCol = lvl >= 12 && Math.random() < 0.5 ? D.SETS[cls][Math.min(2, Math.floor((lvl - 12) / 10))].color : null;
-  return { top: setCol || C.color, pants: setCol || 0x4a3a2a, boots: 0x3a2a1a, trim: C.trim, head: C.head, headColor: setCol || C.trim, weapon: C.weapon, weaponColor: [0x9a9a9a, 0xb0b8c0, 0xd0d8e0, 0x6a6a8a, 0xff8a4a][t], weaponGlow: t >= 3 ? C.trim : null, skin: pick([0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac]), shoulders: cls === 'fighter', armor: C.armor, hair: pick(HAIR), hairStyle: pick(['spiky', 'long', 'pony']), seed: randi(0, 9), outline: G.settings.quality !== 'low', cape: cls !== 'archer' ? pick([0x6a1a1a, 0x1a1a2a, 0x2a4a2a]) : null };
+  return { top: setCol || C.color, pants: setCol || 0x4a3a2a, boots: 0x3a2a1a, trim: C.trim, head: C.head, headColor: setCol || C.trim, weapon: C.weapon, weaponColor: [0x9a9a9a, 0xb0b8c0, 0xd0d8e0, 0x6a6a8a, 0xff8a4a, 0x5f9ec8, 0x4fb88a, 0x9a7ae0, 0xffd86a].at(Math.min(t, 8)), weaponGlow: t >= 3 ? C.trim : null, skin: pick([0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac]), shoulders: cls === 'fighter', armor: C.armor, hair: pick(HAIR), hairStyle: pick(['spiky', 'long', 'pony']), seed: randi(0, 9), outline: G.settings.quality !== 'low', cape: cls !== 'archer' ? pick([0x6a1a1a, 0x1a1a2a, 0x2a4a2a]) : null };
 }
 function spawnRival() {
   const cls = pick(Object.keys(D.CLASSES));

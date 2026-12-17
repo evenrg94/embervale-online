@@ -128,7 +128,7 @@ export function genShield({ lvl = 1, rarity = 'white', unique, name, nkey } = {}
   const arm = (L) => shieldArmorAt(L, R);
   it.armor = arm(lvl); it.block = R.block;
   weaponStats(it, null, R, ['end', 'str', 'spr']);
-  it.name = name || `${['Wooden', 'Iron', 'Steel', 'Darksteel', 'Emberforged'][t]} ${SHIELD_NAMES[t]}`;
+  it.name = name || `${['Wooden', 'Iron', 'Steel', 'Darksteel', 'Emberforged', 'Stormforged', 'Abyssal', 'Starsteel', 'Sunforged'][t]} ${SHIELD_NAMES.at(Math.min(t, SHIELD_NAMES.length - 1))}`;
   if (unique) it.unique = true;
   return applyRolls(it, { armor: arm(lvl + GEAR_TUNE.rollLevels), block: R.block + 4 });
 }

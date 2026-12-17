@@ -1,5 +1,10 @@
 // Embervale Online — game data. Everything tunable lives here.
-export const LEVEL_CAP = 35;
+// Level 60 expansion: the cap is a live setting (admin knob levelCap, 35-60). Content and tables run to CONTENT_MAX_LVL.
+// Released in steps (45 -> 52 -> 60); this default is the next release's cap.
+export const CONTENT_MAX_LVL = 60;
+export const LEVEL_CAP_DEFAULT = 45;
+export let LEVEL_CAP = LEVEL_CAP_DEFAULT;
+export function setLevelCap(n) { LEVEL_CAP = Math.max(35, Math.min(CONTENT_MAX_LVL, Math.round(+n || LEVEL_CAP_DEFAULT))); return LEVEL_CAP; }
 export const STATS = ['str', 'end', 'dex', 'int', 'spr'];
 export const STAT_NAMES = { str: 'Strength', end: 'Endurance', dex: 'Dexterity', int: 'Intelligence', spr: 'Spirit' };
 
@@ -12,7 +17,16 @@ export const PACE = {
   mobShare: 0.67,
 };
 const sig3 = (v) => { const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 2)); return Math.round(v / p) * p; };
-const XP_TABLE = [0]; for (let lv = 1; lv <= 60; lv++) XP_TABLE.push(sig3(PACE.minutes(lv) * 60 / PACE.killSec(lv) * mobXp(lv) / PACE.mobShare));
+// Lv35+ pacing (expansion plan): the old curve would make Lv35->60 ~247 h. From Lv35 the time per level instead stays near
+// the Lv34 time and decays by xpPace35 per level (knob, default 0.994) -> ~110 h for 35->60, and XP needed still rises every level.
+export const XP_PACE35_DEFAULT = 0.994;
+let XP_TABLE = [0];
+export const paceMinutes = (lv, pace35 = XP_PACE35_DEFAULT) => (lv >= 35 ? PACE.minutes(34) * Math.pow(pace35, lv - 34) : PACE.minutes(lv));
+export function buildXpTable(pace35 = XP_PACE35_DEFAULT) {
+  const T = [0]; for (let lv = 1; lv <= 60; lv++) T.push(sig3(paceMinutes(lv, pace35) * 60 / PACE.killSec(lv) * mobXp(lv) / PACE.mobShare));
+  XP_TABLE = T; return T;
+}
+buildXpTable();
 export const xpToNext = (lv) => XP_TABLE[Math.max(1, Math.min(60, lv))];
 // quest XP = weight x the XP needed for that level
 export const questXp = (lv, w) => sig3(xpToNext(lv) * w);
@@ -352,6 +366,7 @@ export function gearDefault(key) {
 }
 // reset gear tables to defaults, then apply any gear knobs in k ({key: number})
 export function applyGearKnobs(k) {
+  setLevelCap(k?.levelCap ?? LEVEL_CAP_DEFAULT); buildXpTable(k?.xpPace35 ?? XP_PACE35_DEFAULT); // expansion knobs
   GEAR_DEF ||= snapGear();
   Object.assign(GEAR_TUNE, GEAR_DEF.T);
   for (const r in WEAPON_RARITY) Object.assign(WEAPON_RARITY[r], GEAR_DEF.R[r], { n: GEAR_DEF.R[r].n.slice() });
@@ -386,19 +401,19 @@ export function applyGearKnobs(k) {
   GEAR_TUNE.rollLevels = Math.max(0, Math.round(GEAR_TUNE.rollLevels)); GEAR_TUNE.rollCapX = Math.max(1, GEAR_TUNE.rollCapX); GEAR_TUNE.rollSkew = Math.max(0.1, GEAR_TUNE.rollSkew);
 }
 export const SHIELD_NAMES = ['Buckler', 'Kite Shield', 'Heater Shield', 'Tower Shield', 'Aegis']; // by gear tier
-export const TIERS = [1, 8, 15, 22, 29]; // gear tiers by required level
+export const TIERS = [1, 8, 15, 22, 29, 36, 43, 50, 57]; // Lv60 expansion: tiers 36 / 43 / 50 / 57 // gear tiers by required level
 export const tierOf = (lv) => { let t = 0; TIERS.forEach((l, i) => { if (lv >= l) t = i; }); return t; };
 
 export const GEAR_NAMES = {
-  fighter: { mat: ['Rusted', 'Iron', 'Steel', 'Darksteel', 'Emberforged'], weapon: ['Blade', 'Broadsword', 'Waraxe'], helmet: 'Helm', top: 'Cuirass', pants: 'Greaves', boots: 'Sabatons' },
-  cleric: { mat: ["Acolyte's", 'Blessed', 'Hallowed', 'Radiant', 'Seraphic'], weapon: ['Mace', 'Flail', 'Warhammer'], helmet: 'Coif', top: 'Vestment', pants: 'Chausses', boots: 'Treads' },
-  archer: { mat: ['Hide', "Ranger's", 'Thornweave', 'Wyrmhide', 'Galewing'], weapon: ['Shortbow', 'Longbow', 'Recurve'], helmet: 'Hood', top: 'Jerkin', pants: 'Leggings', boots: 'Boots' },
-  mage: { mat: ["Novice's", "Apprentice's", 'Runed', 'Starwoven', 'Voidsilk'], weapon: ['Staff', 'Rod', 'Spire'], helmet: 'Hat', top: 'Robe', pants: 'Breeches', boots: 'Slippers' },
+  fighter: { mat: ['Rusted', 'Iron', 'Steel', 'Darksteel', 'Emberforged', 'Stormforged', 'Abyssal', 'Starsteel', 'Sunforged'], weapon: ['Blade', 'Broadsword', 'Waraxe'], helmet: 'Helm', top: 'Cuirass', pants: 'Greaves', boots: 'Sabatons' },
+  cleric: { mat: ["Acolyte's", 'Blessed', 'Hallowed', 'Radiant', 'Seraphic', 'Tidebound', 'Sanctified', 'Astral', 'Dawnlit'], weapon: ['Mace', 'Flail', 'Warhammer'], helmet: 'Coif', top: 'Vestment', pants: 'Chausses', boots: 'Treads' },
+  archer: { mat: ['Hide', "Ranger's", 'Thornweave', 'Wyrmhide', 'Galewing', 'Stormhide', 'Junglestalker', 'Skyweave', 'Sunfeather'], weapon: ['Shortbow', 'Longbow', 'Recurve'], helmet: 'Hood', top: 'Jerkin', pants: 'Leggings', boots: 'Boots' },
+  mage: { mat: ["Novice's", "Apprentice's", 'Runed', 'Starwoven', 'Voidsilk', 'Tidewoven', 'Jadecloth', 'Astralweave', 'Ashenweave'], weapon: ['Staff', 'Rod', 'Spire'], helmet: 'Hat', top: 'Robe', pants: 'Breeches', boots: 'Slippers' },
 };
 export const ACC_NAMES = {
-  necklace: ['Copper Pendant', 'Silver Locket', 'Amber Choker', 'Moonstone Torc', 'Starfire Amulet'],
-  earring: ['Bone Stud', 'Silver Hoop', 'Garnet Drop', 'Opal Earring', 'Sunshard Earring'],
-  ring: ['Copper Band', 'Silver Ring', 'Jade Signet', 'Sapphire Loop', 'Emberheart Ring'],
+  necklace: ['Copper Pendant', 'Silver Locket', 'Amber Choker', 'Moonstone Torc', 'Starfire Amulet', 'Stormglass Pendant', 'Jade Serpent Torc', 'Astral Locket', 'Sunspire Amulet'],
+  earring: ['Bone Stud', 'Silver Hoop', 'Garnet Drop', 'Opal Earring', 'Sunshard Earring', 'Tidepearl Drop', 'Jungle Fang Earring', 'Starmote Earring', 'Dawnfire Earring'],
+  ring: ['Copper Band', 'Silver Ring', 'Jade Signet', 'Sapphire Loop', 'Emberheart Ring', 'Stormcoil Ring', 'Vinegold Band', 'Comet Signet', 'Crown of Dawn Ring'],
 };
 // Green "of the X" suffixes: which stats roll
 export const SUFFIXES = [
@@ -729,7 +744,7 @@ export const xpLockFee = (lv) => 50 + lv * lv * 4; // gold to lock (unlock is fr
 export const XPLOCK_FEE = 50; // Lv1 fee (UI fallback; use G.xpLockCost())
 
 // ---------- WARFRONT BRACKETS (thresholds/titles live in net.js: Net.BRACKETS / HONOR_RANKS / rankTitle) ----------
-export const PVP_BRACKETS = [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }]; // fallback copy
+export const PVP_BRACKETS = [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }, { id: 5, min: 36, max: 47 }, { id: 6, min: 48, max: 60 }]; // fallback copy
 export const HONOR_MATCH = { maxSecs: 600, maxHonor: 150 }; // a Warfront "match" ends on leaving, death, 10 min or 150 honor
 
 // ---------- BRACKET GEAR (v0.10): PvP sets (honor), dungeon/elite sets (drops), jewelry sets. NO gems/sockets. ----------
@@ -740,6 +755,9 @@ export const PVP_GEAR = [
   { n: 2, lvl: 13, name: 'Skirmisher\'s Heraldry', jname: 'Duelist\'s Regalia', cost: 90, color: 0x3a8aff },
   { n: 3, lvl: 21, name: 'Vanguard Warplate', jname: 'Bloodsworn Jewels', cost: 180, color: 0xe8203a },
   { n: 4, lvl: 30, name: 'Warlord\'s Conquest', jname: 'Conqueror\'s Insignia', cost: 320, color: 0xf2c040 },
+  // Lv60 expansion brackets
+  { n: 5, lvl: 40, name: 'Stormguard Panoply', jname: 'Tideglass Charms', cost: 520, color: 0x3ac0ff },
+  { n: 6, lvl: 52, name: 'Sunspire Regalia', jname: 'Crown of Valor', cost: 800, color: 0xfff0a8 },
 ];
 // piece -> [cost factor, rank index]
 export const PVP_PIECES = { boots: [0.9, 0], ring: [0.8, 0], helmet: [1, 1], earring: [1, 1], pants: [1.2, 2], necklace: [1.3, 2], top: [1.5, 3] };
@@ -752,6 +770,9 @@ export const DROP_SETS = [
   { n: 2, key: 'dj2', name: 'Barrowstone Relics', lvl: 14, src: ['duskwood', 'barrow'] },
   { n: 3, key: 'dj3', name: 'Cinderstone Trinkets', lvl: 23, src: ['ashen', 'forge'] },
   { n: 4, key: 'dj4', name: 'Rimestone Heirlooms', lvl: 33, src: ['frostveil', 'sepulcher'] },
+  { n: 5, key: 'dj5', name: 'Abyssal Heirlooms', lvl: 42, src: ['stormbreak', 'thornwild', 'bastion'] },
+  { n: 6, key: 'dj6', name: 'Astral Relics', lvl: 51, src: ['glasswind', 'starfall', 'observatory'] },
+  { n: 7, key: 'dj7', name: 'Crowned Regalia', lvl: 58, src: ['voidscar', 'throne'] },
 ];
 export const ELITE_ARMOR_B1 = { key: 'de1', name: 'Greenmoor Warden', lvl: 8, color: 0x6a8a3a };
 export const JEWEL_SETS = {};

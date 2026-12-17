@@ -950,7 +950,7 @@ function buildShield0(K, parent, spec, ctx) {
     const fi = mat(0x5a6a7a, { metal: true, metalness: 0.4, rough: 0.45 }); for (let i = -2; i <= 2; i++) A(fi, C.cyl(0.012, 0.012, 0.7 - Math.abs(i) * 0.12, 5), [i * 0.1, -0.02, 0.06]); for (const y of [0.18, -0.12]) A(fi, C.cyl(0.012, 0.012, 0.52, 5), [0, y, 0.065], [0, 0, Math.PI / 2]);
     const ice = mat(0xd8f8ff, { emissive: 0x6ad8ff, ei: 0.6 }); for (const [x, y, a] of [[-0.3, 0.38, 0.6], [0.3, 0.38, -0.6], [0, -0.46, Math.PI]]) A(ice, C.oct(0.04), [x, y, 0], [0, 0, a], [0.7, 2.6, 0.7]); halo = [0, 0.05, 0.08, 0.45, 0x8ae8ff];
   } else { // white tier shapes: Buckler -> Kite -> Heater -> Tower -> Aegis; green adds an emblem + green enamel
-    shape = ['round', 'kite', 'heater', 'tower', 'aegis'][t]; bow = shape === 'round' || shape === 'aegis' ? 0.15 : 0.11;
+    shape = ['round', 'kite', 'heater', 'tower', 'aegis'].at(Math.min(t, 4)); bow = shape === 'round' || shape === 'aegis' ? 0.15 : 0.11;
     const green = rar === 'green' || rar === 'blue', emblem = green ? (style === 'cleric' ? 'sun' : 'swords') : null;
     const kind = t <= 1 ? 'wood' : 'steel', base = t <= 1 ? 0x8a6038 : t === 2 ? 0x9aa4b0 : t === 3 ? 0x4a4e5a : 0xb84a2a;
     A(tmat(shieldFaceTex(kind, base, emblem, green ? 0xe8e0c8 : trimC), kind === 'wood' ? {} : { metal: true, metalness: 0.3, rough: 0.5 }), bentShield(shape, 0.06, 0.03, bow));
@@ -976,7 +976,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   let edge = mat(lighten(color, 0.45), { metal: true, rough: 0.2, ...(glow ? { emissive: glow, ei: 0.9 } : {}) });
   let gold = mat(tier >= 3 ? 0xffd25a : 0xd4a440, { metal: true, rough: 0.25 });
   let wood = mat(tier >= 2 ? 0x4a2a1a : 0x6d4c2f), leather = mat(0x4a2e1c);
-  const gemC = glow || [0x4ac8ff, 0x4ac8ff, 0x3ad87a, 0xb04aff, 0xff5a3a][tier];
+  const gemC = glow || [0x4ac8ff, 0x4ac8ff, 0x3ad87a, 0xb04aff, 0xff5a3a, 0x3ac0ff, 0x2ad88a, 0xa07aff, 0xffd84a].at(Math.min(tier, 8));
   let gem = mat(gemC, { emissive: gemC, ei: glow ? 1.6 : 0.7 });
   const A = (m, geo, p, r, s, no) => K.add(g, m, geo, p, r, s, no);
   let fx = { y0: 0.25, len: 1.0, r: 0.1 };
@@ -1304,7 +1304,7 @@ function gearGrade(look, k, legacyTier, npcLike) {
     if (pv) return { m: 'set', pvp: pv, lv: 2 + pv, set: pv - 2, green: true, t: e.tier ?? pv };
     if (e.set != null && e.set >= 0) return { m: 'set', lv: 4 + e.set, set: e.set, green: true, t: e.tier ?? 4 };
     const t = Math.max(0, Math.min(4, e.tier | 0));
-    return { m: ['hide', 'studded', 'mail', 'plate', 'plate'][t], lv: t, set: -1, green: e.rarity === 'green' || e.rarity === 'blue', t };
+    return { m: ['hide', 'studded', 'mail', 'plate', 'plate'].at(Math.min(t, 4)), lv: t, set: -1, green: e.rarity === 'green' || e.rarity === 'blue', t };
   }
   if (npcLike) return { m: 'base', lv: -1, set: -1, green: false, t: -1, legacy: true };
   return legacyTier >= 1 ? { m: 'set', lv: 3 + legacyTier, set: legacyTier - 1, green: true, t: 4 } : { m: 'studded', lv: 1, set: -1, green: true, t: 1 };
@@ -1450,7 +1450,9 @@ const PVP_PAL = [null,
   { base: 0x7a5434, band: 0xa8242c, trim: 0xb08850, metal: 0x9aa0a8 },
   { base: 0x9a1e26, band: 0x5a6068, trim: 0xc8ccd4, metal: 0xb8c0ca },
   { base: 0x1e1a22, band: 0xa8242c, trim: 0xd8dce4, metal: 0xc8ccd4 },
-  { base: 0x18141a, band: 0xb8202a, trim: 0xf2c040, metal: 0xf2c040 }];
+  { base: 0x18141a, band: 0xb8202a, trim: 0xf2c040, metal: 0xf2c040 },
+  { base: 0x1a3a5a, band: 0x3ac0ff, trim: 0x8fe8ff, metal: 0xc8e0f0 }, // 5 Stormguard (Lv36-47)
+  { base: 0xf4ecd8, band: 0xd8a83a, trim: 0xffd86a, metal: 0xfff0a8 }]; // 6 Sunspire (Lv48-60)
 function wfPaint(n) {
   return (x, w, h) => {
     const P = PVP_PAL[n], g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(P.base, 1.25)); g.addColorStop(0.5, css(P.base, 1.0)); g.addColorStop(1, css(P.base, 0.7)); x.fillStyle = g; x.fillRect(0, 0, w, h);
@@ -1473,7 +1475,7 @@ function pvpBadge() { // crossed-swords emblem (warfront)
   return shapeGeo('wfbadge', (q) => { q.moveTo(0, 0.09); q.quadraticCurveTo(0.08, 0.08, 0.075, 0.0); q.quadraticCurveTo(0.06, -0.07, 0, -0.1); q.quadraticCurveTo(-0.06, -0.07, -0.075, 0.0); q.quadraticCurveTo(-0.08, 0.08, 0, 0.09); }, 0.02, 0.008, 8);
 }
 // Jewelry hint: pendant on the chest, earring glint. entry {set:'pvpj1'..'pvpj4'} or {unique:true|key}
-const JEWEL_PAL = { pvpj1: [0xb07a3a, 0xc8303a], pvpj2: [0xc8ccd4, 0x3a8aff], pvpj3: [0xd8dce4, 0xe8203a], pvpj4: [0xf2c040, 0xff7a2a], unique: [0xffd25a, 0xff4a2a] };
+const JEWEL_PAL = { pvpj1: [0xb07a3a, 0xc8303a], pvpj2: [0xc8ccd4, 0x3a8aff], pvpj3: [0xd8dce4, 0xe8203a], pvpj4: [0xf2c040, 0xff7a2a], pvpj5: [0xc8e0f0, 0x3ac0ff], pvpj6: [0xfff0a8, 0xffd86a], unique: [0xffd25a, 0xff4a2a] };
 const jewelKey = (e) => !e ? null : e.unique ? 'unique' : JEWEL_PAL[e.set] ? e.set : e.rarity === 'blue' || e.rarity === 'green' ? 'pvpj1' : null;
 // ---------- HUMANOID (players, rivals, NPCs) ----------
 // look: {style:'fighter'|'cleric'|'archer'|'mage'|'npc', skin, hair, hairStyle, eyes, seed, top, pants, boots, trim, head, headColor,
@@ -1492,7 +1494,7 @@ export function buildHumanoid(look) {
   const skinC = look.skin ?? 0xf6d2b0, skin = mat(skinC);
   const gold = mat(trimC, { metal: true, rough: 0.28 });
   const goldTrim = mat(0xe0b040, { metal: true, rough: 0.28 });
-  const gemC = [0x4ac8ff, 0x4ac8ff, 0x3ad87a, 0xff4a8a][tier];
+  const gemC = [0x4ac8ff, 0x4ac8ff, 0x3ad87a, 0xff4a8a].at(Math.min(tier, 3));
   const gem = mat(gemC, { emissive: gemC, ei: tier >= 3 ? 1.5 : 0.7 });
   const plate = tmat(plateTex(topC, trimC, tier), { metal: true });
   const leather = tmat(leatherTex(style === 'archer' ? darken(topC, 0.9) : 0x6a4428, tier));

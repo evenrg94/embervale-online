@@ -61,6 +61,8 @@ export const TIER = {
     { name: 'Skirmisher', base: 0xc8ccd4, trim: 0x3a8aff, gem: 0x3a8aff, metal: 'steel' },
     { name: 'Vanguard', base: 0xeef0f6, trim: 0xe8203a, gem: 0xe8203a, metal: 'silver' },
     { name: 'Warlord', base: 0x2a1a20, trim: 0xf2c040, gem: 0xff7a2a, metal: 'gold' },
+    { name: 'Stormguard', base: 0x1a3a5a, trim: 0x3ac0ff, gem: 0x8fe8ff, metal: 'steel' }, // Lv36-47
+    { name: 'Sunspire', base: 0xf4ecd8, trim: 0xffd86a, gem: 0xfff0a8, metal: 'gold' }, // Lv48-60
   ],
 };
 /**

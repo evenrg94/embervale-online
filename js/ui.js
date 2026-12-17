@@ -176,7 +176,7 @@ setInterval(() => { // new-mail check: right after you enter the world, then eve
   }).finally(() => { mailPolling = false; });
 }, 4000);
 function pLeaderboard() {
-  const s = G.s, B = Net.BRACKETS || [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }];
+  const s = G.s, B = Net.BRACKETS || [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }, { id: 5, min: 36, max: 47 }, { id: 6, min: 48, max: 60 }];
   if (!lbState.b) lbState.b = Net.bracketOf ? Net.bracketOf(s.level) : 1;
   const key = lbState.b + '|' + lbState.p, got = lbState.cache.get(key);
   const tabs = `<div class="lbtabs">${B.map((b) => `<button class="brt ${b.id === lbState.b ? 'on' : ''}" style="--bc:#e0b25a" data-act="lbb" data-b="${b.id}">Lv ${b.min}–${b.max}</button>`).join('')}</div>
@@ -1360,7 +1360,7 @@ export function heroLook(s, opts = {}) {
   return {
     style: s.cls, top: col(e.top, C.color) ?? 0xd8cfb8, pants: col(e.pants, 0x4a3a2a) ?? 0x8a7a5a, boots: col(e.boots, 0x3a2a1a) ?? 0x6a5040, trim: C.trim,
     head: e.helmet && !opts.bare ? C.head : null, headColor: e.helmet && !opts.bare ? (setTier >= 0 ? D.SETS[s.cls][setTier].color : col(e.helmet, C.trim)) : null, tier: setTier + 1,
-    weapon: C.weapon, weaponColor: [0x9a9a9a, 0xb0b8c0, 0xd0d8e0, 0x6a6a8a, 0xff8a4a][t], weaponGlow: (e.weapon?.plus || 0) >= 4 ? (e.weapon.plus >= 9 ? 0xff4a8a : e.weapon.plus >= 7 ? 0xc84aff : 0x4ac8ff) : null,
+    weapon: C.weapon, weaponColor: [0x9a9a9a, 0xb0b8c0, 0xd0d8e0, 0x6a6a8a, 0xff8a4a, 0x5f9ec8, 0x4fb88a, 0x9a7ae0, 0xffd86a].at(Math.min(t, 8)), weaponGlow: (e.weapon?.plus || 0) >= 4 ? (e.weapon.plus >= 9 ? 0xff4a8a : e.weapon.plus >= 7 ? 0xc84aff : 0x4ac8ff) : null,
     shoulders: s.cls === 'fighter' && !!e.top, armor: C.armor, outline: true,
     seed: L.seed ?? h, hair: L.hair ?? HAIR_FALLBACK[h % HAIR_FALLBACK.length], hairStyle: L.hairStyle ?? ['spiky', 'spiky', 'long', 'pony'][hashName((s.name || 'Hero') + 'x') % 4],
     eyes: L.eyes, gender: L.gender,
