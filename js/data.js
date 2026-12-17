@@ -1,3 +1,4 @@
+import { installLv60 } from './data60.js';
 // Embervale Online — game data. Everything tunable lives here.
 // Level 60 expansion: the cap is a live setting (admin knob levelCap, 35-60). Content and tables run to CONTENT_MAX_LVL.
 // Released in steps (45 -> 52 -> 60); this default is the next release's cap.
@@ -949,3 +950,5 @@ ZONE_MAP_POS['caldera'] = [0.6, 0.22];
 // Raid loot sets (piece-count bonuses through the existing JEWEL_SETS/bonus-set system)
 JEWEL_SETS.wyrmforged = { name: 'Wyrmforged', pieces: ['helmet', 'top', 'pants', 'boots'], size: 4, bonus: { 2: { hpPct: 8, dr: 3 }, 4: { dmgPct: 12, crit: 4 } }, raid: true, skill: 'Wyrmfire (4): critical hits erupt in wyrmfire around the target (every 6 s)' };
 JEWEL_SETS.hoard = { name: "Vyrnax's Hoard", pieces: ['necklace', 'earring', 'ring', 'ring'], size: 4, bonus: { 2: { crit: 5, critDmg: 16 }, 4: { dmgPct: 12, dr: 5 } }, raid: true };
+// ---------- Level 60 expansion content (Chapter 5+): zones/mobs/NPCs live in data60.js ----------
+installLv60({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS });
