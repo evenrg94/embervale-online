@@ -287,10 +287,16 @@ function spawnNpc(n) {
 }
 function mobPlate(ent) {
   if (ent.plate) { ent.mesh.remove(ent.plate); ent.plate.material.map.dispose(); }
-  const tag = ent.def.boss ? 'BOSS' : ent.def.elite ? 'Elite' : null;
+  const tag = ent.def.boss ? 'BOSS' : ent.def.champion ? 'Champion' : ent.def.elite ? 'Elite' : null;
   ent.plate = nameplate(`${ent.name}`, difficultyColor(ent.lvl), `Lv ${ent.lvl}${tag ? ' · ' + tag : ''}`);
   ent.plate.position.y = ent.mesh.userData.height + 0.7; ent.mesh.add(ent.plate);
 }
+// ---------- world champions (Lv60 expansion): one per zone, 45-60 min timer kept per hero, announced when they walk ----------
+function champWait(e) { // hidden until its timer is up; timer persists in s.bossTimers like dungeon bosses
+  const t = (G.s.bossTimers ||= {})['ch_' + e.key] || 0;
+  if (t > Date.now()) { e.dead = true; e.hp = 0; e.mesh.visible = false; e.respawnAt = now() + (t - Date.now()) / 1000; } else champAnnounce(e);
+}
+function champAnnounce(e) { G.toast(`⚔️ ${e.name} walks ${D.ZONES[G.s.zone].name}! Gather your allies.`); G.log(`<b style="color:#ffb84a">[World] ${e.name}, Champion of ${D.ZONES[G.s.zone].name}, has appeared.</b>`); }
 function spawnMob(key, lvl, home, opts = {}) {
   const def = D.MONSTERS[key];
   const mesh = buildMonster({ ...def, outline: G.settings.quality !== 'low' });
@@ -860,7 +866,7 @@ G.loadZone = (key, at) => {
   (Z.mercs || []).forEach(spawnNpc); // field-camp mercenary captains
   // mobs
   if (Z.spawns) Z.spawns.forEach(([k, a, b, n, x, z, r]) => { for (let i = 0; i < n; i++) spawnMob(k, randi(a, b), { x, z, r }); });
-  if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; });
+  if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; if (e.def.champion) champWait(e); });
   if (Z.kind === 'dungeon') {
     // per mob entry: one pack of 2-4 + one of 2-3 (avg 5.5 vs the old 3 = ~1.8x density), pack centres >= 5m from doorways
     // and walls; normal mobs respawn in 45-60s (bosses/elites unchanged)
@@ -1208,12 +1214,13 @@ function killEnemy(e) {
     s.bossTimers[e.key] = Date.now() + randi(a, b) * 1000 * knob('bossRespawnMult');
     track('boss', { boss: e.key, secs: Math.round((performance.now() - (G.zoneT0 || performance.now())) / 1000), fightSecs: e.engagedAt ? Math.round((Date.now() - e.engagedAt) / 1000) : null, lvl: s.level, cls: s.cls });
     G.after(4, () => { scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); trySpawnBoss(); });
-  } else e.respawnAt = now() + (e.respawnMax ? randi(e.respawn, e.respawnMax) : (e.respawn || 24));
+  } else e.respawnAt = now() + (e.respawnMax ? randi(e.respawn, e.respawnMax) : (e.respawn || 24)) * (e.def.champion ? knob('bossRespawnMult') : 1);
+  if (e.def.champion) { s.bossTimers['ch_' + e.key] = Date.now() + (e.respawnAt - now()) * 1000; track('boss', { boss: e.key, champion: true, lvl: s.level, cls: s.cls }); }
   e.enraged = false; e.eliteT = undefined;
   s.kills++;
   track('kill', { mob: e.key, lvl: e.lvl, elite: !!e.def?.elite, boss: !!e.boss, zone: s.zone });
   // xp
-  const kindMult = e.boss ? 30 : e.def.elite ? 5 : Z.kind === 'dungeon' ? 1.35 : 1; // dungeon trash 1.7 -> 1.35 (denser packs, faster respawn)
+  const kindMult = e.boss ? 30 : e.def.champion ? 25 : e.def.elite ? 5 : Z.kind === 'dungeon' ? 1.35 : 1; // dungeon trash 1.7 -> 1.35 (denser packs, faster respawn)
   gainXp(Math.round(D.mobXp(e.lvl) * (overLevelled() ? Math.min(0.1, killXpMult(e.lvl)) : killXpMult(e.lvl)) * kindMult));
   // gold
   const gold = Math.round(randi(e.lvl, e.lvl * 3 + 2) * (e.boss ? 25 : e.def.elite ? 6 : 1) * (1 + G.st.goldPct / 100) * knob('goldMult'));
@@ -1275,10 +1282,17 @@ function rollLootInner(e) {
   }
   if (r() < 0.05) giveLoot(mkCons((Math.random() < 0.6 ? 'hp' : 'mp') + potTier, 1));
   if (e.def.elite || r() < (dung ? 0.14 : 0.06)) giveLoot(mkCons('shard', e.def.elite ? 3 : 1));
+  if (e.def.champion) { // world champion: elite loot x2 + a good chance at the newest dungeon set + reroll stones
+    giveLoot(mkCons('shard', randi(5, 8))); if (Math.random() < 0.5 * knob('dropMult')) giveLoot(mkCons('reroll', 1));
+    for (let i = 0; i < 3; i++) dropGear(lv, 'green', pick(ARMOR)); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring']));
+    if (!noBlue && r() < 0.35) giveLoot(genSetPiece(anyCls(), lv >= 41 ? 3 : 2));
+    if (brk && r() < 0.5) giveLoot(genDropJewel(brk, null, anyCls()));
+    return;
+  }
   if (e.def.elite) { // guaranteed greens; blue set piece ~3x a normal mob's chance
     if (Math.random() < knobOr('rerollElite', D.REROLL.elite) * knob('dropMult')) giveLoot(mkCons('reroll', 1));
     dropGear(lv, 'green', pick(ARMOR)); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring'])); if (r() < 0.35) dropGear(lv, 'green', pick(ARMOR));
-    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(anyCls(), lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
+    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(anyCls(), lv >= 41 ? 3 : lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
     if (brk && r() < 0.2) giveLoot(genDropJewel(brk, null, anyCls())); // bracket jewelry set piece
     if (brk === 1 && r() < 0.12) giveLoot(genEliteArmor(anyCls())); // Greenmoor elite armor
     return;
@@ -1629,6 +1643,7 @@ function updateEnemy(e, dt, t) {
       e.dead = false; e.hp = e.maxHp; e.respawnAt = 0; e.target = null; e.returning = false; e.stun = e.root = 0; e.silence = 0; e.debuffs = []; e.aggroPt = null;
       if (e.kind === 'rival') { e.lvl = rivalLevel(); e.st = rivalStats(e.cls, e.lvl); e.maxHp = e.hp = e.st.maxHp; e.rank = rivalRank(); rivalPlate(e); }
       placeInHome(e); e.mesh.visible = true; e.mesh.userData.body.rotation.z = 0; e.mesh.userData.body.position.y = 0;
+      if (e.def.champion) champAnnounce(e);
     }
     return;
   }
@@ -1704,6 +1719,7 @@ function bossAbilities(e, dt) {
   }
   if (e.abilT > 0) return;
   e.abilT = rand(5, 7);
+  if (e.key === 'corvane') return corvaneAbility(e);
   const ab = Math.random() < 0.5 ? 'slam' : 'target';
   if (ab === 'slam') {
     const c = e.pos.clone(), r = 7.5;
@@ -1720,6 +1736,28 @@ function bossAbilities(e, dt) {
   }
 }
 
+// Admiral Corvane (Drowned Bastion, Lv47): Tidal Surge (line), Anchor Drop (soaks: -15% DR), Undertow (<50%: drags you in, then crashes down)
+function corvaneAbility(e) {
+  const p = G.p, glow = e.def.glow || 0x6affe0;
+  const roll = Math.random(), low = e.hp < e.maxHp * 0.5;
+  if (low && roll < 0.34) { // Undertow: pull toward the admiral, then a big slam around him: run out
+    G.log(`<span style="color:#7affea">${e.name} drags the tide back to him!</span>`);
+    const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1, pull = Math.max(0, d - 3) * 0.8;
+    const nx = p.pos.x + dx / d * pull, nz = p.pos.z + dz / d * pull; if (world.walkable(nx, nz)) { p.pos.x = nx; p.pos.z = nz; }
+    const c = e.pos.clone(), r = 8.5; telegraph(c, r, 2.0);
+    G.after(2.0, () => { if (e.dead) return; ring(c, r, glow, 0.6, 1); burst(c, glow, 34, 10, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 3.0, e, { sure: true, magic: true }); });
+  } else if (roll < 0.6) { // Tidal Surge: a wave rolls out in a line toward you
+    G.log(`<span style="color:#7affea">${e.name} raises a wall of water…</span>`);
+    const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, d = Math.hypot(dx, dz) || 1;
+    const pts = [3, 7, 11, 15, 19].map((k) => e.pos.clone().set(e.pos.x + dx / d * k, e.pos.y, e.pos.z + dz / d * k));
+    pts.forEach((c) => telegraph(c, 2.6, 1.6));
+    G.after(1.6, () => { if (e.dead) return; pts.forEach((c, i) => G.after(i * 0.08, () => burst(c, glow, 14, 6, 0.3))); if (pts.some((c) => dist2(p.pos, c) < 2.6)) hurtPlayer(e.st.dmg * 2.4, e, { sure: true, magic: true }); });
+  } else { // Anchor Drop on your position: heavy hit + Soaked
+    const c = p.pos.clone(), r = 4.2; telegraph(c, r, 1.7);
+    G.after(1.7, () => { if (e.dead) return; burst(c, 0x8a9aa8, 26, 8, 0.3); pillar(c, glow, 5);
+      if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.6, e, { sure: true }); G.buffs = G.buffs.filter((b) => b.id !== 'soaked'); G.buffs.push({ id: 'soaked', name: 'Soaked', icon: '💧', until: now() + 8, dr: -15, debuff: true }); G.toast('Soaked! You take more damage for 8s'); } });
+  }
+}
 
 // ================= TARGETING =================
 // Tab / mobile button: hostile targets within 30u, enemies attacking you first, then in front of the camera, then by distance.

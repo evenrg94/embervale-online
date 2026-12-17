@@ -527,10 +527,10 @@ export function skillsFor(s, stats) {
 // Monster combat stats from level
 export function mobStats(def, lv, zoneKind) {
   const dung = zoneKind === 'dungeon';
-  const k = def.boss ? 28 : def.elite ? 8 : 1; // field elites: 8x HP (was 5x)
+  const k = def.boss ? 28 : def.champion ? 30 : def.elite ? 8 : 1; // field elites: 8x HP (was 5x); world champions ~ a dungeon boss, meant for groups
   return {
     maxHp: Math.round((40 + lv * 30) * k * (dung ? 1.6 : 1)),
-    dmg: Math.round((6 + lv * 4.4) * (def.boss ? 2.1 : def.elite ? 2.0 : 1) * (dung ? 1.25 : 1)),
+    dmg: Math.round((6 + lv * 4.4) * (def.boss ? 2.1 : def.champion ? 2.3 : def.elite ? 2.0 : 1) * (dung ? 1.25 : 1)),
     def: Math.round(lv * 2.5 * (dung ? 1.3 : 1)),
     speed: def.passive ? 3.2 : def.boss ? 4.2 : 4.8,
     atkCd: def.boss ? 2.0 : 1.8,
