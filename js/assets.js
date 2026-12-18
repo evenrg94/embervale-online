@@ -15,6 +15,7 @@ import { buildHumanoid, animate as animateProc } from './models.js';
 import * as MODELS from './models.js'; // glbWeaponParts: tier/rarity weapons + shields for the sockets (weapon artist)
 import { faceMaterial, setExpression } from './face_shader.js';
 import { attachSway } from './sway.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const HERO_DIR = 'assets/heroes/';
 export const LOD_DIST = [16, 36];
@@ -447,8 +448,13 @@ export const PROPORTIONS = {
   B: { N: 4.6, H: 1.22, neck: 0.6, sr: 0.88, crotch: 0.45, hand: 1.18, foot: 1.15, gm: [1.3, 1.3, 1.1, 1.2], gf: [1.45, 1.5, 1.1, 1.3], hipF: 1.08 },
   C: { N: 4.2, H: 1.3, neck: 0.5, sr: 0.86, crotch: 0.45, hand: 1.25, foot: 1.2, gm: [1.4, 1.35, 1.15, 1.25], gf: [1.55, 1.6, 1.15, 1.35], hipF: 1.1 },
 };
-export let DEFAULT_PROPORTION = null; // owner's pick from the proportion study goes here (null = v3 as modelled)
+export let DEFAULT_PROPORTION = 'B'; // owner's pick from the proportion study (12-18): B = 4.6 heads (null = v3 as modelled)
 export function setDefaultProportion(k) { DEFAULT_PROPORTION = k || null; }
+/** standing height of a glTF hero (crown) for a look: v3 base 2.36 / 2.27, re-solved by the proportion variant (nameplates, camera target) */
+export function heroHeight(look = {}) {
+  const g = look.gender === 'f' || look.fem ? 'f' : 'm', k = look.proportion !== undefined ? look.proportion : DEFAULT_PROPORTION, P = PROPORTIONS[k], LM = LANDMARKS[g];
+  return P ? P.N * (LM.crown - LM.chin) * P.H : LM.crown;
+}
 const LANDMARKS = { m: { chin: 1.972, crown: 2.36, crotchDrop: 0.064 }, f: { chin: 1.895, crown: 2.27, crotchDrop: 0.07 } };
 function reproportion(hero, meshes, key, g) {
   const P = PROPORTIONS[key]; if (!P) return null;
@@ -536,6 +542,42 @@ function reproportion(hero, meshes, key, g) {
   return { height: T, headH, legK: (thigh2 + shin2) / ((yThigh - yKnee) + (yKnee - yFoot)) };
 }
 
+
+// ---- perf (char art v4): models.js weapons/shields are 8-15 meshes with one material each -> merge the static parts per
+// material look (colour/emissive/map/blend), keep animated pivots (userData.spinObjs), sprites, trails and edge FX separate;
+// small parts stop casting shadows. Typically 14 -> 3-5 draws per weapon (x2 with shadows).
+const _mk = (m) => [m.type, m.color?.getHex(), m.emissive?.getHex(), +(m.emissiveIntensity ?? 0).toFixed(2), m.map?.uuid, m.transparent, +(m.opacity ?? 1).toFixed(2), m.side, m.blending, m.vertexColors, m.flatShading, +(m.metalness ?? 0).toFixed(2), +(m.roughness ?? 0).toFixed(2), JSON.stringify(m.userData?.toon || '')].join('|');
+export function mergeWeaponStatic(root) {
+  const skip = new Set(); root.traverse((o) => { for (const a of o.userData?.spinObjs || []) a.traverse((x) => skip.add(x)); });
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), groups = new Map(), _s = new THREE.Sphere();
+  root.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || skip.has(o) || Array.isArray(o.material) || o.morphTargetInfluences || o.userData.isOutline || !o.visible) return;
+    if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || o.material.blending === THREE.AdditiveBlending) return;
+    const k = _mk(o.material); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o);
+  });
+  let saved = 0;
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const need = ['position', 'normal', ...(list[0].material.map ? ['uv'] : []), ...(list[0].material.vertexColors ? ['color'] : [])];
+    const geos = [];
+    for (const o of list) {
+      let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const n of Object.keys(g.attributes)) if (!need.includes(n)) g.deleteAttribute(n);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (need.some((n) => !g.attributes[n])) { geos.length = 0; break; }
+      g.morphAttributes = {}; g.clearGroups();
+      g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); geos.push(g);
+    }
+    if (geos.length !== list.length) continue;
+    const merged = mergeGeometries(geos, false); if (!merged) continue;
+    const mm = new THREE.Mesh(merged, list[0].material); mm.name = 'wMerged'; mm.castShadow = list.some((o) => o.castShadow); mm.receiveShadow = list.some((o) => o.receiveShadow);
+    root.add(mm); for (const o of list) o.parent?.remove(o); saved += list.length - 1;
+  }
+  root.traverse((o) => { if (o.isMesh && o.geometry) { o.geometry.computeBoundingSphere?.(); _s.copy(o.geometry.boundingSphere || _s); if (_s.radius < 0.06) o.castShadow = false; } });
+  return saved;
+}
+
 async function assemble(look, root) {
   const { g, parts } = heroParts(look);
   const vd = verDir(look); // versioned parts; weapons may fall back to the shared (M2) folder
@@ -599,7 +641,8 @@ async function assemble(look, root) {
   model.userData.lod = { detail: [] };
   S.toonifyGLTF(model, { outline: look.outline === false ? false : S.OUTLINE.hero, height: g === 'f' ? 2.27 : 2.36 });
   // procedural weapon/shield on the hand sockets, after the merge + toonify: they keep their own materials, halo and animated parts
-  if (!look.weaponGLB && !look.glbWeapons) try { for (const { obj, socket, fallback } of MODELS.glbWeaponParts?.(look) || []) { const b = bones.get(socket) || bones.get(fallback) || bones.get('handR'); if (b) { b.add(obj); obj.traverse((o) => { if (o.isMesh || o.isSprite) o.frustumCulled = false; }); } } } catch (e) { console.warn('[assets] weapon', e); }
+  const wObjs = [], wFx = [];
+  if (!look.weaponGLB && !look.glbWeapons) try { for (const { obj, socket, fallback, kind } of MODELS.glbWeaponParts?.(look) || []) { const b = bones.get(socket) || bones.get(fallback) || bones.get('handR'); if (b) { b.add(obj); mergeWeaponStatic(obj); obj.userData.kind = kind; wObjs.push(obj); obj.traverse((o) => { if (o.isSprite || o.isPoints || (o.isMesh && o.material?.blending === THREE.AdditiveBlending)) { wFx.push(o); o.castShadow = false; } }); obj.traverse((o) => { if (o.isMesh || o.isSprite) o.frustumCulled = false; }); } } } catch (e) { console.warn('[assets] weapon', e); }
   // character art v4 review: turn the shield 0.6 rad edge-out on the arm so the outfit reads from the front (shield mesh: weapon artist)
   // ... and tilt the mage staff 0.4 rad outward: idle_mage holds it upright beside the head, and in 3/4 views its head crossed the face
   if ((look.style || CLS_OF_ARMOR[look.armor]) === 'mage') model.traverse((o) => { if (o.name === 'procWeapon' && !o.userData.angled) { o.rotateOnAxis(new THREE.Vector3(1, 0, 0), 0.4); o.userData.angled = 1; } });
@@ -662,7 +705,7 @@ async function assemble(look, root) {
   U.parts.seat = seat || U.parts.seat;
   U.parts.sockets = Object.fromEntries([...bones].filter(([n]) => n.startsWith('sock_')));
   U.lod.detail = model.userData.lod.detail; U.lod.near = undefined;
-  U.glb = { ready: true, model, mixer, act: A, lods, lodLevel: -1, faceTex, faceMat, morph: hero.morph, rigid: hero.rigid, face: faceMesh, faceLods: hero.headPart ? [false, false, false] : [true, true, false], bones, g, fingerKeyed, segKeyed, segRest, vs: 0, lt: null, oneShot: null, wasAtk: 0, wasHit: 0, deadT: 0, legK: prop?.legK || 1 };
+  U.glb = { ready: true, model, mixer, act: A, lods, lodLevel: -1, faceTex, faceMat, morph: hero.morph, rigid: hero.rigid, face: faceMesh, faceLods: hero.headPart ? [false, false, false] : [true, true, false], bones, g, fingerKeyed, segKeyed, segRest, vs: 0, lt: null, oneShot: null, wasAtk: 0, wasHit: 0, deadT: 0, legK: prop?.legK || 1, wObjs, wFx };
   if (look.blobShadow !== false) model.add(blobShadow(g));
   try { U.glb.sway = attachSway(bones); } catch (e) { console.warn('[assets] sway', e); }
   setLod(U.glb, 0);
@@ -678,7 +721,7 @@ export function buildHeroGLB(look = {}) {
   const root = buildHumanoid(look);
   const U = root.userData;
   if (!U.parts.seat) { const s = new THREE.Object3D(); s.position.y = 1.1; root.add(s); U.parts.seat = s; }
-  U.glb = { ready: false };
+  U.glb = { ready: false }; U.look = { gender: look.gender, fem: look.fem, proportion: look.proportion };
   U.glbPromise = assemble(look, root).catch((e) => { console.warn('[assets] glb hero failed, keeping procedural', e); U.glb.failed = true; return root; });
   return root;
 }
@@ -694,7 +737,10 @@ function setLod(G, k) {
   const avail = G.lods.map((l) => l.length > 0);
   G.lods.forEach((l, i) => { const show = i === k || (!avail[k] && i === avail.lastIndexOf(true)); for (const m of l) m.visible = show; });
   if (G.face) G.face.visible = G.faceLods[k];
-  for (const r of G.rigid || []) r.visible = k < 2; // weapons: near/mid only (they don't simplify well; the far LOD keeps the body silhouette) // base decal: near/mid detail; with a sculpted head only at LOD1
+  for (const r of G.rigid || []) r.visible = k < 2;
+  // models.js weapon FX (halo/aura sprites, additive trails/edges) only on the near LOD (< 16 u); far heroes (LOD2) keep just the merged weapon body
+  for (const fx of G.wFx || []) fx.visible = k === 0;
+  for (const w of G.wObjs || []) w.visible = k < 2 || w.userData.kind === 'weapon'; // weapons: near/mid only (they don't simplify well; the far LOD keeps the body silhouette) // base decal: near/mid detail; with a sculpted head only at LOD1
 }
 const _v = new THREE.Vector3(), _dq = new THREE.Quaternion();
 const fade = (a, w) => { if (!a) return; a.setEffectiveWeight(w); };

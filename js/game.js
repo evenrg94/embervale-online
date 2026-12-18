@@ -115,7 +115,7 @@ const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 400);
 const useGLB = () => !!G.settings.newModels && G.settings.quality !== 'low';
 const buildHero = (look) => { if (!useGLB()) return buildHumanoid(look); try { return HERO.buildHeroGLB(look); } catch (e) { console.warn('[glb] fallback', e); return buildHumanoid(look); } };
 const animate = (m, st) => (m.userData.glb ? HERO.animate(m, st) : animateProc(m, st));
-const heroPlateY = (mesh) => (mesh.userData.glb ? 2.75 : 3.1);
+const heroPlateY = (mesh) => (mesh.userData.glb ? HERO.heroHeight(mesh.userData.look || {}) + 0.4 : 3.1); // glTF: crown + 0.4 (follows the proportion variant)
 HERO.setLodCamera(camera);
 G.useGLB = useGLB;
 const hemi = new THREE.HemisphereLight(0xfff4e0, 0x4a3a2a, 1.6); scene.add(hemi);
@@ -378,7 +378,10 @@ function buildPlayerMesh() {
   if (G.p) { G.p.mesh = mesh; if (!G.p.pos) G.p.pos = mesh.position.clone(); mesh.position.copy(G.p.pos); }
   return mesh;
 }
-G.rebuildPlayer = () => { buildPlayerMesh(); G.recalc(); UI.refreshPortrait?.(); };
+// default camera distance: modelled heroes are smaller on screen (4.6 heads, ~2.2 u tall) -> 10.5 instead of 13; a pinch/wheel zoom by the player wins
+const GLB_CAM_DIST = 10.5;
+function defaultCamDist() { if (!G.cam.userZoom) G.cam.dist = useGLB() && G.settings.camDist === 13 ? GLB_CAM_DIST : G.settings.camDist; }
+G.rebuildPlayer = () => { buildPlayerMesh(); defaultCamDist(); G.recalc(); UI.refreshPortrait?.(); };
 
 // two-hander + shield: whichever was equipped last stays, the other goes to the bag (storage if the bag is full).
 // Archer/mage can't use an offhand. Call G.equipItem() from the UI; G.recalc() also enforces it after any equip change.
@@ -3147,7 +3150,7 @@ function selectEnt(e) {
     const pt = ptrs.get(ev.pointerId);
     if (!pt) { if (ev.pointerType === 'mouse' && G.running && performance.now() - hoverT > 80) { hoverT = performance.now(); G.hover = pickAt(ev.clientX, ev.clientY); } return; }
     const dx = ev.clientX - pt.x, dy = ev.clientY - pt.y; pt.x = ev.clientX; pt.y = ev.clientY;
-    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); G.cam.dist = clamp(G.cam.dist * (pinch / d), 5, 26); pinch = d; return; }
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); G.cam.dist = clamp(G.cam.dist * (pinch / d), 5, 26); G.cam.userZoom = 1; pinch = d; return; }
     G.cam.yaw -= dx * 0.006; G.cam.pitch = clamp(G.cam.pitch + dy * 0.004, 0.12, 1.25);
   });
   const up = (ev) => {
@@ -3155,7 +3158,7 @@ function selectEnt(e) {
     if (pt && Math.hypot(ev.clientX - pt.sx, ev.clientY - pt.sy) < 12 && performance.now() - pt.t < 400) { const e = pickAt(ev.clientX, ev.clientY); if (e) selectEnt(e); }
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('wheel', (ev) => { G.cam.dist = clamp(G.cam.dist + ev.deltaY * 0.01, 5, 26); }, { passive: true });
+  cv.addEventListener('wheel', (ev) => { G.cam.dist = clamp(G.cam.dist + ev.deltaY * 0.01, 5, 26); G.cam.userZoom = 1; }, { passive: true });
   // joystick
   const R = 50;
   const joyMove = (x, y) => { let dx = x - joyO.x, dy = y - joyO.y; const L = Math.hypot(dx, dy); if (L > R) { dx = dx / L * R; dy = dy / L * R; } knob.style.transform = `translate(${dx}px,${dy}px)`; G.input.jx = dx / R; G.input.jy = dy / R; };
@@ -3398,7 +3401,7 @@ function tick() {
   // fx
   for (let i = G.fx.length - 1; i >= 0; i--) { const f = G.fx[i]; if (!f.update(f, dt)) { if (f.obj) { scene.remove(f.obj); if (f.obj.geometry && f.obj.geometry !== burstGeo && f.obj.geometry !== projGeo && f.obj.geometry !== arrowGeo) f.obj.geometry.dispose(); } G.fx.splice(i, 1); } }
   // camera
-  const c = G.cam, tgt = p.pos.clone().add(new THREE.Vector3(0, p.mesh?.userData.glb ? 1.45 : 1.6, 0));
+  const c = G.cam, tgt = p.pos.clone().add(new THREE.Vector3(0, p.mesh?.userData.glb ? 1.45 * HERO.heroHeight(p.mesh.userData.look || {}) / 2.36 : 1.6, 0));
   const bossNear = G.target?.boss && !G.target.dead && dist2(p.pos, G.target.pos) < 25;
   c.eff = (c.eff ?? c.dist) + ((bossNear ? Math.max(c.dist, 17) : c.dist) - (c.eff ?? c.dist)) * Math.min(1, dt * 2);
   if (bossNear) tgt.y += 1.2;
@@ -3444,7 +3447,7 @@ G.startGame = (s) => {
   G.p = null; G.buffs = []; G.cds = {};
   G.recalc();
   G.p = { kind: 'player', hp: 1, mp: 1, maxHp: G.st.maxHp, maxMp: G.st.maxMp, anim: { t: 0, atk: 0 }, yaw: 0, atkT: 0, lastCombat: 0, stun: 0, dead: false };
-  buildPlayerMesh();
+  buildPlayerMesh(); defaultCamDist();
   G.p.hp = s.hp ? Math.min(s.hp, G.st.maxHp) : G.st.maxHp; G.p.mp = s.mp ? Math.min(s.mp, G.st.maxMp) : G.st.maxMp;
   if (G.p.hp <= 0) G.p.hp = G.st.maxHp * 0.5;
   $('title').classList.add('hidden'); $('hud').classList.remove('hidden');

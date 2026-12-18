@@ -1713,6 +1713,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   // animation: spinning/orbiting pivots + a breathing halo for legendaries (1.5 s pulse, WEAPON-ART vein pulse). Driven by the halo's
   // onBeforeRender so it runs wherever the weapon is shown (procedural hero, glTF hero socket, gallery, previews); animate() also calls tick.
   const st = g.userData.style, halo = g.userData.halo, pulse = st === 'raid' || st === 'colo', veins = st === 'raid' && !KK ? veinMat(0x241818, 0xff5a1a) : null;
+  g.userData.spinObjs = spins.map((x) => x.o); // glTF heroes merge the static weapon parts (assets.js mergeWeaponStatic) and leave these alone
   if (spins.length || pulse || trail) {
     const op = halo?.material.opacity ?? 0, sc = halo?.scale.x ?? 1; let last = -1;
     g.userData.tick = (t) => { if (t === last) return; last = t;
