@@ -2453,7 +2453,7 @@ function eliteRoam(dt) {
   AP.ert = (AP.ert || 0) - dt; // re-evaluated every 2 s
   if (AP.ert > 0 && (!E || !E.dead)) return; AP.ert = 2;
   if (G.target && G.target.target === 'player' && !G.target.def?.elite) return; // finish the current fight first
-  const cands = G.ents.filter((e) => e.kind === 'mob' && e.def?.elite && !e.dead && !e.boss && e.lvl <= lv + 3 && !(AP.black?.get(e) > AP.gt));
+  const cands = G.ents.filter((e) => e.kind === 'mob' && e.def?.elite && !e.def.champion && !e.dead && !e.boss && e.lvl <= lv + 3 && !(AP.black?.get(e) > AP.gt));
   const best = cands.sort((a, b) => dist2(a.pos, p.pos) - dist2(b.pos, p.pos))[0];
   if (best) {
     if (AP.elite !== best) { AP.elite = best; AP.anchor = { x: best.pos.x, z: best.pos.z }; G.toast(`⚔️ Hunting elite: <b>${best.name}</b>`); }
