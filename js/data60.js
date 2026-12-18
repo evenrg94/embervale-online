@@ -79,7 +79,7 @@ const MONSTERS60 = {
   colossus: { name: 'The Verdant Colossus', model: 'golem', color: 0x3e6a2e, accent: 0x9aff6a, scale: 2.7, elite: true, champion: true, glow: 0x9aff6a },
   // Drowned Bastion
   bastionknight: { name: 'Drowned Knight', model: 'biped', helm: true, blade: true, color: 0x2a5a6a, accent: 0x6affe0, scale: 1.25, glow: 0x6affe0 },
-  corvane: { name: 'Admiral Corvane, the Tidebound', model: 'biped', boss: true, blade: true, helm: true, color: 0x1a4a5a, accent: 0x6affe0, scale: 2.3, glow: 0x6affe0 },
+  corvane: { name: 'Admiral Corvane, the Tidebound', model: 'corvane', boss: true, color: 0x1a4a5a, accent: 0x6affe0, scale: 2.3, glow: 0x6affe0 },
 };
 
 // ---------- NPCs ----------

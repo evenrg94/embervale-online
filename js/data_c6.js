@@ -72,7 +72,7 @@ const MONSTERSC6 = {
   lenswraith: { name: 'Lens Wraith', model: 'biped', bones: true, color: 0x6a7aa8, accent: 0xc8e8ff, scale: 1.1, glow: 0xa8d8ff },
   orrery: { name: 'Orrery Construct', model: 'golem', color: 0xa8884a, accent: 0x8ab8ff, scale: 1.2, glow: 0x8ab8ff },
   starwarden: { name: 'Sunken Star-Warden', model: 'biped', helm: true, blade: true, color: 0x2a2e5a, accent: 0xf4e08a, scale: 1.25, glow: 0xf4e08a },
-  veylith: { name: 'Astrarch Veylith', model: 'biped', boss: true, hood: true, color: 0x1a1e4a, accent: 0xfff0b0, scale: 2.3, glow: 0xb8c8ff, ranged: true },
+  veylith: { name: 'Astrarch Veylith', model: 'veylith', boss: true, color: 0x1a1e4a, accent: 0xfff0b0, scale: 2.3, glow: 0xb8c8ff, ranged: true },
 };
 
 // ---------- NPCs ----------
