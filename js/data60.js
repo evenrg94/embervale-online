@@ -177,6 +177,34 @@ const SETS60 = {
 };
 const CHAPTERS60 = [{ n: 5, name: 'The Shattered Coast', cap: 47, finale: 'c5_10', zones: ['solspire', 'stormbreak', 'thornwild', 'bastion'] }];
 
+// ---------- Lv38-54 class skills (tiers 7-8), pushed into SKILL_TREES by data.js before SKILLS is built ----------
+export const SKILLS60 = {
+  fighter: [
+    { id: 'f_tempest', name: 'Tempest Edge', icon: '🌪️', branch: 'wm', tier: 7, reqLvl: 38, req: ['f_titan'], kind: 'aoeSelf', radius: 6, ticks: 2, cd: 16, spin: true, r: { mult: [1.5, 0.16], mp: [46, 5] }, desc: 'A storm of steel: 2 hits of {mult%} to everything within {radius}m.' },
+    { id: 'f_banner', name: 'Banner of the Vanguard', icon: '🚩', branch: 'wl', tier: 7, reqLvl: 42, req: ['f_whirl'], kind: 'buff', cd: 50, r: { 'buff.dmg': [0.12, 0.03], 'buff.dr': [0.08, 0.02], dur: [12, 1], mp: [40, 5] }, desc: 'Plant your banner: +{buff.dmg%} damage and {buff.dr%} less damage taken for {dur}s.' },
+    { id: 'f_aegis', name: 'Stoneheart', icon: '🗿', branch: 'gd', tier: 8, reqLvl: 48, req: ['f_bulwark'], kind: 'passive', r: { 'pas.hpPct': [4, 2], 'pas.dr': [2, 1] }, desc: 'Passive: +{pas.hpPct}% max HP and {pas.dr}% damage reduction.' },
+    { id: 'f_skyfall', name: 'Skyfall Strike', icon: '☄️', branch: 'wm', tier: 8, reqLvl: 54, req: ['f_tempest'], kind: 'single', range: 3.6, cd: 22, r: { mult: [5.2, 0.6], stun: [1.4, 0.15], mp: [56, 6] }, desc: 'Leap and bring the sky down: {mult%} and stun {stun}s.' },
+  ],
+  cleric: [
+    { id: 'c_dawn', name: 'Dawnbreak', icon: '🌄', branch: 'holy', tier: 7, reqLvl: 38, req: ['c_wrath'], kind: 'aoeTarget', range: 12, radius: 6.5, delay: 1.0, cd: 16, r: { mult: [3.0, 0.35], mp: [46, 5] }, desc: 'The sun rises on your foes: {mult%} within {radius}m after 1s.' },
+    { id: 'c_sanctum', name: 'Radiant Sanctum', icon: '⛪', branch: 'mercy', tier: 7, reqLvl: 42, req: ['c_light'], kind: 'shield', dur: 12, cd: 40, r: { pct: [0.25, 0.04], heal: [0.1, 0.02], mp: [44, 5] }, desc: 'Absorb damage equal to {pct%} of max HP for {dur}s and heal {heal%}.' },
+    { id: 'c_zealot', name: 'Unyielding Faith', icon: '📿', branch: 'mercy', tier: 8, reqLvl: 48, req: ['c_sanctum'], kind: 'passive', r: { 'pas.hpPct': [3, 2], 'pas.healPct': [5, 3] }, desc: 'Passive: +{pas.hpPct}% max HP and +{pas.healPct}% healing.' },
+    { id: 'c_sunfall', name: 'Sunfall', icon: '🌞', branch: 'judge', tier: 8, reqLvl: 54, req: ['c_doom'], kind: 'aoeTarget', range: 12, radius: 6, ticks: 5, cd: 26, r: { mult: [1.1, 0.13], mp: [58, 6] }, desc: 'Call down the sun: 5 strikes of {mult%} within {radius}m.' },
+  ],
+  archer: [
+    { id: 'a_gale', name: 'Galeshot', icon: '💨', branch: 'mark', tier: 7, reqLvl: 38, req: ['a_kill'], kind: 'single', range: 22, cd: 14, bolt: 0x9ae8ff, r: { mult: [3.6, 0.4], mp: [42, 5] }, desc: 'An arrow riding the wind for {mult%}.' },
+    { id: 'a_tempest', name: 'Thousand Arrows', icon: '🎯', branch: 'volley', tier: 7, reqLvl: 42, req: ['a_storm'], kind: 'aoeTarget', range: 18, radius: 6, ticks: 6, cd: 22, r: { mult: [0.75, 0.08], mp: [50, 6] }, desc: 'Arrows blot out the sky: 6 hits of {mult%} within {radius}m.' },
+    { id: 'a_hunter', name: 'Apex Hunter', icon: '🐺', branch: 'trap', tier: 8, reqLvl: 48, req: ['a_net'], kind: 'passive', r: { 'pas.crit': [1, 1], 'pas.dmgPct': [3, 2] }, desc: 'Passive: +{pas.crit}% critical chance and +{pas.dmgPct}% damage.' },
+    { id: 'a_starfall', name: 'Starpiercer', icon: '🌠', branch: 'mark', tier: 8, reqLvl: 54, req: ['a_gale'], kind: 'single', range: 24, cd: 22, execute: 0.9, bolt: 0xfff0a0, r: { mult: [5.0, 0.55], mp: [56, 6] }, desc: 'A shot that falls like a star: {mult%}; +90% damage to foes below 30% HP.' },
+  ],
+  mage: [
+    { id: 'm_comet', name: 'Comet Storm', icon: '🌠', branch: 'fire', tier: 7, reqLvl: 38, req: ['m_inferno'], kind: 'aoeTarget', range: 15, radius: 6, ticks: 4, cd: 18, r: { mult: [1.0, 0.12], mp: [50, 6] }, desc: 'Comets rain down 4 times for {mult%} within {radius}m.' },
+    { id: 'm_glacier', name: 'Glacial Tomb', icon: '🧊', branch: 'frost', tier: 7, reqLvl: 42, req: ['m_freeze'], kind: 'single', range: 14, cd: 20, r: { mult: [3.2, 0.35], stun: [2.0, 0.2], mp: [48, 5] }, desc: 'Encase a foe in ice: {mult%} and frozen for {stun}s.' },
+    { id: 'm_ley', name: 'Leyline Mastery', icon: '✴️', branch: 'arcane', tier: 8, reqLvl: 48, req: ['m_singular'], kind: 'passive', r: { 'pas.dmgPct': [3, 2], 'pas.mpPct': [4, 3] }, desc: 'Passive: +{pas.dmgPct}% damage and +{pas.mpPct}% max MP.' },
+    { id: 'm_starfire', name: 'Starfire Nova', icon: '💥', branch: 'arcane', tier: 8, reqLvl: 54, req: ['m_ley'], kind: 'aoeSelf', radius: 7, ticks: 3, cd: 24, r: { mult: [1.6, 0.18], mp: [60, 6] }, desc: 'Erupt with starfire: 3 hits of {mult%} within {radius}m.' },
+  ],
+};
+
 export function installLv60(D) {
   for (const [c, S] of Object.entries(SETS60)) if (D.SETS[c] && !D.SETS[c][3]) D.SETS[c][3] = S;
   Object.assign(D.QUEST_ITEMS, QUEST_ITEMS60); Object.assign(D.QUESTS, quests60(D.qx)); D.CHAPTERS.push(...CHAPTERS60);

@@ -1,4 +1,4 @@
-import { installLv60 } from './data60.js';
+import { installLv60, SKILLS60 } from './data60.js';
 // Embervale Online — game data. Everything tunable lives here.
 // Level 60 expansion: the cap is a live setting (admin knob levelCap, 35-60). Content and tables run to CONTENT_MAX_LVL.
 // Released in steps (45 -> 52 -> 60); this default is the next release's cap.
@@ -205,6 +205,7 @@ export const SKILL_TREES = {
   ],
 };
 // Compatibility alias (older code): rank-1 views with `lvl`.
+for (const [c, L] of Object.entries(SKILLS60)) SKILL_TREES[c].push(...L.map(K));
 export const SKILLS = Object.fromEntries(Object.entries(SKILL_TREES).map(([c, L]) => [c, L.map((k) => ({ ...k, lvl: k.reqLvl, mp: k.r.mp ? k.r.mp[0] : 0, mult: k.r.mult ? k.r.mult[0] : undefined }))]));
 // Skills that existed before skill trees (kept as rank 1 when migrating old saves).
 export const LEGACY_SKILLS = { fighter: ['f_cleave', 'f_bash', 'f_cry', 'f_whirl'], cleric: ['c_smite', 'c_heal', 'c_sanct', 'c_judge'], archer: ['a_power', 'a_multi', 'a_roll', 'a_rain'], mage: ['m_bolt', 'm_nova', 'm_shield', 'm_meteor'] };
