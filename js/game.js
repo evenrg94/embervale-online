@@ -302,7 +302,10 @@ function champWait(e) { // hidden until its timer is up; timer persists in s.bos
   const t = (G.s.bossTimers ||= {})['ch_' + e.key] || 0;
   if (t > Date.now()) { e.dead = true; e.hp = 0; e.mesh.visible = false; e.respawnAt = now() + (t - Date.now()) / 1000; } else champAnnounce(e);
 }
-function champAnnounce(e) { G.toast(`⚔️ ${e.name} walks ${D.ZONES[G.s.zone].name}! Gather your allies.`); G.log(`<b style="color:#ffb84a">[World] ${e.name}, Champion of ${D.ZONES[G.s.zone].name}, has appeared.</b>`); }
+function champAnnounce(e) { // once per spawn cycle: re-entering the zone doesn't repeat it until the champion has been killed again
+  const seen = (G.s.champSeen ||= {}), cyc = (G.s.bossTimers || {})['ch_' + e.key] || 0;
+  if (seen[e.key] === cyc) return; seen[e.key] = cyc;
+  G.toast(`⚔️ ${e.name} walks ${D.ZONES[G.s.zone].name}! Gather your allies.`); G.log(`<b style="color:#ffb84a">[World] ${e.name}, Champion of ${D.ZONES[G.s.zone].name}, has appeared.</b>`); }
 function spawnMob(key, lvl, home, opts = {}) {
   const def = D.MONSTERS[key];
   const mesh = buildMonster({ ...def, outline: G.settings.quality !== 'low' });
