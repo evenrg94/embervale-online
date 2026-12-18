@@ -718,11 +718,11 @@ function segXY(A, m, a, b, r, z = 0) { const dx = b[0] - a[0], dy = b[1] - a[1],
 // ---------- Lv36-57 gear tiers (5 Stormforged, 6 Abyssal, 7 Starsteel, 8 Sunforged) ----------
 // Each tier keeps the tier-3/4 ornaments and adds its own motif: 5 storm = lightning zig-zags, 6 abyss = curling hooks + barbs,
 // 7 star = four-point stars + crystal, 8 sun = flame tongues + sun disc. Metal colour comes from the tier, not look.weaponColor.
-const TIER_PAL = {
-  5: { metal: 0x8ab0d8, gold: 0xdfe6f2, wood: 0x2a3a5a, rune: 0x9adcff, gem: 0x3ac0ff },
-  6: { metal: 0x46528a, gold: 0xc8a048, wood: 0x1e2a3a, rune: 0x3ae0f0, gem: 0x3ae0e8 },
-  7: { metal: 0xd4ccf4, gold: 0xffd25a, wood: 0x3a2a5a, rune: 0xc8a8ff, gem: 0xb08aff },
-  8: { metal: 0xf6ead0, gold: 0xffb828, wood: 0x5a2a1a, rune: 0xffd27a, gem: 0xff5a3a },
+const TIER_PAL = { // neutral metals only (never blue/green: those are rarity colours); the tier speaks through motif + a small rune accent
+  5: { metal: 0xb4bcc4, gold: 0xe6e8ec, wood: 0x3a3430, rune: 0xe8f4ff, gem: 0xe8f4ff }, // Stormforged: bright storm steel, white lightning
+  6: { metal: 0x7c808c, gold: 0xb08a50, wood: 0x2a2228, rune: 0xff6a9a, gem: 0xff6a9a }, // Abyssal: gunmetal, antique bronze, deep-coral glow
+  7: { metal: 0xe2e2ea, gold: 0xffd25a, wood: 0x3a3040, rune: 0xd0b8ff, gem: 0xb08aff }, // Starsteel: pale silver, star-violet spark
+  8: { metal: 0xf0dcb0, gold: 0xffb828, wood: 0x5a2a1a, rune: 0xffd27a, gem: 0xff5a3a }, // Sunforged: white-gold, sun-red gem
 };
 const tierG = (t) => (t <= 4 ? t : 4 + (t - 4) * 0.5); // size growth slows past tier 4 (grander through ornament, not length)
 const wflameGeo = () => shapeGeo('wflame', (q) => { q.moveTo(-0.035, 0); q.quadraticCurveTo(-0.06, 0.12, 0.0, 0.24); q.quadraticCurveTo(-0.01, 0.12, 0.035, 0.05); q.quadraticCurveTo(0.03, 0.02, 0.035, 0); q.closePath(); }, 0.025, 0.008, 6);
@@ -793,6 +793,27 @@ function hiBow(A, M, t, reach, cur) {
   if (t === 7) A(M.gold, crescentGeo('bowmoon', 0.16, 0.12, 0.04, 3.2), [-0.16, 0.45, 0], [0, 0, Math.PI]);
   if (t === 8) { A(M.gold, C.cyl(0.11, 0.11, 0.03, 16), [-0.14, 0.45, 0], [Math.PI / 2, 0, 0]); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; A(M.gold, C.cone(0.025, 0.08, 4), [-0.14 + Math.cos(a) * 0.15, 0.45 + Math.sin(a) * 0.15, 0], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } A(M.gem, C.sph(0.045, 10, 8), [-0.14, 0.45, 0.02]); }
 }
+// ---------- GREEN + UNIQUE family: organic shape language (leaf blades, vine guards, wrapped grips, leaf flanges) ----------
+// Green and boss uniques share these shapes; green uses living leaf-green, uniques re-skin them with their boss trim.
+function orgBlade(key, L, W) { // curved leaf blade: swells at 60 %, tip sweeps forward
+  return shapeGeo(`ob${key}${L.toFixed(3)}${W.toFixed(3)}`, (q) => { q.moveTo(-W, 0); q.lineTo(W, 0); q.quadraticCurveTo(W * 1.5, L * 0.35, W * 1.55, L * 0.62); q.quadraticCurveTo(W * 1.45, L * 0.9, W * 0.55, L + 0.2); q.quadraticCurveTo(-W * 0.4, L * 0.9, -W * 1.15, L * 0.62); q.quadraticCurveTo(-W * 1.25, L * 0.3, -W, 0); q.closePath(); }, 0.024, 0.014, 8);
+}
+function orgAxeBit(bw) { // leaf-shaped bit with a curled lower barb
+  return shapeGeo(`oax${bw.toFixed(3)}`, (q) => { q.moveTo(0, 0.08); q.quadraticCurveTo(bw * 0.5, 0.3, bw * 1.05, 0.34); q.quadraticCurveTo(bw * 1.2, 0.0, bw * 0.95, -0.26); q.quadraticCurveTo(bw * 0.75, -0.42, bw * 0.5, -0.3); q.quadraticCurveTo(bw * 0.62, -0.22, bw * 0.48, -0.16); q.quadraticCurveTo(bw * 0.3, -0.08, 0, -0.08); q.closePath(); }, 0.03, 0.012, 8);
+}
+// vine guard: two tendrils curling out and up with leaves, a knot at the centre (S = scale, y = guard height)
+function vineGuard(A, M, y, S, gw) {
+  for (const k of [-1, 1]) {
+    A(M.vine, strandGeo([[0, 0, 0], [k * gw * 0.5, -0.03, 0], [k * gw * 0.95, 0.03, 0], [k * gw * 1.05, 0.13, 0], [k * gw * 0.85, 0.17, 0], [k * gw * 0.78, 0.11, 0]].map(([x, yy]) => [x * S, yy * S, 0]), 0.034 * S, 0.01 * S, 0.9, 6, 14), [0, y, 0]);
+    for (let i = 0; i < 3; i++) A(M.leaf, wleafGeo(), [k * gw * (0.35 + i * 0.25) * S, y + 0.01, 0.02], [0, 0, k * (1.9 - i * 0.5)], (0.9 + i * 0.15) * S);
+  }
+  A(M.vine, C.sph(0.05 * S, 10, 8), [0, y + 0.01, 0], [0, 0, 0], [1.3, 1, 1]);
+}
+// a vine/cloth wrap spiralling along a shaft (y0 -> y1) at radius r
+function vineWrap(A, m, x, y0, y1, r, turns = 3, z = 0) {
+  const pts = []; for (let i = 0; i <= 16; i++) { const t = i / 16, a = t * turns * Math.PI * 2; pts.push([x + Math.cos(a) * r, y0 + (y1 - y0) * t, z + Math.sin(a) * r]); }
+  A(m, strandGeo(pts, 0.014, 0.012, 1, 4, 40), [0, 0, 0], [0, 0, 0], 1, 'thin');
+}
 // pommel motif (all one/two-hand blades and hafts)
 function hiPommel(A, M, t, p) {
   if (t === 5) A(M.gem, C.ico(0.04, 0), p);
@@ -810,19 +831,24 @@ const kiteGeo = (key, w, h, mid = 0.45) => shapeGeo(key, (q) => { q.moveTo(0, 0)
 // a spinning rune ring, orbiting shard satellites. Cool silver / sky / deep blue. Grows with tier (more shards, bigger ring).
 function shardlight(type, tier, A, M, X) {
   const T = Math.max(3, tier), k = 1 + (T - 3) * 0.06, more = T >= 5;
-  const crys = mat(0xcfeeff, { emissive: 0x5ab4ff, ei: 0.9 }), crysD = mat(0x6ab8ff, { emissive: 0x2a6ad8, ei: 1.0 }), energy = mat(0xeefcff, { emissive: 0x8ad8ff, ei: 2.0 });
-  const silver = pmetal(0xe8eef8), deep = mat(0x2a3a7a, { metal: true, metalness: 0.5, rough: 0.3 }), rune = mat(0xbfe8ff, { emissive: 0x5ab4ff, ei: 1.6 });
+  // tier progression: T3-4 sky shards | T5-6 + crystal wings, orbiting satellites, aqua core | T7 violet starlight, twin rune rings | T8 radiant white-gold core, three rings, crown of shards
+  const P = T >= 8 ? [0xf4f8ff, 0x8ab8ff, 0x6a8aff, 0x2a5ad8, 0xfff0c0] : T >= 7 ? [0xe0e4ff, 0x8a8aff, 0x7a8aff, 0x4a3ad8, 0xd8c8ff] : T >= 5 ? [0xcff8ff, 0x3ac8ff, 0x5ac8ff, 0x1a7ad8, 0xbffcff] : [0xcfeeff, 0x5ab4ff, 0x6ab8ff, 0x2a6ad8, 0xeefcff];
+  const crys = mat(P[0], { emissive: P[1], ei: 0.9 }), crysD = mat(P[2], { emissive: P[3], ei: 1.0 }), energy = mat(0xf8feff, { emissive: P[4], ei: 2.0 }), nRing = T >= 8 ? 3 : T >= 7 ? 2 : 1;
+  const silver = pmetal(T >= 8 ? 0xfff0c8 : 0xe8eef8), deep = mat(T >= 7 ? 0x2a2a6a : 0x2a3a7a, { metal: true, metalness: 0.5, rough: 0.3 }), rune = mat(P[0], { emissive: P[1], ei: 1.6 });
+  const rings = (c, r, tilt = 0.4, v = 1.1) => { for (let i = 0; i < nRing; i++) ring(c, r * (1 + i * 0.22), tilt + i * 0.9, (i % 2 ? -1 : 1) * v * (1 + i * 0.3)); };
   const ring = (c, r, tilt = 0.35, v = 1.2) => { const R = X.pv(c); R.A(rune, C.tor(r, 0.012, 4, 36), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; R.A(rune, C.box(0.05, 0.025, 0.012), [Math.cos(a) * r, 0, Math.sin(a) * r], [0, -a, 0], 1, true); } R.p.rotation.x = tilt; X.spin(R.p, 'y', v); return R; };
   const orbit = (c, r, n, s, v = 0.9) => { const O = X.pv(c); for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; O.A(i % 2 ? crysD : crys, C.oct(s), [Math.cos(a) * r, Math.sin(i * 1.7) * 0.04, Math.sin(a) * r], [0, a, 0], [0.7, 1.8, 0.7], true); } X.spin(O.p, 'y', v); };
   const grip = (len) => { A(deep, C.cyl(0.036, 0.04, len, 10), [0, 0.08 - (len - 0.22) / 2, 0]); for (let i = 0; i < 3; i++) A(silver, C.tor(0.04, 0.008, 4, 12), [0, 0.12 - i * len / 3, 0], [Math.PI / 2, 0, 0]); A(crys, C.oct(0.05), [0, -0.06 - (len - 0.22), 0], [0, 0, 0], [1, 1.5, 1]); };
   if (type === 'sword' || type === 'greatsword') {
-    const S = (type === 'greatsword' ? 1.35 : 1) * k, n = type === 'greatsword' ? 4 : 3, L = 1.05 * S, W = 0.11 * S;
+    const S = (type === 'greatsword' ? 1.35 : 1) * k, n = (type === 'greatsword' ? 4 : 3) + (T >= 7 ? 1 : 0), L = 1.05 * S, W = 0.11 * S;
     grip(type === 'greatsword' ? 0.42 : 0.22);
     for (const s of [-1, 1]) { A(crysD, kiteGeo('slfin', 1, 1, 0.3), [s * 0.08 * S, 0.2, 0], [0, 0, -s * 1.0], [0.05 * S, 0.3 * S, 1]); A(crys, kiteGeo('slfin', 1, 1, 0.3), [s * 0.12 * S, 0.17, 0], [0, 0, -s * 1.9], [0.04 * S, 0.22 * S, 1]); } // crystal fin guard
     A(silver, C.rbox(0.2 * S, 0.06, 0.08, 0.02), [0, 0.2, 0]); A(energy, C.oct(0.06 * S), [0, 0.21, 0.03], [0, 0, 0], [1, 1.3, 0.6]);
     let y = 0.3; for (let i = 0; i < n; i++) { const h = (L / n) * (i === n - 1 ? 1.5 : 1.05), w = W * (1 - i * 0.12); A(i % 2 ? crysD : crys, kiteGeo(`slseg${i === n - 1}`, 1, 1, i === n - 1 ? 0.2 : 0.5), [0, y, 0], [0, 0, 0], [w, h, 1]); if (more) for (const s of [-1, 1]) A(crysD, C.oct(0.025 * S), [s * w * 1.25, y + h * 0.5, 0], [0, 0, 0], [0.6, 2.2, 0.6]); y += h + 0.05 * S; }
     A(energy, C.box(0.018, y - 0.32, 0.05), [0, 0.3 + (y - 0.3) / 2, 0], [0, 0, 0], 1, true); // energy spine through the gaps
-    ring([0, 0.21, 0], 0.17 * S, 0.5); if (more) orbit([0, 0.3 + L * 0.55, 0], 0.16 * S, 3, 0.03 * S);
+    rings([0, 0.21, 0], 0.17 * S, 0.5); if (more) orbit([0, 0.3 + L * 0.55, 0], 0.16 * S, T >= 8 ? 5 : 3, 0.03 * S);
+    if (more) { const Wg = X.pv([0, 0.36 * S, 0]); for (const s of [-1, 1]) for (let i = 0; i < (T >= 7 ? 3 : 2); i++) Wg.A(i % 2 ? crysD : crys, kiteGeo('slwing', 1, 1, 0.35), [s * (0.13 + i * 0.07) * S, i * 0.06 * S, -0.02], [0, 0, -s * (0.5 + i * 0.35)], [0.045 * S, (0.32 - i * 0.06) * S, 1]); X.bob(Wg.p, 0.025, 2.2); } // detached crystal wings
+    if (T >= 8) for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.35; A(energy, C.oct(0.03 * S), [Math.sin(a) * 0.14 * S, 0.3 + L + 0.2 * S + Math.cos(a) * 0.06, 0], [0, 0, -a], [0.6, 2.4, 0.6], true); } // crown of shards over the tip
     return { y0: 0.3, len: y - 0.3, r: 0.12, halo: [0, 0.3 + (y - 0.3) * 0.5, 0, 0.75 * S] };
   }
   if (type === 'greataxe') {
@@ -830,22 +856,22 @@ function shardlight(type, tier, A, M, X) {
     A(deep, strandGeo([[0, -0.42, 0], [0.01, 0.4, 0], [0, H + 0.12, 0]], 0.04, 0.034, 1, 8, 4)); grip(0.3); A(silver, C.cyl(0.06, 0.06, 0.22, 10), [0, H, 0]);
     for (const s of [-1, 1]) { A(s > 0 ? crys : crysD, crescentGeo('slaxe2', 0.4 * k, 0.3 * k, 0.16 * k, 2.4), [s * 0.1, H, 0], [0, s > 0 ? 0 : Math.PI, 0]); A(energy, C.tor(0.12, 0.008, 4, 12, Math.PI), [s * 0.05, H, 0], [0, 0, s > 0 ? -Math.PI / 2 : Math.PI / 2], 1, true); }
     A(crys, C.oct(0.06), [0, H + 0.28, 0], [0, 0, 0], [0.8, 3.2, 0.8]); A(energy, C.oct(0.05), [0, H, 0.05], [0, 0, 0], [1, 1.3, 0.6]);
-    ring([0, H, 0], 0.22 * k, 0.4); if (more) orbit([0, H + 0.05, 0], 0.5 * k, 4, 0.03);
+    rings([0, H, 0], 0.22 * k, 0.4); if (more) orbit([0, H + 0.05, 0], 0.5 * k, 4, 0.03);
     return { y0: H - 0.2, len: 0.45, r: 0.3, halo: [0, H, 0, 0.8] };
   }
   if (type === 'mace') {
     const hy = 0.92;
     A(deep, C.cyl(0.036, 0.044, 0.86, 10), [0, 0.35, 0]); A(silver, C.cyl(0.048, 0.048, 0.18, 10), [0, 0.04, 0]); A(crys, C.oct(0.05), [0, -0.08, 0], [0, 0, 0], [1, 1.4, 1]);
     A(silver, C.cone(0.09, 0.12, 6), [0, 0.76, 0], [Math.PI, 0, 0]); A(energy, C.oct(0.11 * k), [0, hy, 0], [0, 0.4, 0], [1, 1.5, 1]);
-    const O = X.pv([0, hy, 0]); const nS = more ? 8 : 6; for (let i = 0; i < nS; i++) { const a = i / nS * Math.PI * 2; O.A(i % 2 ? crysD : crys, C.oct(0.05 * k), [Math.cos(a) * 0.17 * k, (i % 2 ? 0.05 : -0.05), Math.sin(a) * 0.17 * k], [0, -a, Math.PI / 2], [0.8, 2.6, 0.8]); } X.spin(O.p, 'y', 1.0);
-    ring([0, hy, 0], 0.27 * k, 1.1, -0.8);
+    const O = X.pv([0, hy, 0]); const nS = T >= 8 ? 10 : more ? 8 : 6; for (let i = 0; i < nS; i++) { const a = i / nS * Math.PI * 2; O.A(i % 2 ? crysD : crys, C.oct(0.05 * k), [Math.cos(a) * 0.17 * k, (i % 2 ? 0.05 : -0.05), Math.sin(a) * 0.17 * k], [0, -a, Math.PI / 2], [0.8, 2.6, 0.8]); } X.spin(O.p, 'y', 1.0);
+    rings([0, hy, 0], 0.27 * k, 1.1, -0.8);
     return { y0: hy - 0.15, len: 0.3, r: 0.22, halo: [0, hy, 0, 0.8] };
   }
   if (type === 'bow') {
     for (const s of [-1, 1]) { const P = [[-0.08, 0.45 + s * 0.16], [-0.16, 0.45 + s * 0.34], [-0.13, 0.45 + s * 0.54], [-0.02, 0.45 + s * 0.72]]; P.forEach(([x, y], i) => A(i % 2 ? crysD : crys, C.oct(0.05 * k), [x, y, 0], [0, 0, s * (0.3 - i * 0.35)], [0.7, 2.6 - i * 0.3, 0.7])); A(energy, strandGeo([[-0.06, 0.45, 0], ...P.map(([x, y]) => [x + 0.01, y, 0])], 0.01, 0.006, 1, 4, 10), [0, 0, 0], [0, 0, 0], 1, true); }
     A(deep, C.cyl(0.05, 0.05, 0.22, 10), [-0.06, 0.45, 0]); A(energy, C.oct(0.05), [-0.12, 0.45, 0], [0, 0, 0], [1, 1.6, 1]);
     A(mat(0xeefcff, { emissive: 0x8ad8ff, ei: 1.8 }), C.cyl(0.006, 0.006, 1.5, 4), [0.0, 0.45, 0], [0, 0, 0], 1, true);
-    ring([-0.08, 0.45, 0], 0.14, Math.PI / 2, 1.4); if (more) orbit([-0.08, 0.45, 0], 0.3, 3, 0.025, -0.7);
+    rings([-0.08, 0.45, 0], 0.14, Math.PI / 2, 1.4); if (more) orbit([-0.08, 0.45, 0], 0.3, 3, 0.025, -0.7);
     return { y0: -0.3, len: 1.5, r: 0.12, halo: [-0.12, 0.45, 0, 0.55] };
   }
   if (type === 'staff') {
@@ -853,7 +879,7 @@ function shardlight(type, tier, A, M, X) {
     A(deep, strandGeo([[0, -0.12, 0], [0.01, 0.7, 0], [0, 1.45, 0]], 0.042, 0.034, 1, 7, 4)); A(crys, C.cone(0.045, 0.1, 6), [0, -0.16, 0], [Math.PI, 0, 0]);
     for (const s of [-1, 1]) A(silver, strandGeo([[0, 0, 0], [s * 0.1, 0.1, 0], [s * 0.12, 0.26, 0], [s * 0.05, 0.36, 0]], 0.03, 0.008, 1, 5, 8), [0, 1.42, 0]);
     A(energy, C.oct(0.07 * k), [0, hy, 0], [0, 0.3, 0], [1, 2.6, 1]); A(crys, C.oct(0.1 * k), [0, hy, 0], [0, 0, 0], [0.5, 1.2, 0.5]);
-    ring([0, hy, 0], 0.2 * k, 0.6, 1.0); ring([0, hy, 0], 0.24 * k, -0.9, -0.7); orbit([0, hy, 0], 0.32 * k, more ? 4 : 3, 0.03);
+    rings([0, hy, 0], 0.2 * k, 0.6, 1.0); orbit([0, hy, 0], 0.32 * k, T >= 8 ? 6 : more ? 4 : 3, 0.03); if (T >= 7) orbit([0, hy + 0.05, 0], 0.45 * k, 3, 0.04, -0.5);
     return { y0: hy - 0.2, len: 0.4, r: 0.25, halo: [0, hy, 0, 0.85] };
   }
   return null;
@@ -939,7 +965,7 @@ function coloWeapon(type, A, M, X) {
 }
 
 // returns fx (glow anchor) or null if the style does not apply to this weapon type
-function specialWeapon(style, type, tier, A, M) {
+function specialWeapon(style, type, tier, A, M, X) {
   const { gold, leather } = M, two = type === 'greatsword' || type === 'greataxe';
   const grip = (len = 0.22) => { A(leather, C.cyl(0.035, 0.038, len, 10), [0, 0.08 - (len - 0.22) / 2, 0]); A(gold, C.sph(0.05, 12, 10), [0, -0.04 - (len - 0.22), 0]); };
   const silver = pmetal(0xe8eef8), cool = mat(0x8ad8ff, { emissive: 0x5ab4ff, ei: 1.4 }), gld = mat(0xffc83a, { metal: true, metalness: 0.45, rough: 0.4 });
@@ -970,7 +996,7 @@ function specialWeapon(style, type, tier, A, M) {
       for (const k of [-1, 1]) { A(gld, C.cyl(0.11, 0.11, 0.05, 6), [k * 0.17, 0.92, 0], [0, 0, Math.PI / 2]); A(gld, C.cone(0.06, 0.08, 6), [k * 0.23, 0.92, 0], [0, 0, -k * Math.PI / 2]); }
       for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; A(gld, C.cyl(0.013, 0.013, 0.32, 5), [0, 0.92 + Math.cos(a) * 0.095, Math.sin(a) * 0.095], [0, 0, Math.PI / 2]); }
       A(mat(0xbfe8ff, { emissive: 0x8ad8ff, ei: 1.6 }), C.oct(0.075), [0, 0.92, 0], [0, 0, Math.PI / 2], [2.0, 1, 1]);
-      A(mat(0xe8f8ff, { emissive: 0x8ad8ff, ei: 1.4 }), C.tor(0.27, 0.012, 4, 36), [0, 0.98, 0], [1.2, 0.3, 0], 1, true);
+      const hr = X.pv([0, 0.98, 0]); hr.A(mat(0xe8f8ff, { emissive: 0x8ad8ff, ei: 1.4 }), C.tor(0.27, 0.012, 4, 36), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true); hr.p.rotation.x = 1.2 - Math.PI / 2; X.spin(hr.p, 'y', 0.9);
       A(gld, C.cone(0.04, 0.12, 6), [0, 1.08, 0]);
       return { y0: 0.8, len: 0.28, r: 0.26, halo: [0, 0.92, 0, 0.75] };
     }
@@ -1013,7 +1039,7 @@ function specialWeapon(style, type, tier, A, M) {
       const deep = mat(0x2a5ad8, { metal: true, metalness: 0.45, rough: 0.35 }), tl = mat(0x7affe8, { emissive: 0x2fb3a6, ei: 1.3 });
       A(deep, strandGeo([[0, -0.12, 0], [0.01, 0.7, 0], [0, 1.4, 0]], 0.042, 0.034, 1, 7, 4)); A(tl, C.cone(0.045, 0.1, 8), [0, -0.16, 0], [Math.PI, 0, 0]);
       for (const ph of [0, Math.PI]) { const pts = []; for (let i = 0; i <= 8; i++) { const t = i / 8, a = ph + t * Math.PI * 2.2, r = 0.05 + Math.sin(t * Math.PI) * 0.2; pts.push([Math.cos(a) * r, 1.38 + t * 0.62, Math.sin(a) * r]); } A(ph ? tl : deep, strandGeo(pts, 0.035, 0.01, 0.35, 6, 16)); }
-      A(tmat(eyeOrbTex(), { emap: eyeOrbTex(), ei: 1.1 }), C.sph(0.12, 20, 14), [0, 1.7, 0]);
+      const eye = X.pv([0, 1.7, 0]); eye.A(tmat(eyeOrbTex(), { emap: eyeOrbTex(), ei: 1.1 }), C.sph(0.12, 20, 14)); X.spin(eye.p, 'y', 0.7); // the eye slowly looks around
       return { y0: 1.5, len: 0.45, r: 0.28, halo: [0, 1.7, 0, 0.7] };
     }
     case 'raid': { // Vyrnax the Ember Wyrm
@@ -1165,13 +1191,13 @@ export function buildShieldModel(spec, cls = 'fighter', trimC = 0xf2c040) {
 // Returns [{ obj, socket }]; the caller parents obj to the socket bone with an identity transform (after the body merge, so the
 // weapon keeps its own materials, halo and animated parts). Covers every type x tier x rarity, uniques, blue Shardlight and legendaries.
 const GLB_WFRAME = { // scale + grip height (procedural units) per type
-  sword: [0.62, 0.08], greatsword: [0.72, -0.1], greataxe: [0.74, -0.16], mace: [0.66, 0.05], staff: [0.95, 0.75], bow: [0.92, 0.45], blade: [0.62, 0.05] };
+  sword: [0.62, 0.08, [-0.5, 0, 0]], greatsword: [0.72, -0.1, [-1.3, 0, 0]], greataxe: [0.74, -0.16, [-1.3, 0, 0]], mace: [0.66, 0.05, [-0.5, 0, 0]], staff: [0.95, 0.75], bow: [0.92, 0.45], blade: [0.62, 0.05, [-0.5, 0, 0]] }; // [scale, grip y, idle carry rot]: two-handers angle up toward the shoulder, nothing drags on the floor
 export function glbWeaponParts(look = {}) {
   const out = [];
   if (!look.weapon) return out;
   const wkind = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe' || look.gear?.weapon?.wtype === 'greatsword' || look.gear?.weapon?.wtype === 'greataxe') ? (look.wtype && look.wtype !== 'sword_shield' ? look.wtype : look.gear.weapon.wtype) : look.weapon;
   const spec = look.gear?.weapon || null, w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, undefined, spec);
-  const [s, gy] = GLB_WFRAME[wkind] || GLB_WFRAME.sword, r = new THREE.Group(); r.name = 'procWeapon';
+  const [s, gy, rot] = look.__wframe?.[wkind] || GLB_WFRAME[wkind] || GLB_WFRAME.sword, r = new THREE.Group(); r.name = 'procWeapon'; if (rot) r.rotation.set(rot[0], rot[1], rot[2]); // rot: idle carry angle in the socket frame
   if (wkind === 'bow') { w.rotation.y = -Math.PI / 2; w.position.set(0, -gy * s, -0.06 * s); }
   else { w.rotation.y = Math.PI / 2; w.position.y = -gy * s; }
   w.scale.setScalar(s); r.add(w); r.userData.weapon = w;
@@ -1289,22 +1315,25 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   const A = (m, geo, p, r, s, no) => K.add(g, m, geo, p, r, s, no);
   let fx = { y0: 0.25, len: 1.0, r: 0.1 };
   if (wstyle === 'green') { metal = mat(mix(color, 0x3ad87a, 0.1), { metal: true }); edge = mat(lighten(mix(color, 0x3ad87a, 0.1), 0.45), { metal: true, rough: 0.2 }); }
+  const org = wstyle === 'green' || !!wstyle?.startsWith('u_'); // green + uniques: organic shape family
+  let OM = null; // set after uniqueMats (vine / leaf materials)
   const spins = []; // animated sub-parts (pivots): spinning rings, orbiting shards, bobbing bubbles
   const X = { pv: (p) => { const o = pivot(p[0], p[1], p[2]); g.add(o); return { p: o, A: (m, geo, pp, r, s, no) => K.add(o, m, geo, pp, r, s, no) }; }, spin: (o, ax, v) => spins.push({ o, ax, v, k: 0 }), bob: (o, a, v) => spins.push({ o, a, v, k: 1, y: o.position.y }) };
   const M0 = { metal, edge, gold, wood, leather, gem };
-  const sfx = wstyle === 'blue' ? shardlight(type, tier, A, M0, X) : wstyle === 'colo' ? coloWeapon(type, A, M0, X) : wstyle && (wstyle === 'raid' || wstyle.startsWith('ultra_')) ? specialWeapon(wstyle, type, tier, A, M0) : null;
+  const sfx = wstyle === 'blue' ? shardlight(type, tier, A, M0, X) : wstyle === 'colo' ? coloWeapon(type, A, M0, X) : wstyle && (wstyle === 'raid' || wstyle.startsWith('ultra_')) ? specialWeapon(wstyle, type, tier, A, M0, X) : null;
   if (wstyle?.startsWith('u_')) ({ metal, edge, gold, wood, gem } = uniqueMats(wstyle, { metal, edge, gold, wood, leather, gem }));
+  if (org) OM = wstyle === 'green' ? { vine: mat(0x2a6a3a), leaf: mat(0x3ad87a), gold } : { vine: wood, leaf: gold, gold };
   if (sfx) fx = sfx;
   else if (type === 'sword') {
     const L = 0.95 + tg * 0.06, W = 0.055 + tg * 0.006;
-    const bl = tier >= 5 ? hiBlade('sw', L, W, tier) : shapeGeo(`sw${tier}`, (s) => { s.moveTo(-W, 0); s.lineTo(W, 0); if (tier >= 3) { s.lineTo(W * 1.25, L * 0.55); s.lineTo(W * 0.85, L * 0.75); } s.lineTo(W * 0.9, L); s.lineTo(0, L + 0.17); s.lineTo(-W * 0.9, L); if (tier >= 3) { s.lineTo(-W * 0.85, L * 0.75); s.lineTo(-W * 1.25, L * 0.55); } s.closePath(); }, 0.02, 0.014);
+    const bl = org ? orgBlade('sw', L, W) : tier >= 5 ? hiBlade('sw', L, W, tier) : shapeGeo(`sw${tier}`, (s) => { s.moveTo(-W, 0); s.lineTo(W, 0); if (tier >= 3) { s.lineTo(W * 1.25, L * 0.55); s.lineTo(W * 0.85, L * 0.75); } s.lineTo(W * 0.9, L); s.lineTo(0, L + 0.17); s.lineTo(-W * 0.9, L); if (tier >= 3) { s.lineTo(-W * 0.85, L * 0.75); s.lineTo(-W * 1.25, L * 0.55); } s.closePath(); }, 0.02, 0.014);
     A(metal, bl, [0, 0.24, 0]);
     A(edge, C.box(0.016, L * 0.82, 0.05), [0, 0.24 + L * 0.44, 0]); // fuller / rune line
     if (tier >= 2) A(gem, C.oct(0.035), [0, 0.32, 0.025], [0, 0, 0], [1, 1.4, 0.5]);
     // crossguard
     const gw = 0.2 + tg * 0.03;
     const guard = shapeGeo(`gd${tier}`, (s) => { s.moveTo(-gw, 0.02); s.quadraticCurveTo(-gw * 0.6, -0.03, 0, -0.03); s.quadraticCurveTo(gw * 0.6, -0.03, gw, 0.02); s.quadraticCurveTo(gw + 0.03, (tier >= 2 ? 0.12 : 0.06), gw * 0.85, (tier >= 2 ? 0.1 : 0.05)); s.quadraticCurveTo(gw * 0.5, 0.04, 0, 0.05); s.quadraticCurveTo(-gw * 0.5, 0.04, -gw * 0.85, (tier >= 2 ? 0.1 : 0.05)); s.quadraticCurveTo(-gw - 0.03, (tier >= 2 ? 0.12 : 0.06), -gw, 0.02); }, 0.07, 0.015);
-    A(gold, guard, [0, 0.2, 0]);
+    if (org) { vineGuard(A, OM, 0.2, 1, gw); vineWrap(A, OM.vine, 0, -0.02, 0.18, 0.038, 3); } else A(gold, guard, [0, 0.2, 0]);
     A(gem, C.sph(0.035, 10, 8), [0, 0.22, 0.045], [0, 0, 0], [1, 1, 0.6]);
     A(leather, C.cyl(0.032, 0.036, 0.22, 10), [0, 0.08, 0]);
     for (let i = 0; i < 4; i++) A(gold, C.tor(0.036, 0.007, 4, 12), [0, 0.0 + i * 0.055, 0], [Math.PI / 2, 0, 0]);
@@ -1320,7 +1349,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     A(gold, C.cyl(0.06, 0.045, 0.1, 12), [0, 0.74, 0]);
     A(metal, C.sph(0.14, 16, 12), [0, 0.88, 0]);
     const nf = 6 + (tier >= 2 ? 2 : 0);
-    for (let i = 0; i < nf; i++) { const a = i / nf * Math.PI * 2; const fl = shapeGeo(`fl${tier}`, (s) => { s.moveTo(0, -0.14); s.quadraticCurveTo(0.1 + tier * 0.012, -0.05, 0.08 + tier * 0.015, 0.06); s.lineTo(0.02, 0.16); s.lineTo(0, 0.16); s.closePath(); }, 0.03, 0.008); A(tier >= 3 ? gold : metal, fl, [Math.cos(a) * 0.08, 0.88, Math.sin(a) * 0.08], [0, -a, 0]); }
+    if (org) { for (let i = 0; i < nf; i++) { const a = i / nf * Math.PI * 2; A(i % 2 ? OM.leaf : metal, wleafGeo(), [Math.cos(a) * 0.1, 0.76, Math.sin(a) * 0.1], [0, -a + Math.PI / 2, -0.35], [1.9, 2.0, 1.4]); } vineWrap(A, OM.vine, 0, 0.0, 0.7, 0.045, 4); } else for (let i = 0; i < nf; i++) { const a = i / nf * Math.PI * 2; const fl = shapeGeo(`fl${tier}`, (s) => { s.moveTo(0, -0.14); s.quadraticCurveTo(0.1 + tier * 0.012, -0.05, 0.08 + tier * 0.015, 0.06); s.lineTo(0.02, 0.16); s.lineTo(0, 0.16); s.closePath(); }, 0.03, 0.008); A(tier >= 3 ? gold : metal, fl, [Math.cos(a) * 0.08, 0.88, Math.sin(a) * 0.08], [0, -a, 0]); }
     A(gold, C.cone(0.05, 0.16, 8), [0, 1.07, 0]);
     if (tier >= 2) { A(gem, C.oct(0.05), [0, 1.18, 0], [0, 0, 0], [1, 1.5, 1]); A(gold, C.tor(0.2, 0.012, 4, 24), [0, 0.88, 0], [Math.PI / 2, 0, 0]); }
     if (tier >= 5) hiHead(A, { gold, edge, gem }, tier, [0, 0.88, 0], 0.15);
@@ -1338,6 +1367,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     const sx = -0.06 + cur * 0.6, sl = (reach + 0.04) * 2;
     A(tier >= 5 ? edge : mat(0xf2ecd8), C.cyl(0.005, 0.005, sl, 4), [sx, 0.45, 0], [0, 0, 0], 1, true);
     if (tier >= 5) hiBow(A, { gold, metal, edge, gem }, tier, reach, cur);
+    if (org) for (const sg of [-1, 1]) { const pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12, a = t * Math.PI * 6; pts.push([-0.06 + (-0.1 * Math.sin(t * Math.PI) + cur * 0.6 * t * t) + Math.cos(a) * 0.035, 0.45 + sg * (0.1 + t * reach * 0.85), Math.sin(a) * 0.035]); } A(OM.vine, strandGeo(pts, 0.012, 0.01, 1, 4, 30), [0, 0, 0], [0, 0, 0], 1, 'thin'); for (let i = 0; i < 3; i++) A(OM.leaf, wleafGeo(), [-0.15 + i * 0.02, 0.45 + sg * (0.3 + i * 0.16), 0.02], [0, 0, sg > 0 ? 1.0 + i * 0.4 : Math.PI - 1.0 - i * 0.4], 1.1); }
     fx = { y0: -0.1, len: 1.1, r: 0.08 };
   } else if (type === 'staff') {
     const sh = strandGeo([[0, -0.1, 0], [0.012, 0.4, 0.01], [-0.01, 0.9, -0.01], [0, 1.45, 0]], 0.045, 0.03, 1, 7, 10, tier >= 2 ? 10 : 0);
@@ -1346,7 +1376,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     for (let i = 0; i < 2 + Math.min(tier, 2); i++) A(gold, C.tor(0.045, 0.01, 4, 12), [0, 0.15 + i * 0.32, 0], [Math.PI / 2, 0, 0]);
     // head: curled prongs cradling an orb
     const np = tier >= 2 ? 4 : 3, oy = 1.62 + tg * 0.02;
-    for (let i = 0; i < np; i++) { const a = i / np * Math.PI * 2; const pr = strandGeo([[0, 0, 0], [0.08, 0.1, 0], [0.13, 0.22, 0], [0.08, 0.34, 0], [0.03, 0.36, 0]], 0.028, 0.008, 1, 5, 8); A(tier >= 3 ? gold : wood, pr, [0, 1.42, 0], [0, a, 0]); }
+    if (org) { for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; A(OM.vine, strandGeo([[0, 0, 0], [0.06, 0.08, 0.02], [0.14, 0.2, 0], [0.1, 0.36, -0.02], [0.02, 0.4, 0], [0.0, 0.33, 0.02]], 0.03, 0.008, 1, 5, 12), [0, 1.42, 0], [0, a, 0]); A(OM.leaf, wleafGeo(), [Math.cos(a) * 0.12, 1.5, -Math.sin(a) * 0.12], [0, a, -0.9], 1.3); } vineWrap(A, OM.vine, 0, 1.0, 1.42, 0.045, 3); } else for (let i = 0; i < np; i++) { const a = i / np * Math.PI * 2; const pr = strandGeo([[0, 0, 0], [0.08, 0.1, 0], [0.13, 0.22, 0], [0.08, 0.34, 0], [0.03, 0.36, 0]], 0.028, 0.008, 1, 5, 8); A(tier >= 3 ? gold : wood, pr, [0, 1.42, 0], [0, a, 0]); }
     A(gold, C.cyl(0.05, 0.035, 0.08, 10), [0, 1.42, 0]);
     const orbC = glow || color;
     if (wstyle === 'u_grimmoss') { const bone = mat(0xeee4cc); A(bone, C.sph(0.11, 12, 10), [0, oy, 0], [0, 0, 0], [1, 1.05, 1.1]); A(bone, C.cyl(0.07, 0.06, 0.07, 8), [0, oy - 0.09, 0.03]); for (const k of [-1, 1]) A(mat(0x5aff2a, { emissive: 0x5aff2a, ei: 1.0 }), C.sph(0.03, 6, 5), [k * 0.045, oy + 0.01, 0.09], [0, 0, 0], 1, true); }
@@ -1361,12 +1391,12 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     fx = { y0: oy - 0.15, len: 0.3, r: 0.18 };
   } else if (type === 'greatsword') { // two-handed: long grip, ricasso, wide guard
     const L = 1.4 + tg * 0.08, W = 0.085 + tg * 0.008, y0 = 0.2;
-    const bl = tier >= 5 ? hiBlade('gs', L, W, tier, 0.22) : shapeGeo(`gs${tier}`, (q) => { q.moveTo(-W * 0.7, 0); q.lineTo(W * 0.7, 0); q.lineTo(W * 0.7, 0.14); q.lineTo(W, 0.2); if (tier >= 2) { q.lineTo(W * 1.15, L * 0.45); q.lineTo(W * 0.9, L * 0.55); } q.lineTo(W * 0.95, L); q.lineTo(0, L + 0.22); q.lineTo(-W * 0.95, L); if (tier >= 2) { q.lineTo(-W * 0.9, L * 0.55); q.lineTo(-W * 1.15, L * 0.45); } q.lineTo(-W, 0.2); q.lineTo(-W * 0.7, 0.14); q.closePath(); }, 0.024, 0.016);
+    const bl = org ? orgBlade('gs', L, W) : tier >= 5 ? hiBlade('gs', L, W, tier, 0.22) : shapeGeo(`gs${tier}`, (q) => { q.moveTo(-W * 0.7, 0); q.lineTo(W * 0.7, 0); q.lineTo(W * 0.7, 0.14); q.lineTo(W, 0.2); if (tier >= 2) { q.lineTo(W * 1.15, L * 0.45); q.lineTo(W * 0.9, L * 0.55); } q.lineTo(W * 0.95, L); q.lineTo(0, L + 0.22); q.lineTo(-W * 0.95, L); if (tier >= 2) { q.lineTo(-W * 0.9, L * 0.55); q.lineTo(-W * 1.15, L * 0.45); } q.lineTo(-W, 0.2); q.lineTo(-W * 0.7, 0.14); q.closePath(); }, 0.024, 0.016);
     A(metal, bl, [0, y0, 0]);
     A(edge, C.box(0.02, L * 0.78, 0.055), [0, y0 + 0.2 + L * 0.39, 0]);
     if (tier >= 1) A(gem, C.oct(0.04), [0, y0 + 0.09, 0.024], [0, 0, 0], [1, 1.5, 0.5]);
     const gw = 0.26 + tg * 0.04;
-    A(gold, shapeGeo(`gg${tier}`, (q) => { q.moveTo(-gw, 0.0); q.quadraticCurveTo(-gw * 0.5, -0.05, 0, -0.04); q.quadraticCurveTo(gw * 0.5, -0.05, gw, 0.0); q.quadraticCurveTo(gw + 0.05, tier >= 2 ? 0.16 : 0.08, gw * 0.8, tier >= 2 ? 0.12 : 0.06); q.quadraticCurveTo(gw * 0.4, 0.04, 0, 0.06); q.quadraticCurveTo(-gw * 0.4, 0.04, -gw * 0.8, tier >= 2 ? 0.12 : 0.06); q.quadraticCurveTo(-gw - 0.05, tier >= 2 ? 0.16 : 0.08, -gw, 0.0); }, 0.08, 0.016), [0, y0 - 0.02, 0]);
+    if (org) { vineGuard(A, OM, y0 - 0.02, 1.3, gw * 0.8); vineWrap(A, OM.vine, 0, -0.26, 0.14, 0.04, 4); } else A(gold, shapeGeo(`gg${tier}`, (q) => { q.moveTo(-gw, 0.0); q.quadraticCurveTo(-gw * 0.5, -0.05, 0, -0.04); q.quadraticCurveTo(gw * 0.5, -0.05, gw, 0.0); q.quadraticCurveTo(gw + 0.05, tier >= 2 ? 0.16 : 0.08, gw * 0.8, tier >= 2 ? 0.12 : 0.06); q.quadraticCurveTo(gw * 0.4, 0.04, 0, 0.06); q.quadraticCurveTo(-gw * 0.4, 0.04, -gw * 0.8, tier >= 2 ? 0.12 : 0.06); q.quadraticCurveTo(-gw - 0.05, tier >= 2 ? 0.16 : 0.08, -gw, 0.0); }, 0.08, 0.016), [0, y0 - 0.02, 0]);
     A(leather, C.cyl(0.034, 0.038, 0.42, 10), [0, -0.06, 0]);
     for (let i = 0; i < 6; i++) A(gold, C.tor(0.037, 0.006, 4, 10), [0, -0.24 + i * 0.07, 0], [Math.PI / 2, 0, 0]);
     A(gold, C.sph(0.06, 12, 10), [0, -0.3, 0], [0, 0, 0], [1, 1.2, 1]); if (tier >= 2) A(gem, C.sph(0.03, 8, 6), [0, -0.3, 0.05]);
@@ -1377,12 +1407,13 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     A(wood, strandGeo([[0, -0.4, 0], [0.01, 0.2, 0], [0, H + 0.15, 0]], 0.04, 0.034, 1, 8, 4), [0, 0, 0]);
     for (const y of [-0.2, -0.05, 0.3, H - 0.2]) A(gold, C.tor(0.045, 0.01, 4, 12), [0, y, 0], [Math.PI / 2, 0, 0]);
     A(leather, C.cyl(0.046, 0.046, 0.3, 10), [0, -0.12, 0]); A(gold, C.cone(0.05, 0.12, 8), [0, -0.46, 0], [Math.PI, 0, 0]);
-    const bit = tier >= 5 ? hiAxeBit(bw, tier) : shapeGeo(`ax${tier}`, (q) => { q.moveTo(0, 0.07); q.quadraticCurveTo(bw * 0.5, 0.1, bw * 0.85, 0.24 + tier * 0.02); q.quadraticCurveTo(bw * 1.05, 0.0, bw * 0.85, -0.24 - tier * 0.02); q.quadraticCurveTo(bw * 0.5, -0.1, 0, -0.07); q.closePath(); }, 0.03, 0.012, 12);
+    const bit = org ? orgAxeBit(bw) : tier >= 5 ? hiAxeBit(bw, tier) : shapeGeo(`ax${tier}`, (q) => { q.moveTo(0, 0.07); q.quadraticCurveTo(bw * 0.5, 0.1, bw * 0.85, 0.24 + tier * 0.02); q.quadraticCurveTo(bw * 1.05, 0.0, bw * 0.85, -0.24 - tier * 0.02); q.quadraticCurveTo(bw * 0.5, -0.1, 0, -0.07); q.closePath(); }, 0.03, 0.012, 12);
     for (const s of [-1, 1]) { A(metal, bit, [s * 0.03, H, 0], [0, s > 0 ? 0 : Math.PI, 0]); if (tier < 5) A(edge, shapeGeo(`axe${tier}`, (q) => { q.moveTo(bw * 0.8, 0.24 + tier * 0.02); q.quadraticCurveTo(bw * 1.05, 0.0, bw * 0.8, -0.24 - tier * 0.02); q.lineTo(bw * 0.86, -0.2); q.quadraticCurveTo(bw * 0.98, 0, bw * 0.86, 0.2); q.closePath(); }, 0.034, 0.004, 12), [s * 0.03, H, 0], [0, s > 0 ? 0 : Math.PI, 0]); }
     A(gold, C.cyl(0.06, 0.06, 0.2, 10), [0, H, 0]); A(metal, C.cone(0.04, 0.22 + tier * 0.04, 8), [0, H + 0.2, 0]);
     if (tier >= 1) A(gem, C.oct(0.045), [0, H, 0.05], [0, 0, 0], [1, 1.3, 0.6]);
     if (tier >= 3) for (const s of [-1, 1]) A(gold, C.cone(0.025, 0.14, 6), [s * 0.08, H + 0.12, 0], [0, 0, -s * 0.6]);
     if (tier >= 5) { hiHead(A, { gold, edge, gem }, tier, [0, H + 0.02, 0.0], 0.08); hiPommel(A, { gold, gem }, tier, [0, -0.5, 0]); }
+    if (org) { vineWrap(A, OM.vine, 0, 0.0, H - 0.12, 0.045, 5); for (const k of [-1, 1]) A(OM.leaf, wleafGeo(), [k * 0.06, H - 0.16, 0.03], [0, 0, k * 2.4], 1.1); }
     fx = { y0: H - 0.25, len: 0.5, r: bw * 0.8 };
   } else if (type === 'blade') {
     A(metal, C.box(0.08, 0.8, 0.025), [0, 0.5, 0]);
