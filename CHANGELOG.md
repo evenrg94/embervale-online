@@ -2,6 +2,18 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-17 — v0.19.0: The Shattered Coast (Level cap 45)
+- **Level cap raised to 45** and **Chapter 5 begins**: after the Burnt Grove, Elder Maren sends you north over **Frostveil Pass** (Lv 36) to **Solspire**, the city on the sun-mesa, where Hierarch Auren guards the dimming Sun-Crystal.
+- **Two new zones**: **Stormbreak Coast** (Lv 36–41: shipwrecks, a ruined lighthouse, tidekin raiders) and **Thornwild Jungle** (Lv 41–47: overgrown temples, jade panthers, mask cultists), each with a camp, a mercenary captain and three named elites.
+- **World champions**: Thalassa the Storm-Caller walks the coast and the Verdant Colossus wakes in the jungle — group fights with big loot, announced when they appear, back 45–60 minutes after they fall.
+- **New dungeon — The Drowned Bastion** (Lv 42+): Admiral Corvane, the Tidebound, with Tidal Surge, Anchor Drop and Undertow, plus the new **Drowned blue sets** and his own weapons and necklace.
+- **About 50 new quests**, including the new **escort**, **defend** and **survival-wave** quests.
+- **New skills** at Lv 38 and 42 for every class, **new gear tiers** (Lv 36 and 43) and new PvP brackets for Lv 36+.
+- **New mount — the Stormstrider** (Lv 40 quest from Sorrel the Waykeeper in Solspire), faster than any mount before it.
+- **Bane the legendary mercenary now fights at your level.**
+- The world map scrolls to show the new lands, and auto-hunt no longer wanders off after world champions.
+- Fix: mercenaries knocked down or stunned now get back up (they could stay frozen for the rest of a fight).
+
 ## 2026-12-14 — v0.18.1: Patch notes
 - **Patch notes on the hero select screen**: the latest update's highlights are shown under your heroes (with a NEW tag until you've read them), and "See all updates" opens the full history.
 
