@@ -881,7 +881,7 @@ function pSys() {
     <div class="sect">Graphics</div>
     <div class="row">${['low', 'medium', 'high'].map((q) => `<button class="btn sm ${st.quality === q ? 'pri' : ''}" data-act="quality" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}
     <button class="btn sm ${st.shadows ? 'pri' : ''}" data-act="shadows">Shadows: ${st.shadows ? 'On' : 'Off'}</button>
-    <button class="btn sm ${st.newModels ? 'pri' : ''}" data-act="newModels">New character models (beta): ${st.newModels ? 'On' : 'Off'}</button></div>
+    <button class="btn sm ${st.newModels ? 'pri' : ''}" data-act="newModels">Anime character models: ${st.newModels ? 'On' : 'Off'}</button></div>
     ${Net.role === 'owner' ? `<div class="row"><button class="btn sm ${st.oneHit ? 'bad' : ''}" data-act="oneHit">👑 Owner: 1-hit kill ${st.oneHit ? 'ON' : 'Off'}</button><span class="soft" style="font-size:11px">Only you see this. Warfront honor isn't submitted while it's on.</span></div>` : ''}
     <p class="soft" style="font-size:12px">If the game feels slow on your phone, choose Low and turn shadows off.</p>
     <div class="sect">Gameplay</div>
@@ -1357,7 +1357,7 @@ function act(a, d) {
     case 'autowalk': closePanel(); G.autoWalkQuest?.(d.id); return;
     case 'shadows': G.settings.shadows = !G.settings.shadows; G.writeStore(); G.applyQuality(); renderPanel(); return;
     case 'oneHit': if (Net.role !== 'owner') return; G.settings.oneHit = !G.settings.oneHit; G.writeStore(); G.toast(G.settings.oneHit ? '👑 1-hit kill ON' : '1-hit kill off'); renderPanel(); return;
-    case 'newModels': G.settings.newModels = !G.settings.newModels; G.writeStore(); G.rebuildPlayer?.(); renderPanel(); return;
+    case 'newModels': G.settings.newModels = !G.settings.newModels; G.settings.newModelsSet = 1; G.writeStore(); G.rebuildPlayer?.(); renderPanel(); return;
     case 'savenow': G.saveNow(); G.toast('Saved.'); return;
     case 'xfer': G.saveNow(); transferDialog(); return;
     case 'title': G.quitToTitle(); return;

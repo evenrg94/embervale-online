@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Embervale hero lineup lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#120c08}canvas{display:block}#lab{position:fixed;left:0;right:0;bottom:6px;text-align:center;font:700 13px system-ui;color:#f3e9d8;text-shadow:0 1px 2px #000;white-space:pre}</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+</head><body><div id="lab"></div>
+<script type="module">
+// Review lab (character art): lineups of the in-game glTF heroes exactly as the game assembles them (assets.js buildHeroGLB, models.js
+// tier/rarity weapons, style.js toon rig). ?tier=hide|set2|promo1|<promo-2 path>|pvp1..4 &cls=fighter,cleric &g=m,f &view=front|back|side|bust|face
+// &zone=town &wt=<weapon tier 0-8> &rar=white|green|blue|orange &labels=1   window.READY when every hero has swapped to glTF.
+import * as THREE from 'three';
+import * as D from './js/data.js';
+import * as S from './js/style.js';
+import { buildHeroGLB, animate, setLodCamera, setBaseVersion, setPromoOutfits } from './js/assets.js';
+setPromoOutfits(true);
+const qs = new URLSearchParams(location.search);
+if (qs.get('base')) setBaseVersion(qs.get('base') === 'm2' ? '' : qs.get('base'));
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const zone = qs.get('zone') || 'town';
+S.applyRenderer(renderer, zone, 'high'); renderer.setPixelRatio(1); document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); S.applyFog(scene, zone); scene.fog.near = 60; scene.fog.far = 200;
+const sky = S.skyDome(zone, 200); scene.add(sky);
+const rig = S.lightRig(zone, { mapSize: 2048, span: 8 }); scene.add(rig.group);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 48), S.toonMat(S.ZONE[zone]?.path ?? 0xc8b090, { shade: S.SHADE.stone })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const PATH_CLS = { warlord: 'fighter', bastion: 'fighter', templar: 'cleric', sanctifier: 'cleric', windrunner: 'archer', deadeye: 'archer', archmage: 'mage', voidcaller: 'mage' };
+const HERO = { // hair style m/f, hair m/f, eyes, skin, wtype
+  fighter: ['swept', 'pony', 0xc8322a, 0xe0503a, 0xffa040, 0xf8d2b4, 'sword_shield'], cleric: ['swept', 'braid', 0xe8dcc0, 0xf2c860, 0x3aa0ff, 0xfbe0c8, 'mace'],
+  archer: ['messy', 'pony', 0x6a4028, 0x6a4a34, 0x3ac870, 0xeec29a, 'bow'], mage: ['bob', 'long', 0x2a3a4a, 0x8a4ae0, 0xc060ff, 0xfadcc8, 'staff'] };
+const tiers = (qs.get('tier') || 'hide').split(',');
+const gs = (qs.get('g') || 'm,f').split(',');
+const looks = [];
+for (const tier of tiers) {
+  const classes = PATH_CLS[tier] ? [PATH_CLS[tier]] : (qs.get('cls') || 'fighter,cleric,archer,mage').split(',');
+  for (const cls of classes) for (const g of gs) {
+    const C = D.CLASSES[cls], H = HERO[cls], wt = +(qs.get('wt') ?? ({ hide: 1, set2: 3 }[tier] ?? (tier === 'promo1' ? 4 : /^pvp/.test(tier) ? 5 : 6)));
+    const rar = qs.get('rar') || (tier === 'hide' ? 'white' : tier === 'set2' ? 'green' : 'blue');
+    const gearTier = PATH_CLS[tier] ? 'p2' + tier : tier;
+    looks.push({ label: `${tier} ${cls} ${g}`, look: {
+      style: cls, gender: g, armor: C.armor, weapon: C.weapon, wtype: H[6], trim: C.trim, top: C.color, hairStyle: g === 'm' ? H[0] : H[1], hair: g === 'm' ? H[2] : H[3], eyes: H[4], skin: H[5], seed: 1,
+      idleClip: qs.get('idle') || undefined, gearTier, tier: tier === 'hide' ? 0 : 1, head: qs.get('helm') === '0' ? null : (tier === 'hide' && cls === 'fighter' ? null : C.head || 'helm'), circlet: false, outline: true,
+      promo: tier === 'promo1' ? 1 : PATH_CLS[tier] ? 2 : 0, promoPath2: PATH_CLS[tier] ? tier : null,
+      gear: { weapon: { tier: wt, lvl: wt * 7 + 1, rarity: rar, plus: 0, wtype: H[6] === 'sword_shield' ? 'sword' : H[6] }, offhand: (cls === 'fighter' || cls === 'cleric') && H[6] !== 'greatsword' ? { tier: wt, lvl: wt * 7 + 1, rarity: rar, plus: 0 } : null },
+    } });
+  }
+}
+// proportion study: &props=,A,B,C duplicates every look per variant ('' = current v3)
+if (qs.has('props')) { const ps = qs.get('props').split(','); const base = looks.splice(0); for (const l of base) for (const k of ps) looks.push({ label: l.label + ' ' + (k || 'v3'), look: { ...l.look, proportion: k || null } }); }
+const sp = +(qs.get('spacing') || 1.15);
+let soloN = 0;
+// debug: &shield=ax:rad (rotate the shield group about its local axis) to try shield angles
+const SH = (qs.get('shield') || '').split(':'), WR = (qs.get('wrot') || '').split(':');
+const heroes = looks.map(({ look }, i) => { const r = buildHeroGLB(look); r.position.x = (i - (looks.length - 1) / 2) * sp; scene.add(r); return r; });
+const view = qs.get('view') || 'front';
+const span = Math.max(2.6, looks.length * sp + 0.6);
+const cam = new THREE.PerspectiveCamera(+(qs.get('fov') || 30), innerWidth / innerHeight, 0.05, 400);
+setLodCamera(cam);
+const VIEW = { flat: [0.0, 1.1, 0.6], front: [0.42, 1.18, 1.0], back: [Math.PI + 0.35, 1.18, 1.0], side: [0.0, 1.18, 1.0], bust: [0.3, 1.9, 0.34], face: [0.25, 2.1, 0.2] }[view] || [0.42, 1.18, 1];
+function place() {
+  const [yaw, ty, k] = VIEW, aspect = innerWidth / innerHeight;
+  const nVis = soloN || looks.length, needW = view === 'bust' || view === 'face' ? nVis * sp * 1.02 : Math.max(2.6, nVis * sp + 0.6), needH = view === 'bust' ? 1.25 : view === 'face' ? 0.6 : 3.0;
+  const d = Math.max(needH / (2 * Math.tan(cam.fov * Math.PI / 360)), needW / (2 * Math.tan(cam.fov * Math.PI / 360) * aspect)) * 1.04;
+  cam.position.set(Math.sin(yaw) * d, ty + 0.18 * k, Math.cos(yaw) * d); cam.lookAt(0, ty, 0); cam.aspect = aspect; cam.updateProjectionMatrix();
+}
+const lab = document.getElementById('lab');
+if (qs.get('labels') === '1') lab.textContent = looks.map((l) => l.label.split(' ').slice(1).join(' ')).join('      ');
+let t = 0, frame = 0;
+function render() {
+  requestAnimationFrame(render); frame++; t = (+(qs.get('t') || 0.4)) + frame / 60;
+  heroes.forEach((r, i) => { r.rotation.y = view === 'side' ? Math.PI / 2 : 0; animate(r, { t: t + i * 0.37, speed: +(qs.get('speed') || 0), moving: !!+(qs.get('speed') || 0), atk: qs.get('atk') ? (frame % 50) / 50 : 0, hit: 0, dead: false, noBlink: true }); });
+  place(); sky.position.copy(cam.position); rig.update(cam, new THREE.Vector3(0, 0, 0));
+  renderer.setSize(innerWidth, innerHeight, false); renderer.render(scene, cam);
+}
+render();
+Promise.all(heroes.map((r) => r.userData.glbPromise || Promise.resolve())).then(() => setTimeout(() => {
+  if (qs.get('grid') === '1') for (const r of heroes) { const pr = r.userData.prop; if (!pr) continue; const pts = [];   // head-height ruler beside each hero
+    for (let k = 0; k * pr.headH <= pr.height + 1e-3; k++) { const y = k * pr.headH; pts.push(new THREE.Vector3(-0.42, y, 0.3), new THREE.Vector3(-0.3, y, 0.3)); }
+    pts.push(new THREE.Vector3(-0.36, 0, 0.3), new THREE.Vector3(-0.36, pr.height, 0.3), new THREE.Vector3(-0.46, pr.height, 0.3), new THREE.Vector3(-0.26, pr.height, 0.3));
+    const ln = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x202020 })); ln.position.copy(r.position); scene.add(ln);
+    console.log('PROP', r.userData.prop && JSON.stringify(r.userData.prop)); }
+  if (WR[0]) for (const r of heroes) r.traverse((o) => { if (o.name === 'procWeapon') o.rotateOnAxis(new THREE.Vector3(...({ x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] })[WR[0]]), +WR[1]); });
+  if (SH[0]) for (const r of heroes) r.traverse((o) => { if (o.name === 'procShield') o.rotateOnAxis(new THREE.Vector3(...({ x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] })[SH[0]]), +SH[1]); }); window.READY = true; }, 600), (e) => { window.ERR = String(e); });
+// solo(i, j): show heroes i..j only, re-centred (several close-ups from one page load)
+window.__lab = { heroes, looks, solo: (i, j) => { heroes.forEach((r, k) => { r.visible = k >= i && k <= j; r.position.x = (k - (i + j) / 2) * sp; }); soloN = j - i + 1; } };
+</script></body></html>

@@ -43,6 +43,11 @@ G.store.settings ||= {};
 G.settings = Object.assign({ newModels: false, quality: 'high', shadows: true, camDist: 13, autoAttack: true, autoRadius: 30, autoSkills: true, autoHpPct: 40, autoSpendPoints: false, autoRestock: true, autoRevive: true, autoMode: 'quest', autoAcceptQuests: true }, G.store.settings);
 // owner (12-12): auto-play accepts quests by itself. Turn it on once for players who had the old default (off); they can still switch it off.
 if (!G.settings.aqMig) { G.settings.autoAcceptQuests = true; G.settings.aqMig = 1; }
+// Anime character models (modelled glTF heroes). GLB_DEFAULT_ON flips them on for new players and for saves that never touched the toggle
+// (glbMig marks the one-time migration; newModelsSet = the player chose in Settings, and an explicit Off is kept). Low quality stays procedural.
+// Held at false until the owner approves the hero models (character art, 12-18).
+const GLB_DEFAULT_ON = false;
+if (GLB_DEFAULT_ON && !G.settings.glbMig) { if (!G.settings.newModelsSet) G.settings.newModels = true; G.settings.glbMig = 1; }
 if (!G.store.settings.gfx2) { G.settings.quality = 'high'; G.settings.shadows = true; G.settings.gfx2 = 1; } // graphics upgrade: start everyone on High
 G.writeStore = () => { try { G.store.settings = G.settings; localStorage.setItem(STORE, JSON.stringify(G.store)); } catch (e) { console.warn(e); } };
 G.saveNow = () => {
