@@ -46,7 +46,7 @@ function rot(x, deg, fn) { x.save(); x.translate(32, 32); x.rotate(deg * Math.PI
 function seeded(n) { let s = n >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 // ---------- palettes ----------
-const METAL = ['#8f806b', '#aab4be', '#dfe7ee', '#6f6f96', '#f0a24e', '#5f9ec8', '#4fb88a', '#9a7ae0', '#ffd86a']; // +Lv36 Stormforged / 43 Abyssal / 50 Starsteel / 57 Sunforged       // Rusted / Iron / Steel / Darksteel / Emberforged
+const METAL = ['#8f806b', '#aab4be', '#dfe7ee', '#6f6f96', '#f0a24e', '#8ab0d8', '#46528a', '#d4ccf4', '#f6ead0']; // = models.js TIER_PAL metal (T6 Abyssal indigo, not green: green is a rarity) // +Lv36 Stormforged / 43 Abyssal / 50 Starsteel / 57 Sunforged       // Rusted / Iron / Steel / Darksteel / Emberforged
 const ACC_METAL = ['#c9804c', '#d4dae2', '#eab656', '#cdd6f4', '#ffd47a', '#8fd0f0', '#7ad8a8', '#c8b0ff', '#fff0a8'];   // copper / silver / gold / moonsilver / starfire
 const ACC_GEM = { necklace: ['#c0502e', '#5a8ee0', '#e8962c', '#bfe8ff', '#ff5a3a', '#3ac0ff', '#2ad88a', '#a07aff', '#ffe04a'], earring: ['#e8e0cc', '#7ab4ff', '#d8283e', '#d8b8ff', '#ffd24a', '#5ae0ff', '#4affc0', '#d0a0ff', '#fff07a'], ring: ['#c06a3a', '#6ab0ff', '#38c070', '#3a6af0', '#ff4a2a', '#4ab0ff', '#3ae09a', '#b88aff', '#ffd84a'] };
 const ORB = ['#9fd8ff', '#6ab4ff', '#4ae8e0', '#c46aff', '#ff7a3a', '#5ad0ff', '#3affb0', '#b08aff', '#fff07a'];
@@ -365,7 +365,7 @@ function gearOpts(it, cls) {
   const t = D.tierOf(it.lvl || 1), k = it.cls || cls || 'fighter';
   const o = { wtype: it.wtype, t, cls: k, metal: METAL[t], cc: CLS[k].c, ct: CLS[k].t, set: !!it.set, rarity: it.rarity || 'white', unique: !!it.unique };
   if (it.set) { const S = D.SETS[k]?.[it.setTier]; o.c = S ? hx(S.color) : '#4fa3ff'; o.t = Math.max(t, (it.setTier || 0) + 2); }
-  o.accent = o.set ? '#4ab0ff' : o.rarity === 'green' ? '#3ad86a' : ['#d84a3a', '#4a8ad8', '#4ab0ff', '#c46aff', '#ff7a2a', '#3ac0ff', '#2ad88a', '#a07aff', '#ffd84a'][o.t];
+  o.accent = o.set ? '#4ab0ff' : o.rarity === 'green' ? '#3ad86a' : ['#d84a3a', '#4a8ad8', '#4ab0ff', '#c46aff', '#ff7a2a', '#3ac0ff', '#3ae0e8', '#b08aff', '#ff5a3a'][o.t];
   return o;
 }
 // ---- shields (offhand): wooden round → iron kite → steel kite → darksteel tower → emberforged; rarity adds trims ----
@@ -396,7 +396,8 @@ function pShield(x, o) {
 function weaponAura(x, it, before) {
   const v = hashStr(it.name || '') % 3;
   if (it.rarity === 'orange') {
-    if (before) { halo(x, 32, 32, 34, '#ff7a1a', 0.7); x.save(); x.globalAlpha = 0.55; for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + v; x.beginPath(); x.moveTo(32 + Math.cos(a) * 14, 32 + Math.sin(a) * 14); x.quadraticCurveTo(32 + Math.cos(a + 0.35) * 30, 32 + Math.sin(a + 0.35) * 30, 32 + Math.cos(a + 0.15) * 31, 32 + Math.sin(a + 0.15) * 31); x.strokeStyle = i % 2 ? '#ffd070' : '#ff5a1a'; x.lineWidth = 3; x.stroke(); } x.restore(); }
+    const colo = (it.lvl || 0) > 40 && !/^raid/.test(it.model || ''), c1 = colo ? '#ffc84a' : '#ff7a1a', c2 = colo ? '#7af0e0' : '#ff5a1a';
+    if (before) { halo(x, 32, 32, 34, c1, 0.7); x.save(); x.globalAlpha = 0.55; for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + v; x.beginPath(); x.moveTo(32 + Math.cos(a) * 14, 32 + Math.sin(a) * 14); x.quadraticCurveTo(32 + Math.cos(a + 0.35) * 30, 32 + Math.sin(a + 0.35) * 30, 32 + Math.cos(a + 0.15) * 31, 32 + Math.sin(a + 0.15) * 31); x.strokeStyle = i % 2 ? '#ffd070' : c2; x.lineWidth = 3; x.stroke(); } x.restore(); }
     else { for (const [a, b, r] of [[52, 10, 4.6], [10, 52, 3.4], [54, 46, 2.6], [12, 14, 2.4]]) star(x, a, b, r, r > 4 ? '#fff2c0' : '#ffb04a'); }
   } else if (it.rarity === 'blue' && !it.set) {
     if (before) { halo(x, 32, 32, 34, ['#3a9aff', '#6a5aff', '#2ad8ff'][v], 0.6); x.beginPath(); circ(x, 32, 32, 26); x.strokeStyle = 'rgba(190,230,255,.55)'; x.lineWidth = 1.4; x.setLineDash([3, 3]); x.stroke(); x.setLineDash([]); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + v; star(x, 32 + Math.cos(a) * 26, 32 + Math.sin(a) * 26, 2.4, '#bfe4ff', 0.9); } }

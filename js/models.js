@@ -1018,6 +1018,17 @@ function specialWeapon(style, type, tier, A, M) {
     }
     case 'raid': { // Vyrnax the Ember Wyrm
       const vein = veinMat(0x241818, 0xff5a1a), horn = mat(0x3a2a22, { metal: true, rough: 0.5 }), eye = mat(0xffd040, { emissive: 0xffa020, ei: 2 }), molten = mat(0xffb547, { emissive: 0xff5a1a, ei: 1.8 }), red = mat(0xb8202a);
+      if (type === 'sword') { // Wyrmfang (1h): its own relic — a wavy, serrated wyrm-tooth kris; a wyrm's neck coils round the hilt and bites the blade
+        const L = 0.95, W = 0.1;
+        A(vein, shapeGeo('wkris', (q) => { const R = []; for (let i = 0; i <= 10; i++) { const t = i / 10; R.push([W * (1.15 - t * 0.75) + Math.sin(t * Math.PI * 5) * 0.03, L * t]); }
+          q.moveTo(-R[0][0], 0); R.forEach(([x, y]) => q.lineTo(x, y)); q.lineTo(0.02, L + 0.18); for (let i = 10; i >= 0; i--) { const [x, y] = R[i]; q.lineTo(-x - (i % 2 && i > 1 && i < 9 ? 0.04 : 0), y); } q.closePath(); }, 0.04, 0.012, 4), [0, 0.24, 0]);
+        A(molten, C.box(0.02, L * 0.85, 0.05), [0, 0.24 + L * 0.45, 0], [0, 0, 0], 1, true);
+        const coil = []; for (let i = 0; i <= 14; i++) { const t = i / 14, a = t * Math.PI * 4; coil.push([Math.cos(a) * 0.075, -0.06 + t * 0.3, Math.sin(a) * 0.075]); } A(tmat(scaleTex(0xb8202a, 0x3a0a0a)), strandGeo(coil, 0.03, 0.022, 1, 6, 30));
+        wyrmHead(A, gld, horn, eye, [0, 0.27, 0.05], 1.3, [-0.5, 0, 0], true); // the neck ends in a head biting the blade base
+        for (const k of [-1, 1]) A(horn, strandGeo([[0, 0, 0], [k * 0.12, 0.04, 0], [k * 0.22, 0.14, 0]], 0.035, 0.008, 1, 5, 6), [k * 0.05, 0.22, -0.02]);
+        A(leather, C.cyl(0.034, 0.038, 0.22, 8), [0, 0.08, 0]); A(horn, C.cone(0.04, 0.14, 6), [0, -0.1, 0], [Math.PI, 0, 0]);
+        return { y0: 0.3, len: L, r: 0.12, halo: [0, 0.5, 0, 0.6] };
+      }
       if (type === 'sword' || type === 'greatsword') { // Wyrmfang: one long curved fang; jaw guard with swept horn quillons; tail-spike pommel
         const S = two ? 1.3 : 1, L = 1.08 * S, W = 0.12 * S;
         // S-curved fang: wide base, cutting edge on the right, 5 clear teeth on the back edge
