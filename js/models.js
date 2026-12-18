@@ -794,6 +794,101 @@ function hiBow(A, M, t, reach, cur) {
   if (t === 7) A(M.gold, crescentGeo('bowmoon', 0.16, 0.12, 0.04, 3.2), [-0.16, 0.45, 0], [0, 0, Math.PI]);
   if (t === 8) { A(M.gold, C.cyl(0.11, 0.11, 0.03, 16), [-0.14, 0.45, 0], [Math.PI / 2, 0, 0]); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; A(M.gold, C.cone(0.025, 0.08, 4), [-0.14 + Math.cos(a) * 0.15, 0.45 + Math.sin(a) * 0.15, 0], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } A(M.gem, C.sph(0.045, 10, 8), [-0.14, 0.45, 0.02]); }
 }
+// ================= QUALITY BAR (owner 2026-12-18): the 1h SWORD, every tier its own design, painted surfaces =================
+// Each tier: its own outline + guard + pommel + colour identity; blades are painted from their own outline (base->tip value
+// gradient, bevel shade + bright edge highlight, fuller groove, tier engraving with an emissive map, glints).
+const SWQ = [ // [outline (blade-local, y=0 at the guard), base, tip, edge, engraving, fitting, gemColour|null, engrave kind, emissive engraving]
+  { o: [[-0.06, 0], [0.06, 0], [0.066, 0.3], [0.045, 0.34], [0.066, 0.38], [0.06, 0.66], [0.0, 0.86], [-0.062, 0.7], [-0.064, 0.5], [-0.042, 0.46], [-0.064, 0.42]], c: ['#5e5048', '#8a7a6a', '#c8b8a0', '#5a3a22'], fit: 0x5a5048, gem: null, eng: 'rust' },
+  { o: [[-0.066, 0], [0.066, 0], [0.064, 0.86], [0.0, 1.04], [-0.064, 0.86]], c: ['#6a7078', '#c4c8ce', '#f6f8fa', '#4a4e56'], fit: 0x7a7a82, gem: null, eng: 'fuller' },
+  { o: [[-0.072, 0], [0.072, 0], [0.08, 0.18], [0.064, 0.96], [0.0, 1.16], [-0.064, 0.96], [-0.08, 0.18]], c: ['#7a828c', '#e4e8ee', '#ffffff', '#5a6068'], fit: 0xc8a050, gem: 0xffa030, eng: 'fuller2' },
+  { o: [[-0.072, 0], [0.08, 0], [0.12, 0.45], [0.15, 0.8], [0.12, 1.0], [0.04, 1.12], [-0.02, 0.98], [-0.075, 0.95], [-0.078, 0.5]], c: ['#33343c', '#6e7080', '#d8d8ec', '#b07aff'], fit: 0x8a8a98, gem: 0xa060ff, eng: 'runes', glow: 0.8 },
+  { wave: [0.09, 1.16, 0.024, 5], c: ['#6a2a1a', '#d8905a', '#ffe0b0', '#ff7a2a'], fit: 0xffc83a, gem: 0xff4a1a, eng: 'flame', glow: 1.2 },
+  { o: [[-0.085, 0], [0.085, 0], [0.1, 0.28], [0.06, 0.36], [0.11, 0.5], [0.066, 0.58], [0.095, 0.74], [0.075, 1.04], [0, 1.2], [-0.075, 1.04], [-0.095, 0.74], [-0.066, 0.58], [-0.11, 0.5], [-0.06, 0.36], [-0.1, 0.28]], c: ['#6a727c', '#eef2f6', '#ffffff', '#e8f4ff'], fit: 0xe6e8ec, gem: 0xe8f4ff, eng: 'bolt', glow: 0.9 },
+  { o: [[-0.07, 0], [0.075, 0], [0.11, 0.4], [0.13, 0.75], [0.08, 1.02], [0.0, 1.2], [-0.04, 1.0], [-0.17, 0.92], [-0.21, 0.78], [-0.1, 0.84], [-0.07, 0.7], [-0.085, 0.4], [-0.14, 0.3], [-0.075, 0.27]], c: ['#3e4048', '#8a8e98', '#dce0e8', '#ff6a9a'], fit: 0xb08a50, gem: 0xff6a9a, eng: 'wave', glow: 1.0 },
+  { o: [[-0.05, 0], [0.05, 0], [0.06, 0.4], [0.15, 0.66], [0.06, 0.86], [0.0, 1.34], [-0.06, 0.86], [-0.15, 0.66], [-0.06, 0.4]], c: ['#8c88a8', '#f8f6ff', '#ffffff', '#c8a8ff'], fit: 0xffd25a, gem: 0xb08aff, eng: 'stars', glow: 1.2 },
+  { o: [[-0.1, 0], [0.1, 0], [0.135, 0.12], [0.11, 0.3], [0.125, 0.7], [0.085, 1.02], [0, 1.28], [-0.085, 1.02], [-0.125, 0.7], [-0.11, 0.3], [-0.135, 0.12]], hole: [0, 0.17, 0.045], c: ['#a8783a', '#fff2d0', '#ffffff', '#c8902a'], fit: 0xffb828, gem: 0xd8202a, eng: 'filigree', glow: 0.6 },
+];
+function swqOutline(t) { const D = SWQ[t]; if (D.o) return D.o; const [W, L, a, n] = D.wave, R = []; for (let i = 0; i <= 12; i++) { const s = i / 12; R.push([W * (1 - 0.3 * s) + Math.sin(s * Math.PI * n) * a, L * s * 0.9]); } return [...R.map(([x, y]) => [x, y]), [0, L], ...R.reverse().map(([x, y]) => [-x + Math.sin(y * 9) * 0.004, y])]; }
+// paint a blade from its own outline: bbox -> canvas (u = x, v = y, flipY: v=0 at the bottom)
+function bladeTex(key, P, c, eng, green, emissiveOnly) {
+  return paint(`bq${key}${green ? 'g' : ''}${emissiveOnly ? 'E' : ''}`, 128, 256, (x, w, h) => {
+    const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const M = ([px, py]) => [(px - x0) / (x1 - x0) * w, h - (py - y0) / (y1 - y0) * h], cx = M([0, 0])[0];
+    const path = () => { x.beginPath(); P.forEach((p, i) => { const [a, b] = M(p); i ? x.lineTo(a, b) : x.moveTo(a, b); }); x.closePath(); };
+    x.fillStyle = emissiveOnly ? '#000' : c[0]; x.fillRect(0, 0, w, h);
+    const ink = (col) => (emissiveOnly ? col : col);
+    if (!emissiveOnly) {
+      const g = x.createLinearGradient(0, h, 0, 0); g.addColorStop(0, c[0]); g.addColorStop(0.55, c[1]); g.addColorStop(1, c[2]); x.fillStyle = g; x.fillRect(0, 0, w, h);
+      if (green) { x.fillStyle = 'rgba(58,216,122,0.22)'; x.fillRect(0, 0, w, h); }
+      const sh = x.createLinearGradient(0, 0, w, 0); sh.addColorStop(0, 'rgba(0,0,0,0.25)'); sh.addColorStop(0.45, 'rgba(255,255,255,0.12)'); sh.addColorStop(0.55, 'rgba(0,0,0,0.1)'); sh.addColorStop(1, 'rgba(0,0,0,0.28)'); x.fillStyle = sh; x.fillRect(0, 0, w, h); // two-plane bevel shading across the width
+      x.save(); path(); x.clip();
+      x.lineJoin = 'round'; path(); x.strokeStyle = 'rgba(20,18,24,0.45)'; x.lineWidth = 16; x.stroke(); // bevel shade inside the edge
+      path(); x.strokeStyle = c[2]; x.lineWidth = 7; x.stroke(); // bright edge
+      path(); x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = 2.5; x.stroke();
+    } else { x.save(); path(); x.clip(); }
+    // fuller groove
+    if (!emissiveOnly && eng !== 'rust') { x.fillStyle = 'rgba(20,20,28,0.45)'; x.fillRect(cx - 3, h * 0.25, 6, h * 0.7); x.fillStyle = 'rgba(255,255,255,0.55)'; x.fillRect(cx + 3, h * 0.25, 1.5, h * 0.7); }
+    const E = emissiveOnly ? c[3] : c[3]; x.strokeStyle = E; x.fillStyle = E; x.lineWidth = 2;
+    if (eng === 'rust' && !emissiveOnly) { const r = rng(3); for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(${120 + r() * 60 | 0},${60 + r() * 30 | 0},30,${0.2 + r() * 0.35})`; x.beginPath(); x.ellipse(r() * w, r() * h, 3 + r() * 9, 2 + r() * 6, r() * 3, 0, 7); x.fill(); } }
+    if (eng === 'fuller2' && !emissiveOnly) { x.strokeStyle = 'rgba(40,44,52,0.5)'; for (const k of [-1, 1]) { x.beginPath(); x.moveTo(cx + k * 10, h * 0.9); x.lineTo(cx + k * 10, h * 0.3); x.stroke(); } }
+    if (eng === 'runes') for (let i = 0; i < 6; i++) { const y = h * (0.85 - i * 0.11); x.beginPath(); x.moveTo(cx - 6, y); x.lineTo(cx, y - 8); x.lineTo(cx + 6, y); x.moveTo(cx, y - 8); x.lineTo(cx, y + 4); x.stroke(); }
+    if (eng === 'flame') for (let i = 0; i < 4; i++) { const y = h * (0.85 - i * 0.18); x.beginPath(); x.moveTo(cx, y); x.bezierCurveTo(cx - 14, y - 10, cx + 10, y - 20, cx - 2, y - 34); x.bezierCurveTo(cx + 14, y - 20, cx - 6, y - 10, cx + 4, y); x.lineWidth = 3; x.stroke(); }
+    if (eng === 'bolt') { x.lineWidth = 3; x.beginPath(); x.moveTo(cx, h * 0.92); [[8, 0.8], [-6, 0.66], [9, 0.52], [-7, 0.4], [5, 0.28]].forEach(([dx, v]) => x.lineTo(cx + dx, h * v)); x.stroke(); }
+    if (eng === 'wave') for (let i = 0; i < 5; i++) { const y = h * (0.88 - i * 0.14); x.beginPath(); x.arc(cx, y, 7, Math.PI, 0); x.arc(cx + 7, y - 1, 3, 0, Math.PI, true); x.stroke(); }
+    if (eng === 'stars') { const S = [[0, 0.86], [-8, 0.72], [6, 0.62], [-4, 0.48], [7, 0.36], [0, 0.26]]; x.beginPath(); S.forEach(([dx, v], i) => (i ? x.lineTo(cx + dx, h * v) : x.moveTo(cx + dx, h * v))); x.lineWidth = 1.2; x.stroke(); S.forEach(([dx, v]) => { x.beginPath(); x.arc(cx + dx, h * v, 3.2, 0, 7); x.fill(); }); }
+    if (eng === 'leaf') { x.strokeStyle = 'rgba(30,90,50,0.7)'; x.lineWidth = 2; x.beginPath(); x.moveTo(cx, h * 0.98); x.quadraticCurveTo(cx + 6, h * 0.5, cx + 2, h * 0.04); x.stroke(); for (let i = 0; i < 7; i++) { const y = h * (0.88 - i * 0.12); for (const k of [-1, 1]) { x.beginPath(); x.moveTo(cx + 3, y); x.quadraticCurveTo(cx + k * 14, y - 6, cx + k * 26, y - 16); x.stroke(); } } }
+    if (eng === 'filigree') { x.lineWidth = 2.2; for (let i = 0; i < 4; i++) { const y = h * (0.82 - i * 0.16); for (const k of [-1, 1]) { x.beginPath(); x.moveTo(cx, y); x.bezierCurveTo(cx + k * 16, y - 4, cx + k * 14, y - 18, cx + k * 4, y - 16); x.stroke(); } } }
+    if (!emissiveOnly) { x.strokeStyle = 'rgba(255,255,255,0.7)'; x.lineWidth = 3; for (const [a, b, l] of [[0.32, 0.3, 0.1], [0.4, 0.62, 0.07]]) { x.beginPath(); x.moveTo(w * a, h * b); x.lineTo(w * a + 8, h * (b - l)); x.stroke(); } } // glints
+    x.restore();
+  }, (t) => { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; });
+}
+const bladeMatCache = new Map();
+function bladeMat(t, green) {
+  const k = t + (green ? 'g' : ''); if (bladeMatCache.has(k)) return bladeMatCache.get(k);
+  const D = SWQ[t], P = swqOutline(t), glow = D.glow ? bladeTex(`sw${t}`, P, D.c, D.eng, false, true) : null;
+  const m = new THREE.MeshStandardMaterial({ map: bladeTex(`sw${t}`, P, D.c, D.eng, green, false), metalness: 0.5, roughness: 0.3, envMap: metalEnv(), envMapIntensity: 1.0 });
+  if (glow) { m.emissiveMap = glow; m.emissive = new THREE.Color(0xffffff); m.emissiveIntensity = D.glow; }
+  m.userData.shared = true; bladeMatCache.set(k, m); return m;
+}
+function orgBladeMat(t, P) { const k = 'org' + t; if (bladeMatCache.has(k)) return bladeMatCache.get(k); const D = SWQ[t], m = new THREE.MeshStandardMaterial({ map: bladeTex(`org${t}`, P, D.c, 'leaf', true, false), metalness: 0.45, roughness: 0.32, envMap: metalEnv(), envMapIntensity: 1.0 }); m.userData.shared = true; bladeMatCache.set(k, m); return m; }
+const facetGem = (c, ei = 1.1) => mat(c, { std: true, flat: true, emissive: c, ei, rough: 0.1 });
+function orgPts(L, W) { const w = (t) => W * (1 + Math.sin(Math.min(1, t / 0.85) * Math.PI) * 0.75) * (t > 0.85 ? 1 - (t - 0.85) * 4 : 1), c = (t) => Math.sin(t * Math.PI) * W * 0.5, P = [[-W, 0], [W, 0]];
+  for (let i = 1; i <= 7; i++) { const t = i / 8, x = c(t) + w(t), y = L * t; P.push([x, y - L * 0.03]); if (i % 2) P.push([x + W * 0.55, y + L * 0.02]); }
+  P.push([c(1) + W * 0.55, L + 0.16], [c(1) + W * 0.05, L + 0.04], [c(1) - W * 0.35, L + 0.2]);
+  for (let i = 7; i >= 1; i--) { const t = i / 8, x = c(t) - w(t) * 0.85, y = L * t; if (i % 2 === 0) P.push([x - W * 0.5, y + L * 0.02]); P.push([x, y - L * 0.03]); } return P; }
+function swordQB(t, A, M, green) {
+  const D = SWQ[t], P = green ? orgPts(Math.max(...swqOutline(t).map((p) => p[1])) * 0.85, 0.066 + t * 0.003) : swqOutline(t), gold = mat(D.fit, { metal: true, metalness: 0.6, rough: 0.28 }), dark = mat(darken(D.fit, 0.55), { metal: true, metalness: 0.5, rough: 0.4 }), gem = D.gem ? facetGem(D.gem) : null, grip = mat(t >= 6 ? 0x2a1a24 : t === 0 ? 0x5a3a22 : 0x4a2a18);
+  const S = 1.12, by = 0.24; // anime-oversized
+  A(green ? orgBladeMat(t, P) : bladeMat(t, false), shapeGeo(`sq${t}${green ? 'g' : ''}`, (q) => { q.moveTo(P[0][0], P[0][1]); for (const p of P.slice(1)) q.lineTo(p[0], p[1]); q.closePath(); if (D.hole) { const hp = new THREE.Path(); hp.absarc(D.hole[0], D.hole[1], D.hole[2], 0, Math.PI * 2, true); q.holes.push(hp); } }, 0.026, 0.012, 3), [0, by, 0], [0, 0, 0], [S, S, 1]);
+  const gy = 0.2, L = Math.max(...P.map((p) => p[1])) * S;
+  // guard (each tier its own construction; green/unique: the shared vine guard)
+  if (green) vineGuard(A, M.OM, gy, 1.1, 0.2 + t * 0.012);
+  else if (t === 0) A(dark, C.box(0.26, 0.05, 0.07), [0, gy, 0]);
+  else if (t === 1) { A(gold, C.box(0.3, 0.045, 0.06), [0, gy, 0]); for (const k of [-1, 1]) A(gold, C.sph(0.035, 10, 8), [k * 0.16, gy, 0]); }
+  else if (t === 2) { A(gold, shapeGeo('sqg2', (q) => { q.moveTo(-0.24, 0.06); q.quadraticCurveTo(-0.14, -0.04, 0, -0.03); q.quadraticCurveTo(0.14, -0.04, 0.24, 0.06); q.quadraticCurveTo(0.27, 0.11, 0.22, 0.1); q.quadraticCurveTo(0.12, 0.03, 0, 0.04); q.quadraticCurveTo(-0.12, 0.03, -0.22, 0.1); q.quadraticCurveTo(-0.27, 0.11, -0.24, 0.06); }, 0.07, 0.016, 8), [0, gy - 0.01, 0]); A(gold, C.tor(0.05, 0.012, 5, 14), [0, gy + 0.01, 0]); }
+  else if (t === 3) { A(gold, C.cyl(0.11, 0.11, 0.05, 6), [0, gy, 0], [Math.PI / 2, 0, Math.PI / 6]); A(dark, C.cyl(0.08, 0.08, 0.06, 6), [0, gy, 0], [Math.PI / 2, 0, Math.PI / 6]); for (const k of [-1, 1]) A(gold, C.cone(0.03, 0.18, 4), [k * 0.16, gy + 0.05, 0], [0, 0, -k * 0.6], [1, 1, 0.5]); }
+  else if (t === 4) { for (const k of [-1, 1]) A(gold, wingGeo('sqw4', 0.62), [k * 0.05, gy - 0.02, 0], [0, k > 0 ? 0 : Math.PI, -0.1]); A(gold, C.rbox(0.14, 0.06, 0.08, 0.02), [0, gy, 0]); }
+  else if (t === 5) { A(gold, C.rbox(0.2, 0.05, 0.07, 0.015), [0, gy, 0]); for (const k of [-1, 1]) { const Q = [[k * 0.08, gy], [k * 0.18, gy + 0.08], [k * 0.14, gy + 0.11], [k * 0.27, gy + 0.3]]; for (let i = 0; i < 3; i++) segXY(A, gold, Q[i], Q[i + 1], 0.026); } }
+  else if (t === 6) { A(gold, C.rbox(0.18, 0.05, 0.08, 0.02), [0, gy, 0]); for (const k of [-1, 1]) A(gold, strandGeo([[0, 0, 0], [k * 0.12, -0.02, 0], [k * 0.2, -0.11, 0], [k * 0.15, -0.2, 0], [k * 0.08, -0.15, 0]], 0.036, 0.008, 1, 6, 12), [k * 0.08, gy, 0]); }
+  else if (t === 7) { A(gold, star4Geo(), [0, gy + 0.01, 0.01], [0, 0, 0], 1.6); A(gold, crescentGeo('sqc7', 0.24, 0.19, 0.06, 2.6), [0, gy + 0.08, -0.01], [0, 0, -Math.PI / 2]); A(facetGem(0xb08aff, 1.4), C.oct(0.05), [0, by + 0.36, 0], [0, 0.5, 0], [0.8, 2.6, 0.8]); }
+  else if (t === 8) { A(gold, C.cyl(0.1, 0.1, 0.06, 18), [0, gy + 0.02, 0], [Math.PI / 2, 0, 0]); for (let i = 0; i < 7; i++) { const a = (i - 3) * 0.36; A(i % 2 ? mat(0xd8202a, { metal: true, metalness: 0.4, rough: 0.35 }) : gold, wflameGeo(), [Math.sin(a) * 0.08, gy + 0.02, -0.01], [0, 0, -a * 1.6], [2.6, 1.9 - Math.abs(i - 3) * 0.25, 1.2]); } }
+  if (gem) A(gem, C.ico(t >= 6 ? 0.045 : 0.035, 0), [0, gy + 0.02, 0.05], [0, 0, 0], [1, 1.25, 0.6]);
+  // grip + wraps + pommel
+  A(grip, C.cyl(0.034, 0.038, 0.24, 8), [0, 0.07, 0]); for (let i = 0; i < 4; i++) A(t >= 2 ? gold : dark, C.tor(0.037, 0.008, 4, 10), [0, -0.03 + i * 0.065, 0], [Math.PI / 2, 0, 0]);
+  if (t <= 1) A(dark, C.sph(0.05, 10, 8), [0, -0.08, 0]);
+  else if (t === 2) { A(gold, C.sph(0.055, 12, 10), [0, -0.08, 0]); A(gem, C.ico(0.03, 0), [0, -0.08, 0.04]); }
+  else if (t === 3) A(gold, C.oct(0.07), [0, -0.1, 0], [0, 0, 0], [1, 1.3, 0.7]);
+  else if (t === 4) { A(gold, wflameGeo(), [0, -0.05, 0], [0, 0, Math.PI], [1.6, 0.9, 1]); A(gem, C.ico(0.03, 0), [0, -0.08, 0.03]); }
+  else if (t === 5) A(gem, C.ico(0.05, 0), [0, -0.09, 0]);
+  else if (t === 6) A(gold, C.cone(0.04, 0.14, 6), [0, -0.12, 0], [Math.PI, 0, 0]);
+  else if (t === 7) A(gold, star4Geo(), [0, -0.1, 0], [0, 0, 0], 0.8);
+  else if (t === 8) { A(gold, C.cyl(0.06, 0.06, 0.03, 14), [0, -0.09, 0], [Math.PI / 2, 0, 0]); A(gem, C.ico(0.035, 0), [0, -0.09, 0.025]); }
+  return { y0: by + 0.06, len: L - 0.06, r: 0.1, outline: P, scale: S, by };
+}
+// ---------- ENHANCEMENT GLOW (+level reward; thresholds are a small table, effects are cheap) ----------
+// edge = additive fringe behind the blade (1 draw), aura = halo sprite, trail = swing ribbon (tick-updated, 1 draw), spark = sparkle points
+const ENH_FX = [{ at: 9, edge: 0.75, aura: 0.85, auraS: 1.25, trail: true }, { at: 7, edge: 0.55, aura: 0.55, auraS: 0.9 }, { at: 5, edge: 0.4 }];
+const RARITY_GLOW = { white: 0xdfeaff, green: 0x5aff9a, blue: 0x6ab8ff, orange: 0xffa040 };
 // ---------- GREEN + UNIQUE family: organic shape language (leaf blades, vine guards, wrapped grips, leaf flanges) ----------
 // Green and boss uniques share these shapes; green uses living leaf-green, uniques re-skin them with their boss trim.
 function orgBlade(key, L, W) { // curved leaf blade with thorn-serrated edges and a split-leaf tip (reads as organic from the outline alone)
@@ -1494,6 +1589,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   if (wstyle?.startsWith('u_')) ({ metal, edge, gold, wood, gem } = uniqueMats(wstyle, { metal, edge, gold, wood, leather, gem }));
   if (org) OM = wstyle === 'green' ? { vine: mat(0x2a6a3a), leaf: mat(0x3ad87a), gold } : { vine: wood, leaf: gold, gold };
   if (sfx) fx = sfx;
+  else if (type === 'sword' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_'))) fx = swordQB(tier, A, { ...M0, gold, gem, OM }, org); // quality-bar sword (own design per tier)
   else if (type === 'sword') {
     const L = 0.95 + tg * 0.06, W = 0.055 + tg * 0.006;
     const bl = org ? orgBlade('sw', L, W) : tier >= 5 ? hiBlade('sw', L, W, tier) : shapeGeo(`sw${tier}`, (s) => { s.moveTo(-W, 0); s.lineTo(W, 0); if (tier >= 3) { s.lineTo(W * 1.25, L * 0.55); s.lineTo(W * 0.85, L * 0.75); } s.lineTo(W * 0.9, L); s.lineTo(0, L + 0.17); s.lineTo(-W * 0.9, L); if (tier >= 3) { s.lineTo(-W * 0.85, L * 0.75); s.lineTo(-W * 1.25, L * 0.55); } s.closePath(); }, 0.02, 0.014);
@@ -1604,15 +1700,27 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
     halo.position.set(type === 'bow' ? -0.1 : 0, fx.y0 + fx.len * (type === 'staff' ? 0.5 : 0.55), 0); halo.scale.setScalar(type === 'staff' ? 0.7 : 0.45); g.add(halo); g.userData.halo = halo;
   }
+  // enhancement glow (+5 edge fringe, +7 aura, +9 bright aura + swing trail), coloured by rarity
+  const plus = spec?.plus | 0, EF = ENH_FX.find((e) => plus >= e.at), ec = RARITY_GLOW[spec?.rarity] ?? styleGlow(g.userData.style) ?? 0xdfeaff; let trail = null;
+  if (EF) {
+    if (EF.edge && fx.outline) { const P = fx.outline, ge = shapeGeo(`sqE${tier}${org ? 'g' : ''}`, (q) => { q.moveTo(P[0][0], P[0][1]); for (const p of P.slice(1)) q.lineTo(p[0], p[1]); q.closePath(); }, 0.01, 0, 2); const em = new THREE.Mesh(ge, new THREE.MeshBasicMaterial({ color: ec, transparent: true, opacity: EF.edge, blending: THREE.AdditiveBlending, depthWrite: false })); em.position.set(0, fx.by - 0.03, -0.03); em.scale.set(fx.scale * 1.22, fx.scale * 1.06, 1); em.renderOrder = 2; g.add(em); }
+    if (EF.aura) { const s2 = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: ec, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: EF.aura })); s2.position.set(type === 'bow' ? -0.1 : 0, fx.y0 + fx.len * 0.5, 0); s2.scale.set(EF.auraS * 0.7, EF.auraS * (0.5 + fx.len * 0.9), 1); g.add(s2); if (!g.userData.halo) g.userData.halo = s2; }
+    if (EF.trail) { const N = 12, geo = new THREE.BufferGeometry(), pos = new Float32Array(N * 2 * 3), al = new Float32Array(N * 2 * 4); for (let i = 0; i < N; i++) for (let k = 0; k < 2; k++) { const c = new THREE.Color(ec), a = Math.pow(1 - i / N, 1.5) * (k ? 0.6 : 0.0); al.set([c.r * a, c.g * a, c.b * a, 1], (i * 2 + k) * 4); }
+      const idx = []; for (let i = 0; i < N - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); geo.setIndex(idx); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(al, 4));
+      trail = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); trail.frustumCulled = false; g.add(trail);
+      trail.userData = { N, hist: [], tip: new THREE.Vector3(type === 'bow' ? -0.04 : 0, fx.y0 + fx.len, 0), mid: new THREE.Vector3(type === 'bow' ? -0.04 : 0, fx.y0 + fx.len * 0.62, 0) }; }
+  }
   // animation: spinning/orbiting pivots + a breathing halo for legendaries (1.5 s pulse, WEAPON-ART vein pulse). Driven by the halo's
   // onBeforeRender so it runs wherever the weapon is shown (procedural hero, glTF hero socket, gallery, previews); animate() also calls tick.
   const st = g.userData.style, halo = g.userData.halo, pulse = st === 'raid' || st === 'colo', veins = st === 'raid' && !KK ? veinMat(0x241818, 0xff5a1a) : null;
-  if (spins.length || pulse) {
+  if (spins.length || pulse || trail) {
     const op = halo?.material.opacity ?? 0, sc = halo?.scale.x ?? 1; let last = -1;
     g.userData.tick = (t) => { if (t === last) return; last = t;
       for (const s of spins) { if (s.k) s.o.position.y = s.y + Math.sin(t * s.v) * s.a; else s.o.rotation[s.ax] = t * s.v; }
       if (pulse && halo) { const k = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 / 1.5); halo.material.opacity = op * (0.7 + 0.45 * k); halo.scale.setScalar(sc * (0.92 + 0.14 * k)); if (veins) veins.emissiveIntensity = 1.2 + 0.8 * k; } };
-    if (halo) halo.onBeforeRender = () => g.userData.tick(Math.round(performance.now() / 16) * 0.016);
+    const _w = new THREE.Vector3(), _i = new THREE.Matrix4();
+    const trailStep = () => { if (!trail) return; const U = trail.userData, H = U.hist; g.updateWorldMatrix(true, false); H.unshift([_w.copy(U.tip).applyMatrix4(g.matrixWorld).clone(), U.mid.clone().applyMatrix4(g.matrixWorld)]); if (H.length > U.N) H.length = U.N; _i.copy(g.matrixWorld).invert(); const p = trail.geometry.attributes.position; for (let i = 0; i < U.N; i++) { const h = H[Math.min(i, H.length - 1)]; const a = _w.copy(h[1]).applyMatrix4(_i); p.setXYZ(i * 2, a.x, a.y, a.z); const b = _w.copy(h[0]).applyMatrix4(_i); p.setXYZ(i * 2 + 1, b.x, b.y, b.z); } p.needsUpdate = true; };
+    const hh = g.userData.halo || trail; if (hh) hh.onBeforeRender = () => { g.userData.tick(Math.round(performance.now() / 16) * 0.016); trailStep(); };
   }
   return g;
 }
