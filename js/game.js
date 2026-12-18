@@ -1285,14 +1285,14 @@ function rollLootInner(e) {
   if (e.def.champion) { // world champion: elite loot x2 + a good chance at the newest dungeon set + reroll stones
     giveLoot(mkCons('shard', randi(5, 8))); if (Math.random() < 0.5 * knob('dropMult')) giveLoot(mkCons('reroll', 1));
     for (let i = 0; i < 3; i++) dropGear(lv, 'green', pick(ARMOR)); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring']));
-    if (!noBlue && r() < 0.35) giveLoot(genSetPiece(anyCls(), lv >= 41 ? 3 : 2));
+    if (!noBlue && r() < 0.35) giveLoot(genSetPiece(anyCls(), lv >= 50 ? 4 : lv >= 41 ? 3 : 2));
     if (brk && r() < 0.5) giveLoot(genDropJewel(brk, null, anyCls()));
     return;
   }
   if (e.def.elite) { // guaranteed greens; blue set piece ~3x a normal mob's chance
     if (Math.random() < knobOr('rerollElite', D.REROLL.elite) * knob('dropMult')) giveLoot(mkCons('reroll', 1));
     dropGear(lv, 'green', pick(ARMOR)); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring'])); if (r() < 0.35) dropGear(lv, 'green', pick(ARMOR));
-    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(anyCls(), lv >= 41 ? 3 : lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
+    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(anyCls(), lv >= 50 ? 4 : lv >= 41 ? 3 : lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
     if (brk && r() < 0.2) giveLoot(genDropJewel(brk, null, anyCls())); // bracket jewelry set piece
     if (brk === 1 && r() < 0.12) giveLoot(genEliteArmor(anyCls())); // Greenmoor elite armor
     return;
@@ -1720,6 +1720,7 @@ function bossAbilities(e, dt) {
   if (e.abilT > 0) return;
   e.abilT = rand(5, 7);
   if (e.key === 'corvane') return corvaneAbility(e);
+  if (e.key === 'veylith') return veylithAbility(e);
   const ab = Math.random() < 0.5 ? 'slam' : 'target';
   if (ab === 'slam') {
     const c = e.pos.clone(), r = 7.5;
@@ -1755,7 +1756,41 @@ function corvaneAbility(e) {
   } else { // Anchor Drop on your position: heavy hit + Soaked
     const c = p.pos.clone(), r = 4.2; telegraph(c, r, 1.7);
     G.after(1.7, () => { if (e.dead) return; burst(c, 0x8a9aa8, 26, 8, 0.3); pillar(c, glow, 5);
-      if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.6, e, { sure: true }); G.buffs = G.buffs.filter((b) => b.id !== 'soaked'); G.buffs.push({ id: 'soaked', name: 'Soaked', icon: '💧', until: now() + 8, dr: -15, debuff: true }); G.toast('Soaked! You take more damage for 8s'); } });
+      if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.6, e, { sure: true }); G.buffs = G.buffs.filter((b) => b.id !== 'soaked'); G.buffs.push({ id: 'soaked', name: 'Soaked', icon: '💧', until: now() + 8, dr: -0.15, debuff: true }); G.toast('Soaked! You take more damage for 8s'); } });
+  }
+}
+
+// Astrarch Veylith (Sunken Observatory, Lv55): Starfall (delayed circles around you), Orbit (rotating rings of telegraphs
+// around her: stand in the gaps), Gravity Well (<60%: pulls you into a well that implodes; Star-Bound: +12% damage taken, -10% damage dealt)
+function veylithAbility(e) {
+  const p = G.p, glow = e.def.glow || 0xb8c8ff, star = 0xfff0b0;
+  const roll = Math.random(), low = e.hp < e.maxHp * 0.6;
+  if (low && roll < 0.33) { // Gravity Well: a well opens between you and her, drags you toward its center, then collapses
+    G.log(`<span style="color:#b8c8ff">${e.name} bends the stars into a well!</span>`);
+    const wx = (p.pos.x + e.pos.x) / 2, wz = (p.pos.z + e.pos.z) / 2, c = p.pos.clone().set(wx, p.pos.y, wz), r = 6.5;
+    const dx = wx - p.pos.x, dz = wz - p.pos.z, d = Math.hypot(dx, dz) || 1, pull = Math.min(d, d * 0.6 + 1);
+    const nx = p.pos.x + dx / d * pull, nz = p.pos.z + dz / d * pull; if (world.walkable(nx, nz)) { p.pos.x = nx; p.pos.z = nz; }
+    telegraph(c, r, 2.2); ring(c, r, glow, 0.4, 0.6);
+    G.after(2.2, () => { if (e.dead) return; ring(c, r, glow, 0.6, 1); burst(c, glow, 36, 10, 0.3); pillar(c, glow, 7);
+      if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.8, e, { sure: true, magic: true }); G.buffs = G.buffs.filter((b) => b.id !== 'starbound'); G.buffs.push({ id: 'starbound', name: 'Star-Bound', icon: '🌌', until: now() + 8, dr: -0.12, dmg: -0.1, debuff: true }); G.renderBuffs?.(); G.toast('Star-Bound! You take more and deal less damage for 8s'); } });
+  } else if (roll < 0.62) { // Orbit: three waves of six circles circling her, each wave turned a little further
+    G.log(`<span style="color:#b8c8ff">${e.name} sets the orrery spinning…</span>`);
+    const a0 = Math.random() * Math.PI * 2, R0 = 7, cr = 2.8;
+    for (let w = 0; w < 3; w++) G.after(w * 0.7, () => {
+      if (e.dead) return;
+      const pts = []; for (let k = 0; k < 6; k++) { const a = a0 + w * Math.PI / 9 + k * Math.PI / 3; pts.push(e.pos.clone().set(e.pos.x + Math.cos(a) * R0, e.pos.y, e.pos.z + Math.sin(a) * R0)); }
+      pts.forEach((c) => telegraph(c, cr, 1.3));
+      G.after(1.3, () => { if (e.dead) return; pts.forEach((c) => burst(c, glow, 12, 6, 0.3)); if (pts.some((c) => dist2(p.pos, c) < cr)) hurtPlayer(e.st.dmg * 1.6, e, { sure: true, magic: true }); });
+    });
+  } else { // Starfall: stars rain down around you, one after another
+    const n = low ? 6 : 4;
+    G.log(`<span style="color:#fff0b0">${e.name} calls the stars down!</span>`);
+    for (let k = 0; k < n; k++) G.after(k * 0.3, () => {
+      if (e.dead) return;
+      const c = p.pos.clone(); if (k > 0) { c.x += rand(-4, 4); c.z += rand(-4, 4); }
+      const r = 3.2; telegraph(c, r, 1.5);
+      G.after(1.5, () => { if (e.dead) return; burst(c, star, 22, 8, 0.3); pillar(c, star, 8); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 1.9, e, { sure: true, magic: true }); });
+    });
   }
 }
 
