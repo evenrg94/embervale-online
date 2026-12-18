@@ -962,3 +962,5 @@ installC7({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, Q
   for (const k of Object.keys(ZONE_MAP_POS)) if (!NEW[k]) ZONE_MAP_POS[k] = [+(0.04 + ZONE_MAP_POS[k][0] * 0.56).toFixed(3), ZONE_MAP_POS[k][1]];
   Object.assign(ZONE_MAP_POS, NEW);
   ['solspire', 'stormbreak', 'thornwild', 'glasswind', 'starfall', 'voidscar'].forEach((k, i) => { if (ZONES[k]) ZONES[k].mapCol = 5 + i; }); }
+// Lv36+ quest XP: questing carries ~37-39% of Lv36-55 (Lv25-34 is ~28%) and ~50% of Lv56-60 (53 quests in 4 levels); grinding/dungeons/champions do the rest
+for (const q of Object.values(QUESTS)) if (q.lvl >= 36 && q.reward?.xp) q.reward.xp = sig3(q.reward.xp * (q.lvl < 47 ? 0.62 : q.lvl < 56 ? 0.46 : 0.21));
