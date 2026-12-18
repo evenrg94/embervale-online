@@ -1,6 +1,8 @@
 import { installLv60, SKILLS60 } from './data60.js';
 import { installC7 } from './data_c7.js';
 import { installC6 } from './data_c6.js';
+import { installPromo2, SKILLS_P2, PROMO2, promo2Path } from './data_promo2.js';
+export { PROMO2, promo2Path, MIRROR_SPOT } from './data_promo2.js';
 // Embervale Online — game data. Everything tunable lives here.
 // Level 60 expansion: the cap is a live setting (admin knob levelCap, 35-60). Content and tables run to CONTENT_MAX_LVL.
 // Released in steps (45 -> 52 -> 60); this default is the next release's cap.
@@ -208,6 +210,7 @@ export const SKILL_TREES = {
 };
 // Compatibility alias (older code): rank-1 views with `lvl`.
 for (const [c, L] of Object.entries(SKILLS60)) SKILL_TREES[c].push(...L.map(K));
+for (const [c, L] of Object.entries(SKILLS_P2)) SKILL_TREES[c].push(...L.map(K)); // second promotion (tier 9, path skills)
 export const SKILLS = Object.fromEntries(Object.entries(SKILL_TREES).map(([c, L]) => [c, L.map((k) => ({ ...k, lvl: k.reqLvl, mp: k.r.mp ? k.r.mp[0] : 0, mult: k.r.mult ? k.r.mult[0] : undefined }))]));
 // Skills that existed before skill trees (kept as rank 1 when migrating old saves).
 export const LEGACY_SKILLS = { fighter: ['f_cleave', 'f_bash', 'f_cry', 'f_whirl'], cleric: ['c_smite', 'c_heal', 'c_sanct', 'c_judge'], archer: ['a_power', 'a_multi', 'a_roll', 'a_rain'], mage: ['m_bolt', 'm_nova', 'm_shield', 'm_meteor'] };
@@ -795,27 +798,40 @@ export const BOSS_UNIQUES = {
 };
 
 // ---------- CLASS PROMOTIONS ----------
-// promo 1 at Lv 26 (questline Lv 22-25; XP is capped at the end of Lv 25 until promoted). promo 2 planned for Lv 51 (locked).
-export const PROMO_CAP_LVL = 25;
+// promo 1 at Lv 26 (questline Lv 22-25; XP is capped at the end of Lv 25 until promoted).
+// promo 2 at Lv 51 (questline Lv 47-50 ending in the Trial of the Mirror; XP is capped at the end of Lv 50 until promoted);
+// the hero picks one of two paths (s.promoPath2). Path data, skills and quests: data_promo2.js.
+export const PROMO_CAP_LVLS = [25, 50]; // promotion n+1 is required to level past PROMO_CAP_LVLS[n]
+export const PROMO_CAP_LVL = PROMO_CAP_LVLS[0]; // (compat) first promotion cap
+// promotion count a hero/companion of this level would normally have (for NPC-built stats)
+export const promoForLevel = (lvl) => PROMO_CAP_LVLS.filter((c) => lvl > c).length;
+const P2 = (cls) => ({ key: 'ascended', name: PROMO2[cls].paths.map((p) => p.name).join(' / '), lvl: 51, questId: PROMO2[cls].questId, trainer: PROMO2[cls].trainer, paths: PROMO2[cls].paths, desc: 'The second promotion: choose one of two paths. The choice is permanent.' });
 export const PROMOTIONS = {
   fighter: [
     { key: 'gladiator', name: 'Gladiator', lvl: 26, questId: 'pf4', trainer: 'roderic', bonus: { str: 10, end: 10, dex: 4 }, buffs: { hpPct: 5 }, desc: 'Arena-hardened warrior. Choose a weapon style: sword & shield, greatsword or greataxe.' },
-    { key: 'knight', name: 'Knight', lvl: 51, questId: null, locked: true, desc: 'Coming soon: the second promotion (Lv 50 cap).' },
+    P2('fighter'),
   ],
   cleric: [
     { key: 'paladin', name: 'Paladin', lvl: 26, questId: 'pc4', trainer: 'lissa', bonus: { str: 8, end: 8, spr: 8 }, buffs: { hpPct: 4, mpPct: 4 }, desc: 'Holy warrior: heavier blows and stronger light.' },
-    { key: 'holyknight', name: 'Holyknight', lvl: 51, questId: null, locked: true, desc: 'Coming soon: the second promotion (Lv 50 cap).' },
+    P2('cleric'),
   ],
   archer: [
     { key: 'hawkeye', name: 'Hawkeye', lvl: 26, questId: 'pa4', trainer: 'sylwen', bonus: { str: 8, dex: 12, end: 4 }, buffs: { crit: 2 }, desc: 'Keen-eyed hunter: deadlier shots, traps that bite.' },
-    { key: 'sharpshooter', name: 'Sharpshooter', lvl: 51, questId: null, locked: true, desc: 'Coming soon: the second promotion (Lv 50 cap).' },
+    P2('archer'),
   ],
   mage: [
     { key: 'wizard', name: 'Wizard', lvl: 26, questId: 'pm4', trainer: 'odo', bonus: { int: 12, spr: 8, end: 4 }, buffs: { mpPct: 6 }, desc: 'Master of the elements: bigger spells, deeper mana.' },
-    { key: 'darkwizard', name: 'Dark Wizard', lvl: 51, questId: null, locked: true, desc: 'Coming soon: the second promotion (Lv 50 cap).' },
+    P2('mage'),
   ],
 };
-export const classTitle = (s) => (s && s.promo > 0 ? PROMOTIONS[s.cls]?.[s.promo - 1]?.name : null) || CLASSES[s?.cls]?.name || '';
+// the active promotion of a hero (path-resolved for promo 2: {key, name, bonus, buffs, desc}); null if not promoted
+export function promoDef(s) {
+  const n = s?.promo || 0; if (!n) return null;
+  const P = PROMOTIONS[s.cls]?.[n - 1]; if (!P) return null;
+  if (!P.paths) return P;
+  return P.paths.find((p) => p.key === s.promoPath2) || P.paths[0];
+}
+export const classTitle = (s) => promoDef(s)?.name || CLASSES[s?.cls]?.name || '';
 // Fighter weapon styles (item.wtype on fighter weapons; promotion lets the Gladiator pick one)
 export const WEAPON_TYPES = {
   sword_shield: { name: 'Sword & Shield', dmg: 0.75, desc: 'One-handed sword: equip a shield in the off-hand for armor and block chance.' },
@@ -841,7 +857,7 @@ function promoQuests() {
 // ---------- QUESTS ----------
 // obj: {t:'kill', m:key, n} | {t:'collect', i:itemKey, n, from:[keys], chance} | {t:'talk', npc} | {t:'boss', m:key} | {t:'rival', n}
 //      | {t:'goto', zone, x, z, r, label}   (explore / "go to X")
-// quest flags: main, repeat, pre, cls (class-only), promo (promotion questline); reward: {xp, gold, item, pots, honor, promote}
+// quest flags: main, repeat, pre, cls (class-only), promo (promotion questline: true = 1st, 2 = 2nd; promo2 flag on the 2nd); reward: {xp, gold, item, pots, honor, promote}
 export const QUESTS = {
   // ===== Main story — Chapter I "The Ember Wakes" =====
   m1: { main: true, name: 'A Stranger in Thornwick', giver: 'maren', lvl: 1, obj: [{ t: 'talk', npc: 'roderic' }], text: 'Captain Roderic needs every sword he can get. Go and introduce yourself.', done: 'You came. Good. Maren says you have a spark about you.', reward: { xp: qx(1, 0.35), gold: 20, pots: { hp1: 5, mp1: 5 } } },
@@ -956,6 +972,7 @@ JEWEL_SETS.hoard = { name: "Vyrnax's Hoard", pieces: ['necklace', 'earring', 'ri
 // ---------- Level 60 expansion content (Chapter 5+): zones/mobs/NPCs live in data60.js ----------
 installLv60({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
 installC6({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
+installPromo2({ ZONES, NPCS, QUESTS, QUEST_ITEMS, qx });
 installC7({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
 // world map with the Lv60 lands: the original continent fills the left ~60%, the Sunward Reaches (Ch5-7) the east
 { const NEW = { solspire: [0.71, 0.36], stormbreak: [0.73, 0.6], thornwild: [0.84, 0.72], bastion: [0.95, 0.86], glasswind: [0.84, 0.46], observatory: [0.95, 0.56], starfall: [0.9, 0.26], voidscar: [0.74, 0.12], ashthrone: [0.9, 0.06] };
