@@ -12,6 +12,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as S from './style.js';
 import { buildHumanoid, animate as animateProc } from './models.js';
+import * as MODELS from './models.js'; // glbWeaponParts: tier/rarity weapons + shields for the sockets (weapon artist)
 import { faceMaterial, setExpression } from './face_shader.js';
 import { attachSway } from './sway.js';
 
@@ -74,7 +75,8 @@ export function heroParts(look) {
   for (const slot of slots) parts.push(slot === 'outfit' ? [`gear/outfit_${set}_${g}.glb`, ph] : `gear/${slot}_${set}_${g}.glb`);
   if (look.helmGLB || look.head) { const h = look.helmGLB || (tierName !== 'hide' && look.circlet ? 'helm-circlet' : 'helm'); parts.push(`gear/${h}_${set}_${g}.glb`); } // models.js look.head = helmet worn
   const wt = look.wtype || look.weapon;
-  for (const w of look.weaponGLB ? [look.weaponGLB].flat() : (WEAPON_GLB[wt] || []).map((x) => `weapons/${x}_t${look.weaponTier || 1}.glb`)) parts.push(w);
+  // weapons + shields come from models.js glbWeaponParts (every tier/rarity); the modeller's weapon glTFs only when asked (look.weaponGLB / look.glbWeapons)
+  for (const w of look.weaponGLB ? [look.weaponGLB].flat() : MODELS.glbWeaponParts && !look.glbWeapons ? [] : (WEAPON_GLB[wt] || []).map((x) => `weapons/${x}_t${look.weaponTier || 1}.glb`)) parts.push(w);
   return { g, parts };
 }
 
@@ -473,6 +475,8 @@ async function assemble(look, root) {
   for (const m of all) if (lodOf(m.name) > 0) m.userData.noOutline = true;
   model.userData.lod = { detail: [] };
   S.toonifyGLTF(model, { outline: look.outline === false ? false : S.OUTLINE.hero, height: g === 'f' ? 2.27 : 2.36 });
+  // procedural weapon/shield on the hand sockets, after the merge + toonify: they keep their own materials, halo and animated parts
+  if (!look.weaponGLB && !look.glbWeapons) try { for (const { obj, socket, fallback } of MODELS.glbWeaponParts?.(look) || []) { const b = bones.get(socket) || bones.get(fallback) || bones.get('handR'); if (b) { b.add(obj); obj.traverse((o) => { if (o.isMesh || o.isSprite) o.frustumCulled = false; }); } } } catch (e) { console.warn('[assets] weapon', e); }
   // face decal: S.faceTex (anime eyes, 4 expression rows), one texture clone per hero for blinking
   const faceMesh = baseMeshes.find((m) => m.name === 'Face');
   let faceTex = null, faceMat = null;
