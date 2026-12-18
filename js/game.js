@@ -342,7 +342,7 @@ function spawnRival() {
 const RIVAL_SHAPE = { fighter: { hp: 1, def: 1, atk: 1 }, cleric: { hp: 0.8, def: 0.83, atk: 0.85 }, archer: { hp: 0.55, def: 0.6, atk: 1 }, mage: { hp: 0.55, def: 0.55, atk: 1.1 } };
 function rivalStats(cls, lvl) {
   const alloc = {}; for (const [k, v] of Object.entries(D.CLASSES[cls].suggest)) alloc[k] = v * (lvl - 1);
-  const fake = computeStats({ cls, level: lvl, equip: {}, alloc, promo: lvl > D.PROMO_CAP_LVL ? 1 : 0 });
+  const fake = computeStats({ cls, level: lvl, equip: {}, alloc, promo: D.promoForLevel(lvl) });
   const h = G.st, me = RIVAL_SHAPE[G.s.cls] || RIVAL_SHAPE.fighter, R = RIVAL_SHAPE[cls], pct = Math.max(0.1, knobOr('pvpRivalPct', 0.85) + rand(-0.1, 0.1));
   const lvF = 1 + 0.03 * (lvl - G.s.level); // a level above you is a little stronger
   const crit = 1 + Math.min(60, h.crit) / 100 * (h.critDmg / 100 - 1), amp = (1 + h.dmgPct / 100) * crit; // rivals carry your gear buffs too
@@ -363,7 +363,7 @@ function buildPlayerMesh() {
   const col = (it, fallback) => it ? (it.set && D.SETS[s.cls][it.setTier] ? D.SETS[s.cls][it.setTier].color : it.rarity === 'green' ? new THREE.Color(fallback).lerp(new THREE.Color(0x4a9a4a), 0.25).getHex() : fallback) : null;
   const t = e.weapon ? D.tierOf(e.weapon.lvl) : 0;
   const setTier = ['top', 'pants', 'boots'].reduce((m, k) => (e[k]?.set && typeof e[k].setTier === 'number' ? Math.max(m, e[k].setTier) : m), -1); // highest blue set tier worn
-  const look = { ...UI.heroLook(s), promo: s.promo || 0, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
+  const look = { ...UI.heroLook(s), promo: s.promo || 0, promoPath2: s.promoPath2 || null, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
   const old = G.p?.mesh;
   const mesh = buildHero(look);
   if (old) { mesh.position.copy(old.position); mesh.rotation.y = old.rotation.y; scene.remove(old); disposeTree(old); }
@@ -540,7 +540,8 @@ G.canLearn = (id) => {
   const rank = s.skills[id] || 0;
   if (rank >= d.maxRank) return { ok: false, reason: 'Max rank' };
   // each extra rank needs 2 more levels (rank 2 at reqLvl+2, ...)
-  if (d.promo && (s.promo || 0) < d.promo) return { ok: false, reason: `Requires promotion: ${D.PROMOTIONS[s.cls][d.promo - 1].name}` };
+  if (d.promo && (s.promo || 0) < d.promo) return { ok: false, reason: `Requires promotion: ${d.path ? D.promo2Path(s.cls, d.path)?.name || d.path : D.PROMOTIONS[s.cls][d.promo - 1].name}` };
+  if (d.path && s.promoPath2 !== d.path) return { ok: false, reason: `Requires ${D.promo2Path(s.cls, d.path)?.name || d.path}` }; // the other second-promotion path
   const need = d.reqLvl + rank * 2;
   if (s.level < need) return { ok: false, reason: `Requires level ${need}` };
   for (const q of d.req || []) if (!s.skills[q]) return { ok: false, reason: `Requires ${skillDef(q)?.name || q}` };
@@ -581,6 +582,9 @@ function migrateChar(s) {
   }
   if (s.skillPoints == null) s.skillPoints = 0;
   if (s.promo == null) { s.promo = s.level > D.PROMO_CAP_LVL ? 1 : 0; if (s.promo) s.promoPath = D.PROMOTIONS[s.cls][0].key; } // heroes past the cap before promotions existed keep going
+  if (s.promo === 1 && s.level > D.PROMO_CAP_LVLS[1]) { s.promo = 2; s.promoPath2 = D.PROMO2[s.cls].paths[0].key; } // (dev) heroes past Lv 50 before the second promotion existed: first path
+  if (s.promo >= 2 && !D.promo2Path(s.cls, s.promoPath2)) s.promoPath2 = D.PROMO2[s.cls].paths[0].key;
+  for (const id of Object.keys(s.skills || {})) { const d = skillDef(id); if (d?.path && d.path !== s.promoPath2) { s.skillPoints = (s.skillPoints || 0) + s.skills[id]; delete s.skills[id]; } } // never keep the other path's skills
   if (!Array.isArray(s.hotbar)) s.hotbar = Array(8).fill(null);
   while (s.hotbar.length < 8) s.hotbar.push(null);
   s.hotbar = s.hotbar.slice(0, 8).map((id) => (id && s.skills[id] && skillDef(id) ? id : null));
@@ -623,11 +627,30 @@ function migrateChar(s) {
 G.migrateChar = migrateChar;
 // ---- class promotion ----
 G.classTitle = () => D.classTitle(G.s);
-G.promoRequired = () => { const s = G.s; return !!s && s.level >= D.PROMO_CAP_LVL && (s.promo || 0) < 1; };
+// the Lv cap the hero's XP is held at until the next promotion (null = none)
+const promoCap = (s) => { const c = D.PROMO_CAP_LVLS[s?.promo || 0]; return c != null && D.PROMOTIONS[s.cls]?.[s.promo || 0] && !D.PROMOTIONS[s.cls][s.promo || 0].locked ? c : null; };
+G.promoCap = () => promoCap(G.s);
+G.promoRequired = () => { const s = G.s; const c = promoCap(s); return !!s && c != null && s.level >= c; };
 G.xpCapped = () => G.promoRequired() && G.s.xp >= D.xpToNext(G.s.level) - 1;
 G.promote = (opts = {}) => {
-  const s = G.s, next = (s.promo || 0) + 1, P = D.PROMOTIONS[s.cls]?.[next - 1];
-  if (!P || P.locked) { G.toast('That promotion is coming soon.'); return false; }
+  const s = G.s, next = (s.promo || 0) + 1, P0 = D.PROMOTIONS[s.cls]?.[next - 1];
+  if (!P0 || P0.locked) { G.toast('That promotion is coming soon.'); return false; }
+  if (P0.paths) { // second promotion: a permanent choice between two paths
+    const path = P0.paths.find((x) => x.key === opts.path);
+    if (!path) { G.toast('Choose a path first.'); return false; }
+    s.promo = next; s.promoPath2 = path.key;
+    const wtype = s.cls === 'fighter' ? (s.wstyle || s.equip.weapon?.wtype || 'sword_shield') : undefined;
+    const w = genItem({ slot: 'weapon', rarity: 'green', lvl: Math.max(s.level, P0.lvl), cls: s.cls, ...(wtype ? { wtype } : {}) }); w.lvl = Math.min(w.lvl, s.level);
+    G.addItem(w); G.log(`Received <b style="color:#5fd068">${itemName(w)}</b>`);
+    if (wtype === 'sword_shield') { const sh = genShield({ lvl: s.level, rarity: 'green' }); G.addItem(sh); G.log(`Received <b style="color:#5fd068">${itemName(sh)}</b>`); }
+    G.toast(`⭐ You are now a <b>${path.name}</b>! ⭐<br><span style="font-size:14px">${path.desc}</span>`, true);
+    track('promote', { cls: s.cls, promo: next, path: path.key, lvl: s.level });
+    pillar(G.p.pos, path.color || 0xffd84a, 12); burst(G.p.pos, path.color || 0xffd84a, 60, 10, 1);
+    levelCheck();
+    buildPlayerMesh(); statsChanged(); UI.refreshPortrait?.(); UI.bagChanged?.();
+    return true;
+  }
+  const P = P0;
   s.promo = next; s.promoPath = P.key;
   if (s.cls === 'fighter') { // Gladiator chooses a weapon style: reward weapon of that style
     const wtype = D.WEAPON_TYPES[opts.wtype] ? opts.wtype : (s.equip.weapon?.wtype || 'sword_shield');
@@ -643,6 +666,99 @@ G.promote = (opts = {}) => {
   buildPlayerMesh(); statsChanged(); UI.refreshPortrait?.(); UI.bagChanged?.();
   return true;
 };
+
+// ---- Trial of the Mirror (second promotion, objective {t:'mirror', zone, x, z, r, label}) ----
+// A hostile copy of the hero (same class, look, level, learned skills and stat build), tougher by knobs promo2CloneHp /
+// promo2CloneDmg. Manual only: auto-play is stopped and refused while it lasts; companions wait outside. Losing ends the
+// trial (retry after knob promo2MirrorCd seconds); fleeing the shrine ends it too (no cooldown). Winning completes the objective.
+G.mirror = null;
+const mirrorObj = () => { const s = G.s; if (!s?.quests) return null; for (const id of Object.keys(s.quests.active)) { const q = Q[id]; if (!q) continue; const i = q.obj.findIndex((o) => o.t === 'mirror'); if (i >= 0 && !(s.quests.active[id].p[i] >= 1)) return { id, i, o: q.obj[i] }; } return null; };
+function mirrorStats() {
+  const h = G.st, hpM = knobOr('promo2CloneHp', 1.2), dmgM = knobOr('promo2CloneDmg', 1.15);
+  const crit = 1 + Math.min(60, h.crit || 0) / 100 * ((h.critDmg || 150) / 100 - 1), amp = (1 + (h.dmgPct || 0) / 100) * crit;
+  const C = D.CLASSES[G.s.cls];
+  return { maxHp: Math.round(h.maxHp * hpM), dmg: Math.round(h.atk * amp * dmgM), spell: Math.round(Math.max(h.atk, h.spell || 0) * amp * dmgM), def: Math.round(h.def || 0), speed: 6.2, atkCd: h.atkSpd || C.speed,
+    range: C.range > 5 ? 12 : 2.8, aggro: 40, aim: Math.round(h.aim || 0), eva: Math.round(h.eva || 0), res: Math.round(h.res || 0) };
+}
+G.mirrorStats = mirrorStats;
+function mirrorSkills() { // the hero's own learned active skills (damage, heals, shields)
+  const s = G.s;
+  return Object.entries(s.skills || {}).map(([id, r]) => r > 0 && skillAt(id, r)).filter((k) => k && !k.passive && !k.setSkill && (k.mult > 0 || k.kind === 'heal' || k.kind === 'shield'));
+}
+function mirrorStart(m) {
+  const s = G.s, p = G.p, o = m.o;
+  if (AP) stopAutoPlay('mirror', 'The Mirror must be faced by your own hand');
+  G.cancelAutoWalk?.(); p.auto = false;
+  // companions wait outside the shrine (their contracts keep running; they come back after the trial)
+  const comps = G.ents.filter((e) => e.kind === 'companion'); comps.forEach((e) => scene.remove(e.mesh));
+  if (comps.length) { G.ents = G.ents.filter((e) => e.kind !== 'companion'); G.log('Your companions wait outside the shrine.'); }
+  const st = mirrorStats();
+  const mesh = buildHero({ ...UI.heroLook(s), promo: s.promo || 0, promoPath2: s.promoPath2 || null, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' });
+  const a = p.yaw, x = clamp(p.pos.x + Math.sin(a) * 7, o.x - o.r - 6, o.x + o.r + 6), z = clamp(p.pos.z + Math.cos(a) * 7, o.z - o.r - 6, o.z + o.r + 6);
+  const name = `Reflection of ${s.name}`;
+  const ent = { kind: 'rival', mirror: true, cls: s.cls, name, lvl: s.level, st, mesh, pos: mesh.position, yaw: 0, hp: st.maxHp, maxHp: st.maxHp, home: { x: o.x, z: o.z, r: o.r + 25 }, leash: 70,
+    atkT: 1.5, wanderT: 99, skillT: 3, potT: 0, skills: mirrorSkills(), skI: 0, anim: { t: 0, atk: 0 }, stun: 0, root: 0, debuffs: [], def: { name, glow: 0xb8e8ff }, quest: m.id };
+  mesh.position.set(x, groundY(x, z), z);
+  ent.plate = nameplate(name, '#b8e8ff', `Lv ${s.level} ${D.classTitle(s)} · Trial of the Mirror`); ent.plate.position.y = heroPlateY(mesh); mesh.add(ent.plate);
+  scene.add(mesh); addPickProxy(ent, 1, 2.6); G.ents.push(ent);
+  G.mirror = { ent, id: m.id, o, t0: now() };
+  burst(ent.pos, 0xb8e8ff, 40, 8, 1); pillar(ent.pos, 0xb8e8ff, 8);
+  G.after(1.2, () => { if (G.mirror?.ent === ent && !ent.dead && !p.dead) { aggroOn(ent, false); G.target = G.target || ent; } });
+  G.toast('🪞 <b>Trial of the Mirror</b><br><span style="font-size:14px">Your reflection steps out of the glass. Defeat it with your own hands.</span>', true);
+  track('mirror', { phase: 'start', cls: s.cls, lvl: s.level });
+  G.onAutoPlay?.();
+}
+function mirrorEnd(result) {
+  const M = G.mirror; if (!M) return; G.mirror = null;
+  const e = M.ent, s = G.s;
+  if (result !== 'win') { // the reflection steps back into the glass
+    burst(e.pos, 0xb8e8ff, 20, 6, 1);
+    scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); if (G.target === e) G.target = null;
+  } else G.after(3, () => { scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); });
+  if (result === 'loss') { s.mirrorCd = Date.now() + knobOr('promo2MirrorCd', 60) * 1000; G.log(`🪞 Your reflection won. The shrine will answer again in ${Math.round(knobOr('promo2MirrorCd', 60))} s.`); }
+  if (result === 'fled') G.toast('🪞 You left the shrine. The reflection fades back into the glass.');
+  G.companions?.onZone?.(); // companions rejoin (after a loss they meet the hero wherever it respawns)
+  track('mirror', { phase: result, cls: s.cls, lvl: s.level, secs: Math.round(now() - M.t0) });
+  G.onAutoPlay?.();
+}
+function mirrorWin(e) {
+  const M = G.mirror, s = G.s, a = M && s.quests.active[M.id];
+  if (a) { const i = Q[M.id].obj.findIndex((o) => o.t === 'mirror'); a.p[i] = 1; }
+  burst(e.pos, 0xffffff, 50, 10, 1); pillar(e.pos, 0xb8e8ff, 10);
+  mirrorEnd('win');
+  G.toast(`🪞 <b>The reflection shatters!</b><br><span style="font-size:14px">Return to ${D.NPCS[Q[M.id].giver].name} in Solspire to choose your path.</span>`, true);
+  questChanged();
+}
+function mirrorCheck() {
+  const M = G.mirror, p = G.p, s = G.s; if (!p || !s) return;
+  if (M) {
+    if (!G.ents.includes(M.ent)) { G.mirror = null; return; } // zone changed
+    if (!M.ent.dead && (s.zone !== M.o.zone || Math.hypot(p.pos.x - M.o.x, p.pos.z - M.o.z) > M.o.r + 30)) mirrorEnd('fled');
+    return;
+  }
+  if (p.dead) return;
+  const m = mirrorObj(); if (!m || s.zone !== m.o.zone) return;
+  if (Math.hypot(p.pos.x - m.o.x, p.pos.z - m.o.z) > (m.o.r || 8)) return;
+  if ((s.mirrorCd || 0) > Date.now()) { if (!s._mirrorCdWarn || s._mirrorCdWarn < Date.now() - 8000) { s._mirrorCdWarn = Date.now(); G.toast(`🪞 The glass is still dark. Try again in ${Math.ceil((s.mirrorCd - Date.now()) / 1000)} s.`); } return; }
+  mirrorStart(m);
+}
+G.mirrorCheck = mirrorCheck;
+// the reflection's own moves: the hero's skills on a timer, a potion on a cooldown when hurt
+function mirrorTick(e, dt, dP) {
+  const p = G.p;
+  if (e.hp < e.maxHp * 0.45 && now() >= e.potT) { e.potT = now() + knobOr('promo2ClonePotCd', 14); const h = Math.round(e.maxHp * 0.25); e.hp = Math.min(e.maxHp, e.hp + h); floater(e.pos, '+' + h, 'heal', entH(e) * 0.8); burst(e.pos, 0x6fd86a, 10, 3); G.log('🪞 Your reflection drinks a potion.'); }
+  if (e.silence > 0 || !e.skills.length) return;
+  e.skillT -= dt; if (e.skillT > 0) return;
+  const sk = e.skills[e.skI++ % e.skills.length];
+  if (sk.kind === 'heal' || sk.kind === 'shield') { const h = Math.round(e.maxHp * (sk.pct || 0.15) * 0.6); e.hp = Math.min(e.maxHp, e.hp + h); floater(e.pos, '+' + h, 'heal', entH(e) * 0.8); pillar(e.pos, 0xb8e8ff, 4); e.skillT = rand(4, 6); return; }
+  const reach = Math.max(e.st.range, sk.range || sk.radius || 3) + 1;
+  if (dP > reach) { e.skI--; e.skillT = 0.5; return; }
+  e.skillT = rand(3.5, 6); e.anim.atk = 0.001;
+  const dmg = e.st.spell * Math.min(2.5, (sk.mult || 1) * Math.min(3, sk.ticks || 1) * 0.6) * knobOr('promo2CloneSkill', 1), magic = e.cls === 'mage' || e.cls === 'cleric';
+  floater(e.pos, `${sk.icon || ''} ${sk.name}`, 'miss', entH(e) + 0.6);
+  const hit = () => { if (!e.dead && !p.dead) { hurtPlayer(dmg, e, { magic }); if (sk.stun) p.stun = Math.max(p.stun || 0, Math.min(1.2, sk.stun * 0.6)); } };
+  if (e.st.range > 5 || (sk.range || 0) > 5) projectile(e.pos, p, sk.bolt || 0xb8e8ff, hit, { speed: 26, arrow: e.cls === 'archer' }); else { slash(e.pos, e.yaw, 0xb8e8ff, 2.6); G.after(0.2, hit); }
+}
 // Enhancement at the blacksmith (UI may call this; returns {ok, success, from, to})
 G.enhanceProtectGold = (it) => D.ENHANCE.protectGold(it, Net.knobs?.enhProtectMult ?? D.ENHANCE.protectMult);
 G.enhanceItem = (uidv, opts = {}) => {
@@ -934,7 +1050,7 @@ G.questAvailable = (id) => {
   if (s.quests.active[id]) return false;
   if (q.cls && q.cls !== s.cls) return false; // class-only (promotion) quests
   if (q.locked) return false;
-  if (q.promo && (s.promo || 0) >= 1) return false;
+  if (q.promo) { const n = q.promo === true ? 1 : q.promo; if ((s.promo || 0) !== n - 1) return false; } // promotion questlines: only for heroes one step below
   if (!q.repeat && s.quests.done[id]) return false;
   if (q.pre && !s.quests.done[q.pre]) return false;
   return s.level >= q.lvl;
@@ -960,7 +1076,8 @@ G.objText = (id, i) => {
   else if (o.t === 'goto') t = `Explore ${o.label || 'the marked spot'} (${D.ZONES[o.zone].name})`;
   else if (o.t === 'escort') { const E = ENC && ENC.id === id && ENC.i === i ? ENC : null; t = `Escort ${o.who || 'the traveller'} to ${o.label || 'safety'}${E ? ` · ${Math.round(E.prog * 100)}% · HP ${Math.max(0, Math.round(E.hp / E.maxHp * 100))}%` : ''}`; }
   else if (o.t === 'defend' || o.t === 'survive') { const E = ENC && ENC.id === id && ENC.i === i ? ENC : null; t = `${o.t === 'defend' ? 'Defend' : 'Survive at'} ${o.label || 'the marked spot'}${E ? ` · wave ${E.wave}/${E.waves.length}${o.t === 'defend' ? ` · ward ${Math.max(0, Math.round(E.hp / E.maxHp * 100))}%` : ''}` : ` (${o.waves.length} waves)`}`; }
-  return { t, p: Math.min(p, n), n, done, simple: o.t === 'talk' || o.t === 'boss' || o.t === 'goto' || ENC_T.has(o.t) };
+  else if (o.t === 'mirror') t = `Defeat your reflection at ${o.label || 'the shrine'} (${D.ZONES[o.zone].name}) · by hand`;
+  return { t, p: Math.min(p, n), n, done, simple: o.t === 'talk' || o.t === 'boss' || o.t === 'goto' || ENC_T.has(o.t) || o.t === 'mirror' };
 };
 G.npcQuestState = (npc) => {
   const s = G.s;
@@ -981,6 +1098,7 @@ G.abandonQuest = (id) => { delete G.s.quests.active[id]; questChanged(); };
 G.questForMe = (id) => { const q = Q[id]; return !!q && (!q.cls || q.cls === G.s.cls) && !q.locked; };
 G.turnInQuest = (id, opts = {}) => {
   const q = Q[id], r = q.reward;
+  if (r.promote) { const P = D.PROMOTIONS[G.s.cls]?.[(G.s.promo || 0)]; if (P?.paths && !P.paths.some((x) => x.key === opts.path)) { G.toast('Choose your path first.'); return false; } }
   const items = [];
   if (r.item) items.push(r.item.slot === 'ring' || isAcc(r.item.slot) ? genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }) : genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }));
   if (r.pots) for (const [k, n] of Object.entries(r.pots)) items.push(mkCons(k, n));
@@ -1168,7 +1286,7 @@ function hurtPlayer(raw, src, o = {}) {
   const lv = src?.lvl || G.s.level;
   if (src && src.debuffs) raw *= 1 - debuffVal(src, 'weaken');
   // physical: armor. magic (caster monsters, monster/boss skills & telegraphs, rival skills): part of armor + Resist (accessories)
-  const pvp = src?.kind === 'rival'; // PvP: armor counts less, damage multiplier (v0.15)
+  const pvp = src?.kind === 'rival' && !src.mirror; // PvP: armor counts less (the Mirror uses the normal PvE armor curve), damage multiplier (v0.15)
   const armorRed = G.st.def / (G.st.def + 40 + (pvp ? knobOr('pvpArmorK', 20) : 14) * lv);
   if (pvp) raw *= knobOr('pvpDmgMult', 1);
   const mit = o.magic ? (1 - armorRed * D.GEAR_TUNE.magicArmor) * (1 - resistRed(G.st.res || 0, lv)) : 1 - armorRed;
@@ -1200,6 +1318,7 @@ function killEnemy(e) {
   burst(e.pos, e.def.glow || 0xffe0a0, 12, 5, 1);
   if (e.raid && e.raidBoss) giveLoot(mkCons('reroll', 1 + (Math.random() < knobOr('rerollRaid', D.REROLL.raid2) ? 1 : 0))); // Re-roll Stones: Vyrnax 1 + 50% a 2nd
   if (e.raid) { RAID.onKill(e); return; } // RAID HOOK: world boss kill (own loot / respawn rules)
+  if (e.mirror) { mirrorWin(e); return; } // Trial of the Mirror: no honor/loot
   if (e.kind === 'rival') {
     e.respawnAt = now() + 25;
     const honor = randi(6, 10);
@@ -1338,7 +1457,7 @@ G.xpCon = (mobLvl) => { const d = mobLvl - (G.s?.level || 1); return d <= -6 ? '
 function levelCheck() {
   const s = G.s; let leveled = false;
   while (s.level < D.LEVEL_CAP && s.xp >= D.xpToNext(s.level)) {
-    if (s.level >= D.PROMO_CAP_LVL && (s.promo || 0) < 1) { s.xp = D.xpToNext(s.level); break; } // full bar, waiting for promotion
+    { const c = promoCap(s); if (c != null && s.level >= c) { s.xp = D.xpToNext(s.level); break; } } // full bar, waiting for promotion
     s.xp -= D.xpToNext(s.level); s.level++; leveled = true; s._capWarned = 0;
     s.statPoints = (s.statPoints || 0) + D.STAT_POINTS_PER_LEVEL;
     s.skillPoints = (s.skillPoints || 0) + 1 + (D.SKILL_BONUS_LEVELS.includes(s.level) ? 1 : 0);
@@ -1349,7 +1468,7 @@ function levelCheck() {
   if (leveled && G.p) {
     G.recalc(); G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp;
     pillar(G.p.pos, 0xffd84a, 8); burst(G.p.pos, 0xffd84a, 24, 7, 1);
-    const newSk = D.SKILL_TREES[s.cls].filter((k) => k.reqLvl === s.level && (!k.promo || (s.promo || 0) >= k.promo));
+    const newSk = D.SKILL_TREES[s.cls].filter((k) => k.reqLvl === s.level && (!k.promo || (s.promo || 0) >= k.promo) && (!k.path || k.path === s.promoPath2));
     G.toast(`Level ${s.level}!<br><span style="font-size:14px">+${D.STAT_POINTS_PER_LEVEL} stat points · +${D.SKILL_BONUS_LEVELS.includes(s.level) ? 2 : 1} skill point${D.SKILL_BONUS_LEVELS.includes(s.level) ? 's' : ''}</span>${newSk.length ? `<br><span style="font-size:14px">New skill${newSk.length > 1 ? 's' : ''} available: ${newSk.map((k) => `${k.icon} ${k.name}`).join(', ')}</span>` : ''}${s.level === D.LEVEL_CAP ? '<br><span style="font-size:14px">Level cap reached!</span>' : ''}`, true);
     G.ents.forEach((e) => { if (e.kind === 'mob') mobPlate(e); });
     updateMarkers(); UI.renderTracker(); G.saveNow();
@@ -1366,7 +1485,7 @@ function gainXp(n, quest) {
   if (!quest) floater(G.p.pos, `+${n} XP`, 'xp', 3);
   else G.log(`<span style="color:#c79bff">+${n.toLocaleString()} XP</span>`);
   levelCheck();
-  if (G.xpCapped() && !s._capWarned) { s._capWarned = 1; G.toast(`<b>Promotion required</b><br><span style="font-size:14px">Your XP is capped at level ${D.PROMO_CAP_LVL}. Complete your class trainer's promotion quests.</span>`, true); }
+  if (G.xpCapped() && !s._capWarned) { s._capWarned = 1; G.toast(`<b>Promotion required</b><br><span style="font-size:14px">Your XP is capped at level ${promoCap(s)}. Complete your class trainer's promotion quests.</span>`, true); }
 }
 G.gainXp = gainXp;
 
@@ -1374,8 +1493,9 @@ function playerDie(src) {
   const p = G.p, s = G.s;
   p.dead = true; p.hp = 0; G.target = null; G.p.auto = false; G.cancelAutoWalk?.(); if (AP) { if (AP.mode === 'quest' && G.settings.autoRevive) { const A0 = AP; setTimeout(() => { if (AP === A0 && G.p?.dead) G.respawn(); }, 3500); } else stopAutoPlay('death', 'Auto-play off (you died)'); }
   s.deaths++;
+  const trial = !!G.mirror; if (trial) mirrorEnd('loss'); // the Trial of the Mirror costs no XP
   let msg = `Slain by ${src?.name || 'something nasty'}.`;
-  if (!G.Z.pvp && s.level < D.LEVEL_CAP && !s.xpLocked) {
+  if (!G.Z.pvp && !trial && s.level < D.LEVEL_CAP && !s.xpLocked) {
     const lost = Math.min(s.xp, Math.round(D.xpToNext(s.level) * 0.03));
     s.xp -= lost;
     if (lost) msg += ` You lost ${lost.toLocaleString()} XP.`;
@@ -1678,11 +1798,12 @@ function updateEnemy(e, dt, t) {
         const ranged = e.st.range > 5;
         let dmg = e.st.dmg * (e.enraged ? 1.3 : 1);
         let magic = !!e.def?.magic || (e.kind === 'rival' && e.cls === 'mage'); // caster monsters / rival mages
-        if (e.kind === 'rival' && !(e.silence > 0)) { e.skillT -= e.st.atkCd; if (e.skillT <= 0) { dmg *= 2.2; magic = true; e.skillT = rand(5, 9); burst(e.pos, D.CLASSES[e.cls].trim, 8, 4); } } // rival skills = magic (Warfront PvP)
+        if (e.kind === 'rival' && !e.mirror && !(e.silence > 0)) { e.skillT -= e.st.atkCd; if (e.skillT <= 0) { dmg *= 2.2; magic = true; e.skillT = rand(5, 9); burst(e.pos, D.CLASSES[e.cls].trim, 8, 4); } } // rival skills = magic (Warfront PvP)
         if (ranged) projectile(e.pos, p, e.def.glow || e.def.accent || 0xff8a5a, () => hurtPlayer(dmg, e, { magic }), { speed: 22, arrow: e.cls === 'archer' });
         else G.after(0.2, () => { if (dist2(e.pos, p.pos) < e.st.range + 1.5) hurtPlayer(dmg, e, { magic }); });
       }
     }
+    if (e.mirror) mirrorTick(e, dt, dP);
     if (e.boss && !(e.silence > 0)) bossAbilities(e, dt);
     else if (e.def.elite && !(e.silence > 0)) eliteAbilities(e, dt);
   } else if (e.returning) {
@@ -2027,7 +2148,7 @@ G.questDest = (id) => {
   const i = q.obj.findIndex((o, k) => questObjProgress(id, k) < (o.n || 1));
   const o = q.obj[i < 0 ? 0 : i];
   if (o.t === 'talk') return npcDest(o.npc);
-  if (o.t === 'goto') return { zone: o.zone, x: o.x, z: o.z, stopR: Math.max(2, (o.r || 8) * 0.5), label: o.label || D.ZONES[o.zone].name };
+  if (o.t === 'goto' || o.t === 'mirror') return { zone: o.zone, x: o.x, z: o.z, stopR: Math.max(2, (o.r || 8) * 0.5), label: o.label || D.ZONES[o.zone].name };
   if (o.t === 'kill') return o.m === '*' ? mobDest(null, NPC_ZONE[q.giver]) : mobDest([o.m]);
   if (o.t === 'collect') return mobDest(o.from);
   if (o.t === 'boss') return bossDest(o.m);
@@ -2398,6 +2519,7 @@ G._apDebug = () => AP; // tests/debug
 G.toggleAutoPlay = (on, mode = G.settings.autoMode || 'quest') => {
   if (on == null) on = !AP;
   if (!on) { stopAutoPlay('toggle'); return false; }
+  if (G.mirror) { G.toast('The Mirror must be faced by your own hand'); return false; }
   if (AP && AP.mode === mode) return true;
   if (AP) stopAutoPlay('switch', ' ');
   const p = G.p; if (!p || p.dead || !G.s) return false;
@@ -2870,6 +2992,7 @@ function objTask(id) {
   if (o.t === 'goto') return { key, zone: o.zone, x: o.x, z: o.z, r: Math.max(2, (o.r || 8) * 0.5), step: `Exploring ${o.label || D.ZONES[o.zone].name}`, quest: id };
   if (ENC_T.has(o.t)) { if (gateSkip(o.zone)) return gateSkip(o.zone); const sp = ENC?.mesh && ENC.id === id ? { x: ENC.mesh.position.x, z: ENC.mesh.position.z } : encSpot(o); return { key: key + (ENC ? ':' + Math.round(ENC.t / 3) : ''), zone: o.zone, x: sp.x, z: sp.z, r: 3, step: `${o.t === 'escort' ? 'Escorting' : o.t === 'defend' ? 'Defending' : 'Surviving'} · ${o.label || D.ZONES[o.zone].name}`, quest: id }; }
   if (o.t === 'rival') return { skip: 'pvp' };
+  if (o.t === 'mirror') return { skip: 'manual' }; // the Trial of the Mirror is never auto-played
   if (o.t === 'boss') {
     const d = bossDest(o.m); if (!d) return { skip: 'none' };
     const B = D.ZONES[d.zone].boss; if (lv < B.lvl - 1) return { skip: 'level', need: B.lvl - 1, zone: d.zone };
@@ -3287,7 +3410,7 @@ function tick() {
   hudT -= dt; if (hudT <= 0) { hudT = 0.1; UI.updateHud(); }
   miniT -= dt; if (miniT <= 0) { miniT = 0.2; UI.drawMini(); }
   bossT -= dt; if (bossT <= 0) { bossT = 1; updateBossSign(); }
-  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); if (Object.keys(G.s.quests.active).some((id) => Q[id]?.obj.some((o) => o.t === 'goto' && o.zone === G.s.zone))) questEvent('goto'); }
+  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); if (Object.keys(G.s.quests.active).some((id) => Q[id]?.obj.some((o) => o.t === 'goto' && o.zone === G.s.zone))) questEvent('goto'); mirrorCheck(); }
   saveT += dt; if (saveT > 20) { saveT = 0; G.saveNow(); }
   draw();
 }

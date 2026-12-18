@@ -833,5 +833,5 @@ const API = {
 };
 const CAPI = {
   ROLES: C.ROLES, blessAll: C.blessAll, blessMissing: C.blessMissing, roster: C.roster, list: C.list, hire: C.hire, dismiss: C.dismiss, dismissAll: C.dismissAll, revive: () => C.revive(), cost: C.hireCost, inCombat: C.inCombat,
-  ents: () => C.comps(), CFG: C.CFG, open: () => openPanel('mercs'),
+  ents: () => C.comps(), onZone: () => C.onZone(), CFG: C.CFG, open: () => openPanel('mercs'),
 };

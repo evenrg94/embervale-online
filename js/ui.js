@@ -578,16 +578,17 @@ function pChar() {
 let promoW = 'sword_shield';
 function nextPromoQuest() {
   const s = G.s, P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)]; if (!P || P.locked) return null;
-  const chain = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].cls === s.cls && D.QUESTS[q].promo);
+  const step = (s.promo || 0) + 1, chain = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].cls === s.cls && D.QUESTS[q].promo && (D.QUESTS[q].promo === true ? 1 : D.QUESTS[q].promo) === step);
   const act = chain.find((q) => s.quests.active[q]); if (act) return act;
   return chain.find((q) => !s.quests.done[q] && G.questAvailable?.(q)) || P.questId;
 }
 function showPromotion(id) { const s = G.s; promoW = s.equip.weapon?.wtype || s.wstyle || 'sword_shield'; sub = { promo: id }; renderPromotion(); }
 function renderPromotion() {
   const s = G.s, id = sub.promo, P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)] || {}, Q = D.QUESTS[id];
+  if (P.paths) return renderPromotion2(P, Q);
   const bonus = Object.entries(P.bonus || {}).map(([k, v]) => `<span class="rc"><b>+${v}</b> ${D.STAT_NAMES[k]}</span>`).join('');
   const buffs = Object.entries(P.buffs || {}).map(([k, v]) => `<span class="rc"><b>+${v}${D.BUFFS[k]?.[3] ?? ''}</b> ${D.BUFFS[k]?.[0] || k}</span>`).join('');
-  const promoSkills = (D.SKILL_TREES?.[s.cls] || []).filter((d) => d.promo);
+  const promoSkills = (D.SKILL_TREES?.[s.cls] || []).filter((d) => d.promo === (s.promo || 0) + 1);
   const W = s.cls === 'fighter' && D.WEAPON_TYPES ? `<div class="sect">Choose your weapon style</div><div class="wpick">${Object.entries(D.WEAPON_TYPES).map(([k, w]) => `<button class="wopt ${promoW === k ? 'on' : ''}" data-act="promopick" data-w="${k}"><span class="wi">${ico({ type: 'gear', slot: 'weapon', cls: 'fighter', lvl: 26, rarity: 'green', wtype: k })}</span><b>${esc(w.name)}</b><small>${esc(w.desc || '')}</small></button>`).join('')}</div>` : '';
   $('pTabs').classList.add('hidden'); $('pTitle').innerHTML = `${gi('honor')} Promotion`;
   $('pBody').innerHTML = `<div class="promo"><div class="prc"><img src="${crestURL(s.cls)}" alt=""><i></i></div>
@@ -598,6 +599,29 @@ function renderPromotion() {
     ${promoSkills.length ? `<div class="sect">New skills unlocked</div><div class="prsk">${promoSkills.map((d) => `<span>${skillIconHtml({ ...d, cls: s.cls }, 'gi')} ${esc(d.name)}</span>`).join('')}</div>` : ''}
     ${W}
     <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promook">Become a ${esc(P.name || 'champion')}</button><button class="btn" data-act="back">Not yet</button></div></div>`;
+  $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
+}
+
+// second promotion: a permanent choice between two paths (each button promotes straight away)
+function renderPromotion2(P, Q) {
+  const s = G.s, tree = D.SKILL_TREES?.[s.cls] || [];
+  const hex = (c) => '#' + (c || 0xffd84a).toString(16).padStart(6, '0');
+  const card = (x) => {
+    const bonus = Object.entries(x.bonus || {}).map(([k, v]) => `<span class="rc"><b>+${v}</b> ${D.STAT_NAMES[k]}</span>`).join('');
+    const buffs = Object.entries(x.buffs || {}).map(([k, v]) => `<span class="rc"><b>+${v}${D.BUFFS[k]?.[3] ?? ''}</b> ${D.BUFFS[k]?.[0] || k}</span>`).join('');
+    const sk = tree.filter((d) => d.path === x.key).map((d) => `<span>${skillIconHtml({ ...d, cls: s.cls }, 'gi')} ${esc(d.name)} <small class="soft">Lv ${d.reqLvl}</small></span>`).join('');
+    return `<div class="p2path" style="border:1px solid ${hex(x.color)}88;border-radius:10px;padding:10px;margin:8px 0;background:${hex(x.color)}14">
+      <div class="prt" style="color:${hex(x.color)}">${esc(x.icon || '')} ${esc(x.name)}</div><p class="prd">${esc(x.desc)}</p>
+      <div class="qrew" style="border:0;justify-content:center">${bonus}${buffs}</div><div class="prsk">${sk}</div>
+      <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promopath" data-path="${x.key}">Become a ${esc(x.name)}</button></div></div>`;
+  };
+  $('pTabs').classList.add('hidden'); $('pTitle').innerHTML = `${gi('honor')} Second Promotion`;
+  $('pBody').innerHTML = `<div class="promo"><div class="prc"><img src="${crestURL(s.cls)}" alt=""><i></i></div>
+    <div class="prt"><small>${esc(D.classTitle(s))} → </small>Choose your path</div>
+    ${Q?.done ? `<div class="dlg">“${esc(Q.done)}”</div>` : ''}
+    <p class="prd"><b>This choice is permanent.</b> The other path's skills will be closed to you.</p>
+    ${P.paths.map(card).join('')}
+    <div class="row actrow" style="justify-content:center"><button class="btn" data-act="back">Not yet</button></div></div>`;
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
 
@@ -679,7 +703,7 @@ function pBag() {
 let skSel = null, skBranch = null;
 function pSkills() {
   if (!D.SKILL_TREES || !G.skillInfo) return pSkillsOld();
-  const s = G.s, cls = s.cls, tree = D.SKILL_TREES[cls] || [], branches = D.SKILL_BRANCHES?.[cls] || [{ key: undefined, name: 'Skills', color: '#e0b25a' }];
+  const s = G.s, cls = s.cls, tree = (D.SKILL_TREES[cls] || []).filter((d) => !d.path || !s.promoPath2 || d.path === s.promoPath2), branches = D.SKILL_BRANCHES?.[cls] || [{ key: undefined, name: 'Skills', color: '#e0b25a' }];
   if (!skBranch || !branches.some((b) => b.key === skBranch)) skBranch = branches[0].key;
   if (skSel && !tree.some((d) => d.id === skSel)) skSel = null;
   const rank = (id) => s.skills?.[id] || 0;
@@ -1249,6 +1273,7 @@ function act(a, d) {
     case 'accept': G.acceptQuest(d.id); renderPanel(); return;
     case 'turnin': if (D.QUESTS[d.id]?.reward?.promote) { showPromotion(d.id); return; } if (G.turnInQuest(d.id)) renderPanel(); return;
     case 'promopick': promoW = d.w; renderPromotion(); return;
+    case 'promopath': { const id = sub?.promo; sub = null; if (id) G.turnInQuest(id, { path: d.path }); renderPanel(); return; }
     case 'promook': { const id = sub?.promo; sub = null; if (id && G.turnInQuest(id, { wtype: promoW })) { renderPanel(); } else renderPanel(); return; }
     case 'abandon': G.abandonQuest(d.id); renderPanel(); return;
     case 'enhsel': G._enhSel = d.u; renderPanel(); return;

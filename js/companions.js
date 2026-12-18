@@ -104,7 +104,7 @@ export function compStats(role, lvl) {
   if (R.wtype === 'sword_shield' && genShield) equip.offhand = genShield({ lvl, rarity: 'green' }); // loot v2: separate shield
   Object.values(equip).forEach((it) => { if (it) it.plus = plus; });
   const alloc = {}; for (const [k, v] of Object.entries(R.alloc)) alloc[k] = v * (lvl - 1);
-  const s = computeStats({ cls, level: lvl, equip, alloc, promo: lvl > D.PROMO_CAP_LVL ? 1 : 0, skills: {} });
+  const s = computeStats({ cls, level: lvl, equip, alloc, promo: D.promoForLevel(lvl), skills: {} });
   return { maxHp: Math.round(s.maxHp * R.hpMul * CFG.hp()), def: Math.round(s.def * R.defMul), atk: s.atk, spell: s.spell, heal: s.heal, crit: s.crit, critDmg: s.critDmg, atkSpd: s.atkSpd,
     aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: R.range };
 }
