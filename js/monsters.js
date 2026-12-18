@@ -1729,6 +1729,214 @@ BUILD.ember_pylon = (ctx) => { // crystal obelisk that channels a beam to the bo
   return 3.4;
 };
 
+// =====================================================================
+// Lv60 dungeon bosses: Admiral Corvane (Drowned Bastion), Astrarch Veylith (Sunken Observatory),
+// Emberking Malzor (Throne of Ash). Same rig contract as the biped bosses (legL/legR/armL/armR/head pivots).
+// =====================================================================
+// ---------- Admiral Corvane, the Tidebound: drowned sea admiral, anchor in one hand, ghost-lantern in the other ----------
+BUILD.corvane = (ctx) => {
+  const { body, parts, def } = ctx, S = ctx.S, g = def.glow ?? 0x6affe0, PI = Math.PI;
+  const coat = tm(0xffffff, { map: plateTexM(0x173a48, 0xc8a24a, 'cv') }), coatS = tm(0x173a48, { side: DS }), coatD = tm(0x0e2630), cuff = tm(0x2a5a5a), gold = tm(0xc8a24a), goldD = tm(0x7a5a24), sash = tm(0x6a2226);
+  const skin = tm(0x7a9a8a), skinD = tm(0x40584e), boot = tm(0xffffff, { map: leatherTexM(0x2a1e18) }), iron = tm(0x3a4446), ironL = tm(0x6a7a7a), sock = tm(0x05100e);
+  const barn = tm(0xd8d4c4, { flat: true }), kelp = tm(0x2e6a3a, { side: DS }), kelpL = tm(0x5a9a4a), coral = tm(0xe07a6a), glowM = gl(g), core = tm(0x0a1a1a, { emissive: g, ei: 1.2, pulse: [0.35, 1.8] });
+  const barnacles = (par, x, y, z, n, spread, seed) => { const r = R(seed); for (let i = 0; i < n; i++) N(P(par, Q.cone(0.035 + r() * 0.025, 0.05, 6), barn, x + (r() - 0.5) * spread, y + (r() - 0.5) * spread, z + (r() - 0.5) * spread * 0.4, (r() - 0.5) * 1.2, 0, (r() - 0.5) * 1.2)); };
+  // legs: sea boots with wide turned cuffs over salt-stained breeches
+  for (const [l, s] of legsRig(ctx, 0.24, 1.0)) {
+    P(l, L([[0.15, -0.45], [0.18, -0.2], [0.17, 0.02]], 12), coatD);
+    P(l, L([[0.14, -0.94], [0.16, -0.7], [0.19, -0.5], [0.2, -0.42]], 12), boot);
+    P(l, Q.cyl(0.24, 0.2, 0.16, 12), boot, 0, -0.4, 0);
+    P(l, Q.rbox(0.24, 0.12, 0.38, 0.05), boot, 0, -0.95, 0.08);
+    barnacles(l, s * 0.05, -0.72, 0.15, 4, 0.18, 3 + s);
+  }
+  // greatcoat: open-fronted skirt with a tattered hem, kelp trailing from it
+  N(P(body, gk('cvcoat', () => { const gg = new THREE.LatheGeometry([[0.66, 0.16], [0.56, 0.5], [0.45, 0.85], [0.4, 1.08]].map(([r, y]) => new THREE.Vector2(r, y)), 22, 0.4, PI * 2 - 0.8); const p = gg.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.2) { const a = Math.atan2(p.getX(i), p.getZ(i)); p.setY(i, 0.16 + Math.max(0, Math.sin(a * 8)) * 0.14 + Math.max(0, Math.sin(a * 3 + 2)) * 0.08); } gg.computeVertexNormals(); return gg; }), coatS));
+  for (let i = 0; i < 7; i++) { const a = 0.7 + i * 0.75; N(P(body, clothGeo(0.1, 0.5 + (i % 3) * 0.2, 0.3, 0.02, 30 + i), kelp, Math.sin(a) * 0.6, 0.3, Math.cos(a) * 0.6, 0.1, a, 0)); }
+  P(body, L([[0.36, 0.95], [0.42, 1.2], [0.5, 1.48], [0.53, 1.68], [0.42, 1.86], [0.16, 1.95]], 18), coat);
+  for (const s of [-1, 1]) { P(body, Q.box(0.2, 0.62, 0.05), cuff, s * 0.17, 1.55, 0.46, -0.12, 0, s * 0.35); for (let i = 0; i < 4; i++) N(P(body, Q.sph(0.035, 8, 6), gold, s * 0.15, 1.18 + i * 0.13, 0.46 - i * 0.012)); }
+  P(body, Q.tor(0.47, 0.045, 5, 22), sash, 0, 1.38, 0.02, PI / 2 + 0.05, 0.45, 0, 1, 0.8, 1);
+  P(body, Q.tor(0.41, 0.05, 6, 20), boot, 0, 1.03, 0, PI / 2, 0, 0);
+  P(body, Q.rbox(0.2, 0.16, 0.06, 0.02), gold, 0, 1.03, 0.42); N(P(body, Q.tor(0.045, 0.012, 4, 10, PI), glowM, 0, 1.0, 0.455, 0, 0, PI)); N(P(body, Q.box(0.012, 0.09, 0.01), glowM, 0, 1.05, 0.455));
+  barnacles(body, 0.3, 1.5, 0.38, 7, 0.22, 7); barnacles(body, -0.25, 1.2, 0.4, 5, 0.2, 8);
+  P(body, Q.cyl(0.2, 0.24, 0.14, 12), cuff, 0, 1.94, 0); // high collar
+  N(P(body, clothGeo(1.0, 1.5, 0.28, 0.16, 21), coatS, 0, 1.75, -0.38, 0.12, 0, 0)); // coat tails
+  // arms: gold-fringed epaulettes, barnacle-crusted sleeves, big turned cuffs
+  for (const [arm, s] of armsRig(ctx, 0.6, 1.74)) {
+    P(arm, Q.sph(0.22, 14, 10), coat, s * 0.02, 0.02, 0, 0, 0, 0, 1.05, 0.9, 1);
+    P(arm, Q.cyl(0.25, 0.27, 0.06, 16), gold, s * 0.04, 0.2, 0, 0, 0, -s * 0.25);
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * PI * 2; N(P(arm, Q.cyl(0.018, 0.018, 0.16, 4), goldD, s * 0.04 + Math.cos(a) * 0.25, 0.1, Math.sin(a) * 0.25)); }
+    P(arm, Q.cap(0.12, 0.3, 10), coat, 0, -0.3, 0);
+    P(arm, Q.cap(0.11, 0.26, 10), coat, 0, -0.64, 0.02);
+    P(arm, Q.cyl(0.17, 0.14, 0.2, 12), cuff, 0, -0.78, 0.02); P(arm, Q.tor(0.16, 0.02, 4, 14), gold, 0, -0.7, 0.02, PI / 2, 0, 0);
+    P(arm, Q.sph(0.1, 10, 8), skin, 0, -0.95, 0.03, 0, 0, 0, 1, 1.1, 0.9);
+    if (s > 0) barnacles(arm, 0.08, 0.15, 0.12, 8, 0.25, 11); else for (let i = 0; i < 3; i++) P(arm, hornGeo(0.03, 0.22, 0.3, 0.2), coral, -0.12 + i * 0.06, 0.24, -0.05, -0.2, 0, 0.3 - i * 0.3);
+  }
+  // the anchor (right): ring, stock, shank with teal runes, curved arms and flukes
+  const w = weaponMount(parts.armR, -0.95);
+  P(w, Q.tor(0.13, 0.035, 6, 14), iron, 0, -0.06, 0, 0, PI / 2, 0);
+  P(w, Q.rbox(0.95, 0.09, 0.09, 0.03), ironL, 0, 0.3, 0); for (const s of [-1, 1]) P(w, Q.sph(0.07, 8, 6), iron, s * 0.48, 0.3, 0);
+  P(w, Q.cyl(0.07, 0.085, 1.8, 8), iron, 0, 1.15, 0);
+  for (let i = 0; i < 4; i++) N(P(w, Q.box(0.03, 0.12, 0.015), glowM, 0, 0.6 + i * 0.3, 0.085));
+  P(w, Q.tor(0.58, 0.08, 6, 18, PI), iron, 0, 1.45, 0);
+  for (const s of [-1, 1]) P(w, Q.cone(0.17, 0.4, 4), ironL, s * 0.6, 1.36, 0, 0, 0, PI - s * 0.45, 1, 1, 0.35);
+  P(w, Q.sph(0.1, 8, 6), iron, 0, 2.04, 0);
+  for (let i = 0; i < 5; i++) P(w, Q.tor(0.05, 0.015, 4, 8), ironL, 0.04 * (i % 2), -0.18 - i * 0.07, 0.02, 0, (i % 2) * PI / 2, 0);
+  N(P(w, clothGeo(0.12, 0.7, 0.3, 0.02, 41), kelp, 0.08, 1.9, 0.05));
+  // ghost-lantern on a chain (left)
+  const lan = grp(parts.armL, 0, -1.02, 0.08);
+  for (let i = 0; i < 3; i++) P(lan, Q.tor(0.04, 0.013, 4, 8), ironL, 0, -i * 0.07, 0, 0, (i % 2) * PI / 2, 0);
+  P(lan, Q.cone(0.17, 0.14, 6), iron, 0, -0.27, 0); P(lan, Q.cyl(0.13, 0.15, 0.05, 6), iron, 0, -0.62, 0);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2; P(lan, Q.cyl(0.012, 0.012, 0.3, 4), iron, Math.cos(a) * 0.14, -0.46, Math.sin(a) * 0.14); }
+  P(lan, Q.sph(0.09, 10, 8), core, 0, -0.45, 0);
+  N(P(lan, Q.sph(0.2, 10, 8), tm(g, { opacity: 0.22, add: true }), 0, -0.45, 0));
+  sparks(lan, 10, [0.5, 0.6, 0.5, 0, -0.75, 0], g, 0.13 * S, 51, 1.2);
+  // head: drowned face, kelp beard, bicorne storm-hat crusted with coral
+  const H = parts.head = pv(body, 0, 2.1, 0.04);
+  P(H, Q.sph(0.23, 16, 12), skin, 0, 0.02, 0, 0, 0, 0, 0.92, 1.02, 1);
+  P(H, Q.rbox(0.24, 0.12, 0.17, 0.05), skinD, 0, -0.12, 0.07);
+  for (const s of [-1, 1]) { N(P(H, Q.sph(0.06, 10, 8), sock, s * 0.085, 0.03, 0.17, 0, 0, 0, 1, 0.8, 0.6)); N(P(H, Q.sph(0.038, 8, 6), glowM, s * 0.085, 0.03, 0.2)); }
+  for (let i = 0; i < 7; i++) { const x = (i - 3) * 0.045; P(H, Q.cone(0.03, 0.24 + (i % 3) * 0.08, 5), kelpL, x, -0.28 - (i % 3) * 0.03, 0.13 - Math.abs(x) * 0.3, PI - 0.15, 0, x * 0.8); }
+  barnacles(H, 0.14, -0.02, 0.12, 4, 0.1, 13);
+  P(H, Q.cyl(0.24, 0.27, 0.12, 16), coatD, 0, 0.2, -0.01);
+  P(H, tubeGeo('cvhatL', [[0, 0.3, 0], [-0.32, 0.31, 0], [-0.56, 0.42, 0], [-0.68, 0.58, 0]], 0.2, 12, 10, 0.8), coatD, 0, 0, 0, 0, 0, 0, 1, 1, 0.55);
+  P(H, tubeGeo('cvhatR', [[0, 0.3, 0], [0.32, 0.31, 0], [0.56, 0.42, 0], [0.68, 0.58, 0]], 0.2, 12, 10, 0.8), coatD, 0, 0, 0, 0, 0, 0, 1, 1, 0.55);
+  P(H, Q.tor(0.2, 0.025, 4, 16, PI), gold, 0, 0.36, 0.08, 0, 0, 0, 1.6, 0.6, 1);
+  N(P(H, Q.ico(0.06, 0), glowM, 0, 0.38, 0.11));
+  for (let i = 0; i < 5; i++) P(H, hornGeo(0.025, 0.18 + (i % 2) * 0.1, 0.4, 0.2), coral, -0.3 + i * 0.15, 0.44 + Math.abs(i - 2) * 0.04, -0.03, -0.3, 0, (i - 2) * 0.3);
+  sparks(body, 22, [1.6, 2.4, 1.4, 0, 0.3, 0], g, 0.14 * S, 52, 0.25); // drifting drowned-light
+  sparks(body, 16, [2.4, 0.4, 2.4, 0, 0.0, 0], 0x9af8ff, 0.18 * S, 53, -0.2);
+  return 3.0;
+};
+
+// ---------- Astrarch Veylith: floating star-reader, orbiting astrolabe, crystal staff ----------
+const starClothTex = (base) => rep(paint(`mstarcloth${base}`, 128, 128, (x, w, h) => {
+  const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(darken(base, 0.7))); g.addColorStop(1, css(lighten(base, 0.12))); x.fillStyle = g; x.fillRect(0, 0, w, h); const r = R(73);
+  for (let i = 0; i < 70; i++) { const s = r() < 0.15 ? 2.2 : 1; x.fillStyle = r() < 0.3 ? '#fff0c0' : '#c8d8ff'; x.globalAlpha = 0.5 + r() * 0.5; x.fillRect(r() * w, r() * h, s, s); }
+  x.globalAlpha = 0.45; x.strokeStyle = '#c8d8ff'; x.lineWidth = 0.8; x.beginPath(); for (let i = 0; i < 5; i++) { const px = r() * w, py = r() * h; x.moveTo(px, py); x.lineTo(px + (r() - 0.5) * 40, py + (r() - 0.5) * 40); } x.stroke(); x.globalAlpha = 1;
+}));
+BUILD.veylith = (ctx) => {
+  const { body, parts, def } = ctx, S = ctx.S, g = def.glow ?? 0xb8c8ff, ac = def.accent ?? 0xfff0b0, PI = Math.PI;
+  const robe = tm(0xffffff, { map: starClothTex(0x2a2e6a), side: DS }), robeD = tm(0x14163a), mantle = tm(0xffffff, { map: starClothTex(0x3a3e8a), side: DS });
+  const gold = tm(0xe0c070), goldD = tm(0x8a6a2a), porc = tm(0xece6f2), sock = tm(0x0a0c1e), glowM = gl(g), star = gl(ac, 1.3);
+  const core = tm(0x1a2040, { emissive: g, ei: 1.2, pulse: [0.4, 1.4] }), crystal = tm(0x9ab0ff, { emissive: g, ei: 0.9, flat: true });
+  // hidden legs (keep the biped contract) and a trailing star-robe that never touches the floor
+  for (const [l] of legsRig(ctx, 0.16, 0.95)) { P(l, Q.cap(0.09, 0.5, 8), robeD, 0, -0.35, 0); P(l, Q.cone(0.08, 0.3, 6), gold, 0, -0.72, 0.04, PI, 0, 0); }
+  N(P(body, robeGeo('veyl', 0.7, 2.0, 0.3), robe));
+  for (const y of [0.62, 1.15]) P(body, Q.tor(y < 1 ? 0.6 : 0.47, 0.03, 5, 24), gold, 0, y, 0, PI / 2, 0, 0);
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * PI * 2; N(P(body, Q.box(0.04, 0.09, 0.02), star, Math.sin(a) * 0.61, 0.62, Math.cos(a) * 0.61, 0, a, 0)); }
+  P(body, L([[0.3, 1.3], [0.36, 1.5], [0.38, 1.7], [0.3, 1.88], [0.12, 1.98]], 16), robeD);
+  N(P(body, clothGeo(1.2, 1.6, 0.2, 0.25, 61), mantle, 0, 1.92, -0.2, 0.18, 0, 0));
+  // high crescent collar behind the head
+  P(body, Q.tor(0.5, 0.05, 6, 24, PI * 1.2), gold, 0, 2.15, -0.22, -0.25, 0, -0.1 * PI);
+  for (let i = 0; i < 7; i++) { const a = PI * (0.0 + i * 0.2) - 0.1 * PI; N(P(body, Q.sph(0.035, 6, 4), star, Math.cos(a) * 0.5, 2.15 + Math.sin(a) * 0.5 * Math.cos(0.25), -0.22 - Math.sin(a) * 0.5 * Math.sin(0.25))); }
+  P(body, Q.sph(0.12, 12, 10), core, 0, 1.6, 0.36); P(body, Q.tor(0.16, 0.025, 5, 18), gold, 0, 1.6, 0.35);
+  // orbiting astrolabe: two tilted rings with planets, spinning in opposite senses
+  for (const [sp, tilt, r, n] of [[0.5, 0.5, 1.15, 3], [-0.32, -0.75, 1.4, 2]]) {
+    const ring = pv(body, 0, 1.45, 0); ring.userData.spin = sp; const tg = grp(ring, 0, 0, 0, tilt, 0, tilt * 0.4);
+    P(tg, Q.tor(r, 0.03, 5, 40), gold, 0, 0, 0, PI / 2, 0, 0);
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * PI * 2; N(P(tg, Q.box(0.06, 0.02, 0.02), goldD, Math.cos(a) * r, 0, Math.sin(a) * r, 0, -a, 0)); }
+    for (let i = 0; i < n; i++) { const a = (i / n) * PI * 2 + tilt; P(tg, Q.sph(0.09 + i * 0.02, 10, 8), i % 2 ? crystal : core, Math.cos(a) * r, 0, Math.sin(a) * r); }
+  }
+  // arms in wide star-sleeves
+  for (const [arm, s] of armsRig(ctx, 0.46, 1.78)) {
+    P(arm, Q.sph(0.17, 12, 10), robeD, 0, 0, 0);
+    P(arm, Q.cap(0.09, 0.4, 8), robeD, 0, -0.3, 0);
+    N(P(arm, gk('veysleeve', () => { const gg = new THREE.LatheGeometry([[0.1, 0], [0.2, -0.3], [0.3, -0.55]].map(([r, y]) => new THREE.Vector2(r, y)), 14); gg.computeVertexNormals(); return gg; }), mantle, 0, -0.42, 0));
+    P(arm, Q.tor(0.29, 0.02, 4, 16), gold, 0, -0.96, 0, PI / 2, 0, 0);
+    P(arm, Q.sph(0.075, 10, 8), porc, 0, -0.9, 0.04);
+  }
+  // staff of the meridian (right): long gold shaft, crescent head cradling a star-crystal
+  const w = weaponMount(parts.armR, -0.9, PI / 2.6);
+  P(w, Q.cyl(0.035, 0.04, 2.8, 8), gold, 0, 0.6, 0);
+  P(w, Q.sph(0.06, 8, 6), goldD, 0, -0.8, 0);
+  P(w, Q.tor(0.26, 0.035, 5, 18, PI * 1.5), gold, 0, 2.15, 0, 0, 0, -PI * 0.25);
+  P(w, Q.ico(0.16, 0), crystal, 0, 2.15, 0, 0, 0, 0, 0.8, 1.5, 0.8);
+  N(P(w, Q.ico(0.3, 0), tm(g, { opacity: 0.22, add: true }), 0, 2.15, 0));
+  sparks(w, 12, [0.7, 0.7, 0.7, 0, 1.8, 0], ac, 0.13 * S, 61, 1.5);
+  // left palm: a small star held aloft
+  const orb = grp(parts.armL, 0, -1.12, 0.1); P(orb, Q.ico(0.1, 1), core); N(P(orb, Q.ico(0.18, 0), tm(ac, { opacity: 0.25, add: true })));
+  sparks(orb, 8, [0.4, 0.4, 0.4, 0, -0.2, 0], ac, 0.12 * S, 62, 2);
+  // head: porcelain mask with a single star-slit, veil, crown of rays
+  const H = parts.head = pv(body, 0, 2.17, 0.03);
+  P(H, Q.sph(0.21, 16, 12), porc, 0, 0.02, 0, 0, 0, 0, 0.9, 1.08, 0.95);
+  N(P(H, Q.box(0.035, 0.2, 0.02), star, 0, 0.04, 0.2)); N(P(H, Q.sph(0.03, 6, 4), glowM, 0, 0.16, 0.19));
+  for (const s of [-1, 1]) N(P(H, Q.box(0.1, 0.012, 0.01), sock, s * 0.09, 0.0, 0.18, 0, s * 0.35, s * 0.15));
+  P(H, Q.sph(0.25, 16, 10, 0, PI * 2, 0, PI * 0.55), robeD, 0, 0.04, -0.03, -0.2, 0, 0);
+  N(P(H, clothGeo(0.5, 0.9, 0.2, 0.15, 63), mantle, 0, 0.12, -0.18, 0.1, 0, 0));
+  for (let i = 0; i < 7; i++) { const a = (i - 3) * 0.32, len = 0.5 - Math.abs(i - 3) * 0.07; const sp = grp(H, Math.sin(a) * 0.2, 0.2, -0.02 + Math.cos(a) * 0.05, -0.15, 0, -a); P(sp, Q.cone(0.025, len, 4), gold, 0, len / 2, 0); N(P(sp, Q.ico(0.035, 0), star, 0, len + 0.02, 0)); }
+  sparks(body, 34, [2.8, 3.2, 2.8, 0, 0.2, 0], ac, 0.15 * S, 64, 0.35); // star motes
+  sparks(body, 20, [1.4, 1.0, 1.4, 0, 1.2, 0], g, 0.12 * S, 65, -0.6);
+  return 3.15;
+};
+
+// ---------- Emberking Malzor: hulking ember-crowned king in cracked magma plate, sun-thief's greatblade ----------
+BUILD.malzor = (ctx) => {
+  const { body, parts, def } = ctx, S = ctx.S, g = def.glow ?? 0xff6a1a, PI = Math.PI;
+  const plate = tm(0xffffff, { map: plateTexM(0x2a1a18, 0xc88a3a, 'mz') }), plateD = tm(0x1a100e), bronze = tm(0xc88a3a), bronzeD = tm(0x6a4220);
+  const magma = tm(0xffffff, { map: stoneTex(0x2a1c18, 13), emap: crackTex(13), emissive: g, ei: 1.2, flat: true }), obs = tm(0x161012, { flat: true });
+  const cape = tm(0x5a1214, { side: DS }), capeIn = tm(0x2a0a0a, { side: DS }), glowM = gl(g), gold = gl(0xffc04a, 1.2), sun = tm(0x442200, { emissive: 0xffb02a, ei: 1.25, pulse: [0.4, 1.6] });
+  const flame = tm(0xff7a1a, { opacity: 0.8, add: true }), flameHot = tm(0xffd070, { opacity: 0.85, add: true });
+  // legs: greaves over magma, spurred sabatons
+  for (const [l, s] of legsRig(ctx, 0.34, 1.05)) {
+    P(l, rockGeo(0.24, 80 + s, 1, 1, 1.5, 1), magma, 0, -0.25, 0);
+    P(l, Q.sph(0.17, 10, 8), bronze, 0, -0.52, 0.06); N(P(l, Q.cone(0.06, 0.2, 5), glowM, 0, -0.52, 0.22, PI / 2, 0, 0));
+    P(l, L([[0.18, -0.98], [0.21, -0.72], [0.19, -0.56]], 12), plate);
+    P(l, Q.rbox(0.3, 0.15, 0.46, 0.05), plateD, 0, -1.0, 0.09); P(l, hornGeo(0.05, 0.2, -0.4), bronze, 0, -0.98, 0.33, PI / 2, 0, 0);
+  }
+  // fauld and the long burnt royal cape
+  for (let i = 0; i < 9; i++) { const a = (i / 9) * PI * 2 + 0.2; if (Math.cos(a) < -0.6) continue; P(body, Q.rbox(0.32, 0.5, 0.07, 0.03), i % 2 ? plate : plateD, Math.sin(a) * 0.58, 0.88, Math.cos(a) * 0.58, 0.25, a, 0); }
+  P(body, Q.cyl(0.5, 0.56, 0.4, 16), magma, 0, 0.98, 0);
+  N(P(body, clothGeo(1.6, 2.3, 0.22, 0.3, 81), cape, 0, 2.35, -0.48, 0.14, 0, 0)); N(P(body, clothGeo(1.5, 2.2, 0.22, 0.28, 81), capeIn, 0, 2.33, -0.44, 0.14, 0, 0));
+  sparks(body, 14, [1.6, 0.6, 0.4, 0, 0.0, -0.75], g, 0.16 * S, 82, 0.2); // embers smouldering at the hem
+  // massive breastplate split by magma, the stolen sun burning in the chest
+  P(body, L([[0.5, 1.12], [0.64, 1.4], [0.76, 1.8], [0.74, 2.1], [0.56, 2.38], [0.24, 2.48]], 20), plate);
+  P(body, rockGeo(0.5, 84, 1, 1.25, 0.9, 0.7), magma, 0, 1.75, 0.34);
+  P(body, Q.cyl(0.25, 0.25, 0.08, 18), sun, 0, 1.85, 0.7, PI / 2 - 0.1, 0, 0);
+  P(body, Q.tor(0.27, 0.05, 6, 20), bronze, 0, 1.85, 0.72, -0.1, 0, 0);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * PI * 2, len = i % 2 ? 0.16 : 0.28; N(P(body, Q.cone(0.035, len, 4), gold, Math.cos(a) * (0.33 + len / 2), 1.85 + Math.sin(a) * (0.33 + len / 2), 0.7, -0.1, 0, a - PI / 2)); }
+  for (const y of [1.25, 2.2]) P(body, Q.tor(y < 2 ? 0.58 : 0.66, 0.045, 6, 22), bronze, 0, y, 0, PI / 2, 0, 0);
+  P(body, Q.tor(0.32, 0.07, 6, 18), plateD, 0, 2.45, 0, PI / 2, 0, 0); // gorget
+  // pauldrons: stacked obsidian plates with flame vents
+  for (const [arm, s] of armsRig(ctx, 0.92, 2.22)) {
+    for (let i = 0; i < 3; i++) P(arm, Q.sph(0.42 - i * 0.06, 16, 8, 0, PI * 2, 0, PI / 2), i % 2 ? plateD : plate, s * (0.04 + i * 0.05), 0.12 - i * 0.13, 0, 0, 0, -s * (0.25 + i * 0.15), 1.1, 0.85, 1.05);
+    P(arm, Q.tor(0.4, 0.035, 5, 18, PI), bronze, s * 0.05, 0.16, 0, 0, PI / 2, -s * 0.25);
+    for (let i = 0; i < 3; i++) { P(arm, hornGeo(0.07, 0.45 - i * 0.08, 0.5), obs, s * (0.12 + i * 0.12), 0.42 - i * 0.06, -0.1 + i * 0.08, -0.3, 0, -s * (0.35 + i * 0.25)); N(P(arm, Q.cone(0.06, 0.32, 5), flame, s * (0.12 + i * 0.12), 0.62 - i * 0.06, -0.06 + i * 0.08, 0, 0, -s * 0.2)); }
+    P(arm, rockGeo(0.17, 86 + s, 1, 1, 1.6, 1), magma, 0, -0.38, 0);
+    P(arm, Q.sph(0.15, 10, 8), bronze, 0, -0.66, 0);
+    P(arm, L([[0.15, -1.06], [0.19, -0.86], [0.16, -0.72]], 12), plate);
+    P(arm, Q.rbox(0.24, 0.22, 0.22, 0.06), plateD, 0, -1.14, 0.02);
+    for (let i = 0; i < 3; i++) P(arm, hornGeo(0.03, 0.14, 0.3), obs, (i - 1) * 0.07, -1.22, 0.12, 2.6, 0, 0);
+  }
+  // the Sun-thief's greatblade (right): blackened blade with a molten core, sun-ray guard
+  const w = grp(parts.armR, 0, -1.12, 0.04, PI / 2 + 0.4, 0, -0.3); // blade carried low and forward, point toward the ground
+  P(w, Q.cyl(0.05, 0.05, 0.6, 8), bronzeD, 0, 0.02, 0); P(w, Q.sph(0.09, 10, 8), sun, 0, -0.3, 0);
+  P(w, Q.rbox(0.8, 0.12, 0.16, 0.04), bronze, 0, 0.34, 0);
+  for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.35; P(w, Q.cone(0.05, 0.36, 4), bronze, Math.sin(a) * 0.36, 0.4 + Math.cos(a) * 0.12, 0, 0, 0, -a); }
+  P(w, Q.rbox(0.38, 2.3, 0.08, 0.025), plateD, 0, 1.6, 0);
+  N(P(w, Q.box(0.1, 2.1, 0.09), tm(0x331100, { emissive: 0xff8a2a, ei: 1.4, pulse: [0.3, 3] }), 0, 1.55, 0));
+  P(w, Q.cone(0.19, 0.5, 4), plateD, 0, 3.0, 0, 0, PI / 4, 0, 1.4, 1, 0.3);
+  for (let i = 0; i < 4; i++) N(P(w, Q.cone(0.07, 0.35, 5), i % 2 ? flame : flameHot, (i % 2 ? 0.2 : -0.2), 0.9 + i * 0.5, 0, 0, 0, i % 2 ? -0.3 : 0.3));
+  sparks(w, 18, [0.6, 2.8, 0.3, 0, 0.5, 0], g, 0.16 * S, 87, 0.3);
+  // left gauntlet cradles a fist of stolen fire
+  const fist = grp(parts.armL, 0, -1.32, 0.12); P(fist, Q.ico(0.12, 1), sun); N(P(fist, Q.ico(0.22, 0), tm(0xffa040, { opacity: 0.25, add: true })));
+  for (let i = 0; i < 3; i++) N(P(fist, Q.cone(0.05, 0.3, 5), flame, (i - 1) * 0.08, 0.15, 0, 0, 0, (i - 1) * 0.3));
+  sparks(fist, 10, [0.4, 0.8, 0.4, 0, 0.1, 0], 0xffb04a, 0.14 * S, 88, 1.4);
+  // head: faceless war-helm with a burning slit, crown of ember spikes and living flame
+  const H = parts.head = pv(body, 0, 2.62, 0.06);
+  P(H, Q.sph(0.27, 16, 12), plateD, 0, 0.06, 0, 0, 0, 0, 0.95, 1.12, 1.05);
+  P(H, Q.rbox(0.36, 0.2, 0.22, 0.06), plate, 0, -0.06, 0.1);
+  N(P(H, Q.box(0.28, 0.035, 0.05), gl(0xffe08a, 1.5), 0, 0.07, 0.27)); N(P(H, Q.box(0.035, 0.18, 0.05), glowM, 0, -0.04, 0.27));
+  P(H, Q.tor(0.27, 0.05, 6, 20), bronze, 0, 0.28, 0, PI / 2, 0, 0);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * PI * 2, len = i === 0 ? 0.6 : 0.32 + (i % 2) * 0.16, sp = grp(H, Math.sin(a) * 0.26, 0.3, Math.cos(a) * 0.26, Math.cos(a) * 0.2, 0, -Math.sin(a) * 0.2);
+    P(sp, Q.cone(0.05, len, 4), obs, 0, len / 2, 0); N(P(sp, Q.cone(0.03, len * 0.6, 4), gold, 0, len * 0.4, 0.02));
+    N(P(sp, Q.cone(0.06, 0.28 + (i % 3) * 0.08, 5), i % 2 ? flame : flameHot, 0, len + 0.08, 0));
+  }
+  N(P(H, Q.cone(0.2, 0.55, 7), flame, 0, 0.52, 0)); N(P(H, Q.cone(0.12, 0.4, 6), flameHot, 0, 0.5, 0));
+  sparks(H, 16, [0.7, 1.2, 0.7, 0, 0.4, 0], 0xffb04a, 0.16 * S, 89, 0.8);
+  sparks(body, 36, [3.2, 3.8, 2.4, 0, 0.3, 0], g, 0.17 * S, 90, 0.15);
+  return 3.4;
+};
+
 // ---------- dispatch / template / instancing ----------
 function pick(def) {
   const n = (def.name || '').toLowerCase();
@@ -1808,7 +2016,7 @@ export function buildMonster(def) {
 // st = {t, moving, atk (0..1 swing progress), hit (0..1 flinch), dead, deadT}. Pure math on existing bones; no allocation.
 const PI = Math.PI, sin = Math.sin, cos = Math.cos, abs = Math.abs, clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x), ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
 const BONE_KEYS = ['head', 'armL', 'armR', 'legL', 'legR', 'wingL', 'wingR', 'tail'];
-const GOLEMS = { golem: 1, vulkra: 1 }, TREES = { sapling: 1, grimmoss: 1 }, HEAVY = { golem: 1, vulkra: 1, troll: 1, snowmaul: 1, grimmoss: 1, sapling: 1, orc_brute: 1 };
+const GOLEMS = { golem: 1, vulkra: 1 }, TREES = { sapling: 1, grimmoss: 1 }, HEAVY = { golem: 1, vulkra: 1, troll: 1, snowmaul: 1, grimmoss: 1, sapling: 1, orc_brute: 1, malzor: 1 };
 const GHOSTS = { wisp: 1, wraith: 1, shade: 1, pixie: 1, thornpixie: 1, pixie_queen: 1 };
 function resetPose(P, B, S, bones) {
   B.position.set(0, 0, 0); B.rotation.set(0, 0, 0); B.scale.setScalar(S);
@@ -1976,15 +2184,19 @@ export function animateMonster(root, st) {
         case 'sapling': case 'grimmoss': B.rotation.z = sin(t * 0.8) * 0.045; B.rotation.x = sin(t * 0.55) * 0.025; if (P.head) { P.head.rotation.z = sin(t * 0.8 + 1) * 0.08; P.head.rotation.y = sin(t * 0.35) * 0.2; } P.armL.rotation.x = sin(t * 0.9) * 0.12; P.armR.rotation.x = sin(t * 0.9 + 2) * 0.12; P.armL.rotation.z = -0.08; P.armR.rotation.z = 0.08; break;
         case 'troll': B.rotation.x = 0.06; P.armL.rotation.x = sin(t * 1.4) * 0.18; P.armR.rotation.x = sin(t * 1.4 + 1.5) * 0.18; if (P.head) P.head.rotation.y = sin(t * 0.6) * 0.35; break;
         case 'snowmaul': { const beat = sin(t * 0.5) > 0.85; P.armL.rotation.x = beat ? -1.3 + abs(sin(t * 10)) * 0.4 : sin(t * 1.3) * 0.1; P.armR.rotation.x = beat ? -1.3 + abs(sin(t * 10 + 1.6)) * 0.4 : -sin(t * 1.3) * 0.1; P.armL.rotation.z = beat ? 0.6 : 0; P.armR.rotation.z = beat ? -0.6 : 0; if (P.head) P.head.rotation.x = beat ? -0.3 : br * 0.05; break; }
+        case 'corvane': B.rotation.z = sin(t * 0.9) * 0.05; B.rotation.x = sin(t * 0.6) * 0.02; P.armR.rotation.x = -0.25 + br * 0.03; P.armL.rotation.x = -0.5 + sin(t * 1.2) * 0.06; P.armL.rotation.z = -0.15; if (P.head) P.head.rotation.y = sin(t * 0.4) * 0.35; break;
+        case 'veylith': P.armR.rotation.x = -0.35 + br * 0.04; P.armL.rotation.x = -0.9 + sin(t * 1.3) * 0.1; P.armL.rotation.z = -0.35; if (P.head) { P.head.rotation.x = -0.1 + sin(t * 0.5) * 0.05; P.head.rotation.y = sin(t * 0.3) * 0.3; } P.legL.rotation.x = 0.12; P.legR.rotation.x = -0.05; break;
+        case 'malzor': B.scale.set(S * (1 + 0.02 * br), S * (1 + 0.012 * br), S * (1 + 0.02 * br)); B.rotation.x = 0.04; P.armR.rotation.x = -0.2 + br * 0.03; P.armL.rotation.x = -0.35; P.armL.rotation.z = -0.15; if (P.head) P.head.rotation.y = sin(t * 0.35) * 0.25; break;
         case 'hollowfrost': B.position.y = 0.12 + sin(t * 1.4) * 0.07; P.armL.rotation.x = -0.75 + sin(t * 1.4) * 0.1; P.armL.rotation.z = -0.25; P.armR.rotation.x = -0.2 + br * 0.04; if (P.head) { P.head.rotation.y = sin(t * 0.35) * 0.35; P.head.rotation.x = sin(t * 0.7) * 0.05; } P.legL.rotation.x = 0.08; P.legR.rotation.x = -0.08; break;
       }
       if (P.wingL) { const fl = sin(t * 16) * 0.35; P.wingL.rotation.z = fl; P.wingR.rotation.z = -fl; }
+      if (sty === 'veylith') { B.position.y = 0.35 + sin(t * 1.3) * 0.12; if (mv) { P.legL.rotation.x *= 0.3; P.legR.rotation.x *= 0.3; B.rotation.x = 0.12; } } // she never touches the floor
       // attacks
       if (p > 0) {
         if (GOLEMS[sty] || sty === 'snowmaul' || sty === 'grimmoss' || sty === 'orc_brute') { // two-arm overhead slam
           const a = -2.7 * hold + 0.4 * sk; P.armL.rotation.x = a; P.armR.rotation.x = a; P.armL.rotation.z = -0.2 * hold; P.armR.rotation.z = 0.2 * hold;
           B.rotation.x = -0.18 * hold + 0.28 * sk; B.position.y += 0.08 * hold - 0.06 * sk; if (P.head) P.head.rotation.x = -0.3 * hold + 0.3 * sk;
-        } else if (sty === 'orc_shaman') { // raise the staff, then thrust the spell forward
+        } else if (sty === 'orc_shaman' || sty === 'veylith') { // raise the staff, then thrust the spell forward
           P.armR.rotation.x = -2.6 * hold - 1.3 * sk; P.armL.rotation.x = -1.6 * hold - 1.0 * sk; P.armL.rotation.z = -0.5 * hold; B.rotation.x = -0.15 * hold + 0.15 * sk; B.rotation.z = 0; if (P.head) P.head.rotation.x = -0.3 * hold + 0.1 * sk;
         } else if (sty === 'bandit_archer') { // draw, aim, loose
           const aim = p < A ? ease(p / A) : 1 - k2;
@@ -2000,9 +2212,10 @@ export function animateMonster(root, st) {
           P.armR.rotation.x = -0.4 + 0.7 * hold - 1.2 * sk; B.position.z = 0.3 * sk; B.position.y += 0.2 * sin(clamp01(f) * PI); B.rotation.x = 0.2 * sk;
         } else if (sty === 'troll') { // club swing
           P.armR.rotation.x = -2.6 * hold + 0.5 * sk; P.armR.rotation.z = 0.4 * hold; B.rotation.y = 0.35 * hold - 0.4 * sk; B.rotation.x = 0.06 - 0.1 * hold + 0.25 * sk;
-        } else if (sty === 'hollowfrost') { // huge wind-up, then a ground-shaking cleave
+        } else if (sty === 'hollowfrost' || sty === 'corvane' || sty === 'malzor') { // huge wind-up, then a ground-shaking cleave
+          const by = sty === 'hollowfrost' ? 0.12 : 0;
           P.armR.rotation.x = -2.9 * hold + 0.7 * sk; P.armR.rotation.z = 0.5 * hold; P.armL.rotation.x = -1.4 * hold - 0.4 * sk; P.armL.rotation.z = -0.6 * hold;
-          B.rotation.x = -0.22 * hold + 0.35 * sk; B.rotation.y = 0.35 * hold - 0.2 * sk; B.position.y = 0.12 + 0.35 * hold - 0.15 * sk; if (P.head) P.head.rotation.x = -0.35 * hold + 0.25 * sk;
+          B.rotation.x = -0.22 * hold + 0.35 * sk; B.rotation.y = 0.35 * hold - 0.2 * sk; B.position.y = by + 0.35 * hold - 0.15 * sk; if (P.head) P.head.rotation.x = -0.35 * hold + 0.25 * sk;
         } else { // overhead chop (skeleton, knight, thrall, sapling)
           P.armR.rotation.x = -2.5 * hold + 0.5 * sk; P.armR.rotation.z = 0.25 * hold; if (P.armL) P.armL.rotation.x = -0.3 * hold;
           B.rotation.x = -0.12 * hold + 0.2 * sk; B.rotation.y = 0.2 * hold - 0.15 * sk; if (P.head) P.head.rotation.x = -0.15 * hold + 0.15 * sk;

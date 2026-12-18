@@ -48,7 +48,7 @@ const MONSTERSC7 = {
   ashguard: { name: 'Ashen Throneguard', model: 'biped', helm: true, blade: true, color: 0x3a2a26, accent: 0xff8a3a, scale: 1.25, glow: 0xff8a3a },
   cinderpriest: { name: 'Cinder Hierophant', model: 'biped', kind: 'orc_shaman', hood: true, color: 0x5a1a14, accent: 0xffc84a, scale: 1.1, ranged: true, glow: 0xffa83a },
   livingcinder: { name: 'Living Cinder', model: 'blob', color: 0x3a1a10, accent: 0xff7a1a, scale: 1.2, glow: 0xff5a1a },
-  malzor: { name: 'Emberking Malzor', model: 'biped', boss: true, blade: true, helm: true, color: 0x2a1410, accent: 0xffa83a, scale: 2.5, glow: 0xff6a1a },
+  malzor: { name: 'Emberking Malzor', model: 'malzor', boss: true, color: 0x2a1410, accent: 0xffa83a, scale: 2.5, glow: 0xff6a1a },
 };
 
 // ---------- NPCs ----------
