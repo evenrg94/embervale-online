@@ -832,6 +832,7 @@ function clearZone() {
 }
 G.loadZone = (key, at) => {
   const prev = G.s.zone;
+  if (ENC && prev !== key) encEnd(false, 'You left the area');
   if (AP && AP.mode !== 'quest' && !AP.sellTrip && prev !== key) stopAutoPlay('zone', 'Auto-play off (left the area)');
   G.dismount?.();
   clearZone();
@@ -957,7 +958,9 @@ G.objText = (id, i) => {
   else if (o.t === 'boss') t = `Defeat ${D.MONSTERS[o.m].name}`;
   else if (o.t === 'rival') t = 'Rivals defeated on the Warfront';
   else if (o.t === 'goto') t = `Explore ${o.label || 'the marked spot'} (${D.ZONES[o.zone].name})`;
-  return { t, p: Math.min(p, n), n, done, simple: o.t === 'talk' || o.t === 'boss' || o.t === 'goto' };
+  else if (o.t === 'escort') { const E = ENC && ENC.id === id && ENC.i === i ? ENC : null; t = `Escort ${o.who || 'the traveller'} to ${o.label || 'safety'}${E ? ` · ${Math.round(E.prog * 100)}% · HP ${Math.max(0, Math.round(E.hp / E.maxHp * 100))}%` : ''}`; }
+  else if (o.t === 'defend' || o.t === 'survive') { const E = ENC && ENC.id === id && ENC.i === i ? ENC : null; t = `${o.t === 'defend' ? 'Defend' : 'Survive at'} ${o.label || 'the marked spot'}${E ? ` · wave ${E.wave}/${E.waves.length}${o.t === 'defend' ? ` · ward ${Math.max(0, Math.round(E.hp / E.maxHp * 100))}%` : ''}` : ` (${o.waves.length} waves)`}`; }
+  return { t, p: Math.min(p, n), n, done, simple: o.t === 'talk' || o.t === 'boss' || o.t === 'goto' || ENC_T.has(o.t) };
 };
 G.npcQuestState = (npc) => {
   const s = G.s;
@@ -1832,6 +1835,105 @@ function malzorAbility(e) {
   if (e.ashen) { e.abilT = rand(3, 4.5); if (roll >= 0.3) meteor(p.pos.clone(), 3, 1.9); }
 }
 
+// ================= QUEST ENCOUNTERS (Lv60 expansion): escort · defend · survive =================
+// objective formats (zone + spot; waves = [[mobKey, lvl, count], ...] groups per wave):
+//   {t:'escort', zone, from:[x,z], to:[x,z], path?:[[x,z],...], who:'Name', label, ambush:[{at:0.35, g:[[k,lv,n]]}, ...], look?}
+//   {t:'defend', zone, x, z, r, label, waves:[[[k,lv,n]], ...]}   (an object with HP at the spot; waves march on it)
+//   {t:'survive', zone, x, z, r, label, waves:[[[k,lv,n]], ...], every?:22}  (stay inside the ring until every wave is beaten)
+let ENC = null, encCd = 0;
+const ENC_T = new Set(['escort', 'defend', 'survive']);
+G.encounter = () => ENC && { type: ENC.o.t, id: ENC.id, wave: ENC.wave, waves: ENC.waves?.length || 0, hp: ENC.hp, maxHp: ENC.maxHp, prog: ENC.prog || 0 };
+const encSpot = (o) => (o.t === 'escort' ? { x: o.from[0], z: o.from[1] } : { x: o.x, z: o.z });
+function encSpawn(groups, cx, cz, ringR, mode) {
+  const out = [];
+  for (const [k, lv, n] of groups) for (let j = 0; j < n; j++) {
+    const a = Math.random() * Math.PI * 2; let x = cx + Math.cos(a) * ringR, z = cz + Math.sin(a) * ringR;
+    if (!world.walkable(x, z)) { x = cx + Math.cos(a) * ringR * 0.6; z = cz + Math.sin(a) * ringR * 0.6; }
+    const e = spawnMob(k, lv, { x, z, r: 1.2 }, { respawn: 1e9 }); e.summoned = true; e.enc = true; e.pos.set(x, groundY(x, z), z);
+    if (mode === 'march') { e.home = { x: cx, z: cz, r: 2.5 }; e.returning = true; } else aggroOn(e, false);
+    burst(e.pos, 0x8a6aff, 10, 4, 0.2); out.push(e);
+  }
+  return out;
+}
+function encProp(o, color) { // the escorted traveller / defended object
+  let mesh;
+  if (o.t === 'escort') mesh = buildHumanoid({ top: o.look?.robe ?? 0x6a5a3a, pants: 0x3a2a1a, hair: o.look?.hair ?? 0x3a2a1a, hood: o.look?.hood, robe: true, trim: o.look?.trim ?? 0xc8a040 });
+  else { mesh = new THREE.Group(); const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.9, 0), mat(color, { emissive: color, ei: 1.1 })); c.scale.set(0.8, 1.8, 0.8); c.position.y = 2.4; mesh.add(c);
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 1.2, 8), mat(0x6a6a72)); b.position.y = 0.6; mesh.add(b); mesh.userData.crystal = c; }
+  const sp = encSpot(o); mesh.position.set(sp.x, groundY(sp.x, sp.z), sp.z);
+  const plate = nameplate(o.t === 'escort' ? o.who || 'Traveller' : o.label || 'Ward', '#8fe8ff', o.t === 'escort' ? 'Escort' : 'Defend'); plate.position.y = o.t === 'escort' ? 3.2 : 4.6; mesh.add(plate);
+  scene.add(mesh); return mesh;
+}
+function encStart(id, i, o) {
+  const sp = encSpot(o);
+  ENC = { id, i, o, t: 0, wave: 0, mobs: [], hitT: 0, nextT: 0, sp, prog: 0 };
+  if (o.t === 'escort') {
+    ENC.path = [o.from, ...(o.path || []), o.to]; ENC.seg = 0; ENC.maxHp = ENC.hp = Math.round(G.st.maxHp * (o.hpMul || 1.6)); ENC.mesh = encProp(o); ENC.amb = (o.ambush || []).map((a) => ({ ...a, done: false }));
+    ENC.len = ENC.path.slice(1).reduce((n, q, k) => n + Math.hypot(q[0] - ENC.path[k][0], q[1] - ENC.path[k][1]), 0); ENC.walked = 0;
+    G.toast(`🛡️ Escort <b>${o.who || 'the traveller'}</b> to ${o.label || 'safety'}. Stay close!`);
+  } else {
+    ENC.waves = o.waves; ENC.maxHp = ENC.hp = o.t === 'defend' ? Math.round(G.st.maxHp * (o.hpMul || 2.2)) : 0;
+    if (o.t === 'defend') ENC.mesh = encProp(o, 0x6ad8ff);
+    { const R0 = o.r || 12, rm = new THREE.Mesh(new THREE.RingGeometry(R0 - 0.35, R0, 64), new THREE.MeshBasicMaterial({ color: o.t === 'defend' ? 0x6ad8ff : 0xff8a4a, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+      rm.rotation.x = -Math.PI / 2; rm.position.set(sp.x, groundY(sp.x, sp.z) + 0.15, sp.z); scene.add(rm); ENC.ring = rm; }
+    G.toast(o.t === 'defend' ? `🛡️ Defend <b>${o.label || 'the ward'}</b>: ${o.waves.length} waves are coming!` : `⚔️ Survive ${o.waves.length} waves. Don't leave the ring!`);
+    ENC.nextT = 3;
+  }
+  if (AP && AP.mode === 'hunt') stopAutoPlay('enc', null);
+  track('enc_start', { q: id, type: o.t, lvl: G.s.level });
+}
+function encEnd(win, why) {
+  const E = ENC; if (!E) return; ENC = null; encCd = now() + 8;
+  for (const m of E.mobs) if (!m.dead) { m.dead = true; m.deadT = 99; m.hp = 0; m.mesh.visible = false; }
+  if (E.mesh) { scene.remove(E.mesh); } if (E.ring) { scene.remove(E.ring); E.ring.geometry.dispose(); }
+  if (win) { const a = G.s.quests.active[E.id]; if (a) { a.p[E.i] = 1; G.toast(`${E.o.t === 'escort' ? 'Escort' : E.o.t === 'defend' ? 'Defense' : 'Survival'} complete!`); if (G.questReady(E.id)) G.log(`<span style="color:#6fd86a">✔ ${Q[E.id].name} ready to turn in</span>`); questChanged(); } pillar(G.p.pos, 0x8fe8ff, 6); }
+  else G.toast(`❌ ${why || 'Failed'}: return to ${E.o.label || 'the spot'} to try again.`);
+  track('enc_end', { q: E.id, type: E.o.t, win: !!win, why: why || null, t: Math.round(E.t) });
+}
+function encWaveSpawn(E) { const g = E.waves[E.wave]; E.mobs.push(...encSpawn(g, E.sp.x, E.sp.z, (E.o.r || 12) + (E.o.t === 'defend' ? 14 : 8), E.o.t === 'defend' ? 'march' : 'aggro')); E.wave++; G.toast(`Wave ${E.wave} / ${E.waves.length}`); }
+function encTick(dt) {
+  const s = G.s; if (!s) return;
+  if (!ENC) {
+    if (now() < encCd) return;
+    for (const [id] of Object.entries(s.quests.active)) {
+      const q = Q[id]; if (!q) continue; const i = q.obj.findIndex((o, k) => questObjProgress(id, k) < (o.n || 1)); if (i < 0) continue;
+      const o = q.obj[i]; if (!ENC_T.has(o.t) || o.zone !== s.zone || G.p.dead) continue;
+      const sp = encSpot(o); if (Math.hypot(G.p.pos.x - sp.x, G.p.pos.z - sp.z) < (o.t === 'escort' ? 6 : o.r || 12)) { encStart(id, i, o); break; }
+    }
+    return;
+  }
+  const E = ENC, o = E.o, p = G.p; E.t += dt; E.mobs = E.mobs.filter((m) => !m.dead || m.deadT < 3);
+  const alive = E.mobs.filter((m) => !m.dead);
+  if (p.dead) return encEnd(false, 'You fell');
+  if (!G.s.quests.active[E.id]) return encEnd(false, 'Quest abandoned');
+  if (o.t === 'escort') {
+    const m = E.mesh, tgt = E.path[E.seg + 1], dx = tgt[0] - m.position.x, dz = tgt[1] - m.position.z, L = Math.hypot(dx, dz);
+    const near = Math.hypot(p.pos.x - m.position.x, p.pos.z - m.position.z) < 14, fight = alive.some((x) => Math.hypot(x.pos.x - m.position.x, x.pos.z - m.position.z) < 9);
+    if (near && !fight && L > 0.3) { const st = Math.min(L, 3.0 * dt); m.position.x += dx / L * st; m.position.z += dz / L * st; m.position.y = groundY(m.position.x, m.position.z); m.rotation.y = Math.atan2(dx, dz); E.walked += st; animateProc(m, 'walk', E.t); }
+    else animateProc(m, 'idle', E.t);
+    if (L <= 0.3) { E.seg++; if (E.seg >= E.path.length - 1) return encEnd(true); }
+    E.prog = Math.min(1, E.walked / Math.max(1, E.len));
+    for (const a of E.amb) if (!a.done && E.prog >= a.at) { a.done = true; const ang = m.rotation.y; E.mobs.push(...encSpawn(a.g, m.position.x + Math.sin(ang) * 10, m.position.z + Math.cos(ang) * 10, 4, 'aggro')); G.toast('⚠️ Ambush!'); }
+    if (Math.hypot(p.pos.x - m.position.x, p.pos.z - m.position.z) > 60) return encEnd(false, `${o.who || 'The traveller'} was left behind`);
+  } else {
+    if (o.t === 'survive' && Math.hypot(p.pos.x - E.sp.x, p.pos.z - E.sp.z) > (o.r || 12) + 10) return encEnd(false, 'You fled the ring');
+    if (o.t === 'defend' && E.mesh) { const c = E.mesh.userData.crystal; c.rotation.y += dt; c.material.emissiveIntensity = 0.6 + 0.6 * (E.hp / E.maxHp); }
+    E.nextT -= dt;
+    const due = E.wave < E.waves.length && (E.nextT <= 0 && (!alive.length || (o.t === 'survive' && E.nextT <= -(o.every || 22))));
+    if (due) { encWaveSpawn(E); E.nextT = 4; }
+    if (E.wave >= E.waves.length && !alive.length && E.nextT <= 0) return encEnd(true);
+  }
+  // escort / ward take hits from encounter monsters standing next to them
+  if (E.mesh && (E.hitT -= dt) <= 0) {
+    E.hitT = 1.2; const mp = E.mesh.position;
+    for (const m of alive) if (Math.hypot(m.pos.x - mp.x, m.pos.z - mp.z) < 3.8 && (m.target !== 'player' || Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z) > 4)) {
+      const d = Math.round(m.st.dmg * 0.55); E.hp -= d; floater(new THREE.Vector3(mp.x, mp.y + 2.4, mp.z), String(d), 'hurt'); }
+    if (E.hp <= 0) return encEnd(false, o.t === 'escort' ? `${o.who || 'The traveller'} has fallen` : `${o.label || 'The ward'} was destroyed`);
+  }
+}
+G.encFail = () => encEnd(false, 'Stopped');
+G._enc = () => ENC; // tests
+
 // ================= TARGETING =================
 // Tab / mobile button: hostile targets within 30u, enemies attacking you first, then in front of the camera, then by distance.
 let cycleCache = { ids: [], t: 0 };
@@ -1929,6 +2031,7 @@ G.questDest = (id) => {
   if (o.t === 'kill') return o.m === '*' ? mobDest(null, NPC_ZONE[q.giver]) : mobDest([o.m]);
   if (o.t === 'collect') return mobDest(o.from);
   if (o.t === 'boss') return bossDest(o.m);
+  if (ENC_T.has(o.t)) { const sp = ENC?.mesh && ENC.id === id ? { x: ENC.mesh.position.x, z: ENC.mesh.position.z } : encSpot(o); return { zone: o.zone, x: sp.x, z: sp.z, stopR: 3, label: o.label || D.ZONES[o.zone].name }; }
   if (o.t === 'rival') return { zone: 'warfront', x: 0, z: -15, stopR: 10, label: 'Rivals · The Warfront' };
   return null;
 };
@@ -2765,6 +2868,7 @@ function objTask(id) {
   if (o.t === 'talk') return npcTask(o.npc, `Talking to ${D.NPCS[o.npc].name}`, () => questEvent('talk', o.npc), id);
   if (o.t === 'goto' && gateSkip(o.zone)) return gateSkip(o.zone);
   if (o.t === 'goto') return { key, zone: o.zone, x: o.x, z: o.z, r: Math.max(2, (o.r || 8) * 0.5), step: `Exploring ${o.label || D.ZONES[o.zone].name}`, quest: id };
+  if (ENC_T.has(o.t)) { if (gateSkip(o.zone)) return gateSkip(o.zone); const sp = ENC?.mesh && ENC.id === id ? { x: ENC.mesh.position.x, z: ENC.mesh.position.z } : encSpot(o); return { key: key + (ENC ? ':' + Math.round(ENC.t / 3) : ''), zone: o.zone, x: sp.x, z: sp.z, r: 3, step: `${o.t === 'escort' ? 'Escorting' : o.t === 'defend' ? 'Defending' : 'Surviving'} · ${o.label || D.ZONES[o.zone].name}`, quest: id }; }
   if (o.t === 'rival') return { skip: 'pvp' };
   if (o.t === 'boss') {
     const d = bossDest(o.m); if (!d) return { skip: 'none' };
@@ -3074,7 +3178,7 @@ function tick() {
   for (let i = G.timers.length - 1; i >= 0; i--) { const tm = G.timers[i]; tm.t -= dt; if (tm.t <= 0) { G.timers.splice(i, 1); tm.fn(); } }
   // buffs
   const tn = now();
-  blessTick();
+  blessTick(); encTick(dt);
   if (G.buffs.length) { const before = G.buffs.length; G.buffs = G.buffs.filter((b) => b.until > tn); if (before !== G.buffs.length) UI.renderBuffs(); }
   // regen
   if (!p.dead) {

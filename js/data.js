@@ -1,6 +1,7 @@
 import { installLv60, SKILLS60 } from './data60.js';
 import { installC7 } from './data_c7.js';
 import { installC6 } from './data_c6.js';
+import { installEnc } from './data_enc.js';
 // Embervale Online — game data. Everything tunable lives here.
 // Level 60 expansion: the cap is a live setting (admin knob levelCap, 35-60). Content and tables run to CONTENT_MAX_LVL.
 // Released in steps (45 -> 52 -> 60); this default is the next release's cap.
@@ -957,6 +958,7 @@ JEWEL_SETS.hoard = { name: "Vyrnax's Hoard", pieces: ['necklace', 'earring', 'ri
 installLv60({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
 installC6({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
 installC7({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
+installEnc({ QUESTS, qx });
 // world map with the Lv60 lands: the original continent fills the left ~60%, the Sunward Reaches (Ch5-7) the east
 { const NEW = { solspire: [0.71, 0.36], stormbreak: [0.73, 0.6], thornwild: [0.84, 0.72], bastion: [0.95, 0.86], glasswind: [0.84, 0.46], observatory: [0.95, 0.56], starfall: [0.9, 0.26], voidscar: [0.74, 0.12], ashthrone: [0.9, 0.06] };
   for (const k of Object.keys(ZONE_MAP_POS)) if (!NEW[k]) ZONE_MAP_POS[k] = [+(0.04 + ZONE_MAP_POS[k][0] * 0.56).toFixed(3), ZONE_MAP_POS[k][1]];
