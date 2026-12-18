@@ -1289,7 +1289,7 @@ export const MONSTER_KINDS = {
   bandit_captain: { name: 'Bandit Captain', model: 'bandit_captain', color: 0x6a1e24, accent: 0xd4a440, scale: 1.12, elite: true, attack: 'melee' },
 };
 export const KIND_ALIAS = { pixie_thorn: 'thornpixie', thorn_pixie: 'thornpixie', pixie: 'pixie_sprite', cutthroat: 'bandit_cutthroat', captain: 'bandit_captain' };
-const KIND_STYLE = { vyrnax: 'vyrnax', ember_spawn: 'drake', ember_pylon: 'pylon', orc_grunt: 'orc', orc_shaman: 'orc_shaman', orc_brute: 'orc_brute', pixie_sprite: 'pixie', thornpixie: 'thornpixie', pixie_queen: 'pixie_queen', bandit_cutthroat: 'bandit', bandit_archer: 'bandit_archer', bandit_captain: 'captain' };
+const KIND_STYLE = { vyrnax: 'vyrnax', ember_spawn: 'drake', ember_pylon: 'pylon', orc_grunt: 'orc', orc_shaman: 'orc_shaman', orc_brute: 'orc_brute', pixie_sprite: 'pixie', thornpixie: 'thornpixie', pixie_queen: 'pixie_queen', bandit_cutthroat: 'bandit', bandit_archer: 'bandit_archer', bandit_captain: 'captain', gladiator: 'captain', colossus: 'golem' };
 const GOLD = () => tm(0xe8b84a), GOLDGLOW = () => tm(0x6a4a10, { emissive: 0xffc84a, ei: 0.5 });
 
 // ---- orcs ----
@@ -1727,6 +1727,115 @@ BUILD.ember_pylon = (ctx) => { // crystal obelisk that channels a beam to the bo
   N(P(B, gk('pylbeam2', () => { const gg = new THREE.CylinderGeometry(0.05, 0.05, 1, 6, 1, true); gg.rotateX(PI / 2); gg.translate(0, 0, 0.5); return gg; }), tm(0x442200, { emissive: 0xffe8b0, ei: 1.6 })));
   sparks(body, 16, [1.6, 2.8, 1.6, 0, 0.6, 0], g, 0.16 * ctx.S, 103, 0.7);
   return 3.4;
+};
+
+// ---------- RAID 2: The Sunken Colosseum (js/colosseum.js) — gladiators, beasts, the Siege Colossus, Lanista Varok ----------
+// One parametric gladiator rig (def.gear: 'net' | 'trident' | 'whip' | 'twin' | 'lanista') + a construct for the Colossus.
+const scaleMailTex = (base) => rep(paint(`mscale2${base}`, 64, 64, (x, w, h) => { x.fillStyle = css(darken(base, 0.7)); x.fillRect(0, 0, w, h); for (let r = 0; r < 9; r++) for (let i = 0; i < 9; i++) { x.fillStyle = css(r % 2 ? base : lighten(base, 0.1)); x.beginPath(); x.arc(i * 8 + (r % 2) * 4, r * 8, 4.5, 0, Math.PI); x.fill(); } }));
+function tideHelm(H, m, crest, visor, s = 1) { // rounded galea with a fin crest and a grilled visor (original design)
+  P(H, Q.sph(0.29 * s, 16, 12, 0, PI * 2, 0, PI * 0.62), m, 0, 0.02, -0.01);
+  P(H, Q.tor(0.285 * s, 0.03, 4, 18), m, 0, -0.02, 0, PI / 2, 0, 0);
+  P(H, shapeGeo('fincrest', [[0, 0], [0.12, 0.16], [0.02, 0.36], [-0.28, 0.42], [-0.5, 0.2], [-0.36, 0.06]], false), crest, 0.012, 0.18, 0.1, 0, -PI / 2, 0, s, s, s);
+  for (let i = -2; i <= 2; i++) N(P(H, Q.box(0.012, 0.2, 0.02), visor, i * 0.045, -0.04, 0.27 * s));
+  P(H, Q.rbox(0.26, 0.03, 0.03, 0.01), visor, 0, 0.06, 0.27 * s); P(H, Q.rbox(0.26, 0.03, 0.03, 0.01), visor, 0, -0.14, 0.26 * s);
+  for (const k of [-1, 1]) P(H, Q.rbox(0.05, 0.2, 0.16, 0.02), m, k * 0.27 * s, -0.08, 0.06);
+}
+BUILD.gladiator = (ctx) => {
+  const { body, parts, def } = ctx, gear = def.gear || 'trident', acc = def.accent ?? 0x2ab8a8, g = def.glow ?? acc;
+  const bronze = tm(0xc89a4a), bronzeD = tm(0x8a6a34), steel = tm(0xd8dee4), steelD = tm(0x6a7078), accM = tm(acc), accS = tm(acc, { side: DS }), glowM = gl(g, 1.2);
+  const lanista = gear === 'lanista', twin = gear === 'twin';
+  const o = humanBase(ctx, { skin: def.skin ?? 0xc89070, hair: def.hair ?? 0x2a1a12, iris: 0x2a2a2a, pants: lanista ? 0x2a1a1a : 0x4a3424, torso: tm(lanista ? darken(def.color, 0.9) : 0xffffff, lanista ? {} : { map: leatherTexM(def.color) }), sleeve: tm(def.skin ?? 0xc89070), noHair: true, cuff: true, bootM: tm(0x3a2a1a), glove: tm(0x3a2a1a) });
+  // subligaculum belt + hanging leather strips (pteruges)
+  P(body, Q.tor(0.31, 0.05, 5, 18), bronzeD, 0, 1.02, 0, PI / 2, 0, 0);
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * PI * 2; N(P(body, Q.rbox(0.09, 0.32, 0.025, 0.01), i % 2 ? accM : tm(0x5a3a22), Math.sin(a) * 0.3, 0.84, Math.cos(a) * 0.3, 0.08, a, 0)); }
+  if (lanista) { // heavy muscled cuirass, gold laurel, crimson cloak
+    P(body, L([[0.29, 1.0], [0.33, 1.2], [0.38, 1.42], [0.37, 1.55], [0.27, 1.67], [0.12, 1.74]], 18), tm(0xffffff, { map: scaleMailTex(def.color) }));
+    P(body, Q.sph(0.2, 12, 8), tm(def.color), -0.12, 1.43, 0.24, 0, 0, 0, 1, 0.8, 0.5); P(body, Q.sph(0.2, 12, 8), tm(def.color), 0.12, 1.43, 0.24, 0, 0, 0, 1, 0.8, 0.5);
+    N(P(body, clothGeo(0.9, 1.35, 0.15, 0.12, 61), tm(0x8a1a1a, { side: DS }), 0, 1.66, -0.3, 0.12, 0, 0));
+    for (const s of [-1, 1]) { const arm = parts[s < 0 ? 'armL' : 'armR']; P(arm, Q.sph(0.19, 12, 8, 0, PI * 2, 0, PI / 2), GOLD(), 0, 0.02, 0, 0, 0, -s * 0.3, 1.15, 0.8, 1.1); for (let i = 0; i < 3; i++) P(arm, Q.tor(0.11 - i * 0.004, 0.025, 4, 12), GOLD(), 0, -0.36 - i * 0.07, 0, PI / 2, 0, 0); }
+  } else { // bare chest with a leather shoulder harness; manica (segmented arm guard) on the weapon arm
+    seg(body, [-0.26, 1.62, 0.18], [0.24, 1.05, 0.26], 0.03, 0.03, tm(0x5a3a22), 5); seg(body, [-0.26, 1.62, -0.18], [0.24, 1.05, -0.26], 0.03, 0.03, tm(0x5a3a22), 5);
+    for (let i = 0; i < 5; i++) P(parts.armR, Q.cyl(0.1 - i * 0.004, 0.105 - i * 0.004, 0.07, 10), i % 2 ? steelD : steel, 0, -0.05 - i * 0.09, 0);
+    P(parts.armR, Q.sph(0.17, 12, 8, 0, PI * 2, 0, PI / 2), bronze, 0.02, 0.04, 0, 0, 0, -0.35, 1.1, 0.7, 1); // galerus shoulder plate
+    for (let i = 0; i < 3; i++) P(parts.legL, Q.cyl(0.13, 0.13, 0.06, 10), bronzeD, 0, -0.5 - i * 0.1, 0); // greave wraps
+  }
+  // helmets
+  if (lanista) { P(o.H, Q.sph(0.27, 16, 12, 0, PI * 2, 0, PI * 0.5), tm(0x8a1a1a), 0, 0.03, -0.02); for (let i = 0; i < 9; i++) { const a = -1.2 + i * 0.3; P(o.H, Q.cone(0.035, 0.16, 4), GOLD(), Math.sin(a) * 0.25, 0.16 + Math.cos(a) * 0.02, Math.cos(a) * 0.12 - 0.05, -0.3, 0, -a * 0.6); } // laurel
+    P(o.H, Q.tor(0.255, 0.02, 4, 18), GOLD(), 0, 0.12, -0.02, PI / 2 - 0.15, 0, 0); for (const s of [-1, 1]) P(o.H, hornGeo(0.025, 0.12, -0.5), tm(0x3a2a20), s * 0.04, -0.12, 0.22, 0, 0, s * 1.8); }
+  else if (twin) { // mirror mask: a smooth half-light, half-dark face plate
+    P(o.H, Q.sph(0.265, 16, 12), tm(def.hair ?? 0x1a1a1a), 0, 0.02, -0.03, 0, 0, 0, 1, 1, 0.95);
+    P(o.H, Q.sph(0.262, 14, 10, 0, PI, 0, PI), tm(0xf0f0f4), 0, 0, 0.02, 0, -PI / 2, 0, 1, 1, 0.9); P(o.H, Q.sph(0.262, 14, 10, 0, PI, 0, PI), tm(0x1a1a22), 0, 0, 0.02, 0, PI / 2, 0, 1, 1, 0.9);
+    for (const s of [-1, 1]) N(P(o.H, Q.sph(0.035, 8, 6), glowM, s * 0.09, 0.02, 0.25, 0, 0, 0, 1.6, 0.6, 0.5));
+    N(P(body, clothGeo(0.5, 1.1, 0.25, 0.15, 63), accS, 0, 1.68, -0.26, 0.1, 0, 0)); }
+  else if (gear === 'whip') { P(o.H, Q.sph(0.27, 16, 12, 0, PI * 2, 0, PI * 0.55), tm(0xffffff, { map: furTex(0x6a5a44) }), 0, 0.02, -0.02); for (const s of [-1, 1]) P(o.H, tubeGeo('orrunhorn' + s, [[s * 0.2, 0.12, 0], [s * 0.38, 0.24, -0.05], [s * 0.44, 0.46, 0.05]], 0.06, 10, 6, 0.9), tm(0xe8dcc0));
+    N(P(body, clothGeo(0.95, 0.75, 0.3, 0.2, 64), tm(0xffffff, { map: furTex(0x7a6448), side: DS }), 0, 1.75, -0.22, 0.2, 0, 0)); P(body, Q.sph(0.34, 14, 8, 0, PI * 2, 0, PI / 2), tm(0xffffff, { map: furTex(0x7a6448) }), 0, 1.6, 0, 0, 0, 0, 1.25, 0.6, 1);
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) N(P(body, Q.cone(0.03, 0.12, 4), tm(0xf0e8d8), s * (0.16 + i * 0.05), 1.45 - i * 0.02, 0.32, 0.4, 0, 0)); }
+  else tideHelm(o.H, steel, accS, steelD);
+  // weapons
+  const w = weaponMount(parts.armR, -0.66), wl = weaponMount(parts.armL, -0.66);
+  const wood = tm(0x6a4a2e);
+  if (gear === 'trident' || lanista) { // long haft, three barbed tines (lanista: a war-spear with a gold-socketed leaf blade)
+    P(w, Q.cyl(0.032, 0.032, 2.5, 6), lanista ? tm(0x2a1a14) : wood, 0, 0.55, 0);
+    if (lanista) { P(w, gk('leafblade', () => { const gg = new THREE.ConeGeometry(0.12, 0.7, 4, 1); gg.scale(1, 1, 0.3); return gg; }), steel, 0, 2.1, 0); P(w, Q.cyl(0.05, 0.04, 0.16, 8), GOLD(), 0, 1.72, 0); N(P(w, Q.sph(0.04, 6, 4), glowM, 0, 1.68, 0.05)); }
+    else { P(w, Q.rbox(0.36, 0.05, 0.05, 0.02), steel, 0, 1.8, 0); for (const x of [-0.16, 0, 0.16]) { P(w, Q.cone(0.035, x ? 0.34 : 0.44, 5), steel, x, 2.0 + (x ? 0 : 0.05), 0); } }
+  }
+  if (gear === 'net') { // weighted net (left) + short sica (right)
+    const net = grp(parts.armL, 0, -0.68, 0.15);
+    const nm = tm(0xd8c8a0, { side: DS });
+    for (let i = -3; i <= 3; i++) { N(P(net, Q.box(0.8, 0.012, 0.014), nm, 0, -0.02, i * 0.11)); N(P(net, Q.box(0.014, 0.012, 0.8), nm, i * 0.11, -0.02, 0)); }
+    P(net, gk('netsag', () => { const gg = new THREE.SphereGeometry(0.4, 10, 6, 0, PI * 2, PI * 0.55, PI * 0.45); return gg; }), tm(0xc8b890, { opacity: 0.55, side: DS }), 0, 0.05, 0);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; P(net, Q.sph(0.045, 6, 4), steelD, Math.cos(a) * 0.38, -0.12, Math.sin(a) * 0.38); }
+    P(w, hornGeo(0.05, 0.55, 0.35), steel, 0, 0.1, 0, 0, 0, 0, 1, 1, 0.3); P(w, Q.cyl(0.024, 0.024, 0.14, 6), tm(0x2a1a12), 0, -0.03, 0);
+  }
+  if (gear === 'trident') { const sh = grp(parts.armL, 0.08, -0.45, 0.1, 0, PI / 2, 0); P(sh, Q.cyl(0.32, 0.32, 0.05, 16), bronze, 0, 0, 0, 0, 0, PI / 2); P(sh, Q.sph(0.07, 8, 6), steel, 0.04, 0, 0); P(sh, Q.tor(0.3, 0.025, 4, 16), accM, 0.02, 0, 0, 0, PI / 2, 0); }
+  if (gear === 'whip') { // coiled whip + hooked goad
+    P(w, tubeGeo('whipc', [[0, 0, 0], [0.1, 0.3, 0.05], [-0.1, 0.55, 0.1], [0.15, 0.75, -0.05], [0.05, 1.05, 0.2]], 0.025, 24, 5, 0.6), tm(0x4a2a1a)); P(w, Q.cyl(0.035, 0.03, 0.25, 6), tm(0x2a1a12), 0, -0.05, 0);
+    P(wl, Q.cyl(0.025, 0.025, 1.0, 6), wood, 0, 0.3, 0); P(wl, hornGeo(0.035, 0.3, 0.8), steel, 0, 0.78, 0, 0, 0, 0);
+  }
+  if (twin) for (const [m, s] of [[w, 1], [wl, -1]]) { P(m, tubeGeo('duelblade' + s, [[0, 0.05, 0], [0.04 * s, 0.45, 0], [0.16 * s, 0.85, 0], [0.32 * s, 1.1, 0]], 0.045, 14, 4, 0.85), steel); P(m, Q.rbox(0.18, 0.04, 0.05, 0.015), accM, 0, 0.04, 0); N(P(m, tubeGeo('duelglow' + s, [[0.02 * s, 0.1, 0.03], [0.06 * s, 0.5, 0.03], [0.17 * s, 0.86, 0.03]], 0.012, 10, 3, 0.5), glowM)); }
+  if (lanista) { // chain coiled around the off arm (Chain Pull), hook at the end
+    for (let i = 0; i < 7; i++) N(P(parts.armL, Q.tor(0.06, 0.018, 4, 8), steelD, Math.sin(i) * 0.05, -0.2 - i * 0.07, 0.11, i % 2 ? PI / 2 : 0, 0, 0));
+    P(wl, hornGeo(0.04, 0.22, 0.9), steel, 0, 0.05, 0);
+    sparks(body, 12, [1.2, 2.2, 1.2, 0, 1.2, 0], g, 0.1 * ctx.S, 131, 0.4);
+  }
+  if (gear === 'net' || gear === 'trident') sparks(body, 6, [0.8, 1.5, 0.8, 0, 1.0, 0], 0x7ae8ff, 0.08 * ctx.S, 133, 0.5); // dripping seawater glints
+  return lanista ? 2.6 : 2.5;
+};
+BUILD.colossus = (ctx) => { // the Siege Colossus: a bronze-and-stone war engine on stumpy legs, twin shoulder cannons, furnace heart
+  const { body, parts, def } = ctx, g = def.glow ?? 0xffa040;
+  const stone = tm(0xffffff, { map: stoneTex(def.color, 23), flat: true }), bronze = tm(0xffffff, { map: plateTexM(0xb08a4a, 0x6a4a24, 'col') }), bronzeD = tm(0x5a4228), iron = tm(0x3a3c42), glowM = gl(g, 1.3), core = tm(0x111111, { emissive: g, ei: 1.2, pulse: [0.35, 2.4] }), teal = tm(def.accent ?? 0x2a9a8a);
+  // hull: barrel chest of riveted bronze over a stone base
+  P(body, rockGeo(0.62, 71, 1, 1.4, 0.6, 1.1), stone, 0, 1.05, 0);
+  P(body, Q.cyl(0.85, 0.7, 1.1, 12), bronze, 0, 1.85, 0);
+  P(body, Q.sph(0.85, 14, 8, 0, PI * 2, 0, PI / 2), bronze, 0, 2.38, 0, 0, 0, 0, 1, 0.55, 1);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * PI * 2; N(P(body, Q.sph(0.045, 6, 4), iron, Math.cos(a) * 0.86, 2.3, Math.sin(a) * 0.86)); N(P(body, Q.sph(0.045, 6, 4), iron, Math.cos(a) * 0.72, 1.35, Math.sin(a) * 0.72)); }
+  P(body, Q.tor(0.36, 0.07, 6, 16), bronzeD, 0, 1.9, 0.72); P(body, Q.cyl(0.3, 0.3, 0.12, 14), core, 0, 1.9, 0.74, PI / 2, 0, 0);
+  for (let i = 0; i < 4; i++) N(P(body, Q.box(0.04, 0.42, 0.04), iron, -0.18 + i * 0.12, 1.9, 0.82)); // furnace grille
+  P(body, Q.rbox(1.6, 0.18, 0.4, 0.05), teal, 0, 1.45, 0.3, 0, 0, 0); // seaweed-green sash plate (sunken patina)
+  // head: low sensor dome with a visor slit
+  const H = parts.head = pv(body, 0, 2.6, 0.2);
+  P(H, Q.sph(0.38, 14, 10, 0, PI * 2, 0, PI / 2), bronze, 0, 0, 0); P(H, Q.cyl(0.4, 0.42, 0.14, 14), bronzeD, 0, 0, 0);
+  N(P(H, Q.rbox(0.5, 0.06, 0.05, 0.02), glowM, 0, 0.12, 0.34)); P(H, Q.cone(0.06, 0.4, 6), iron, 0, 0.5, 0);
+  // shoulder cannons (the rotating cannon arcs fire from these)
+  for (const s of [-1, 1]) {
+    const C0 = pv(body, s * 1.05, 2.55, 0, s < 0 ? 'cannonL' : 'cannonR');
+    P(C0, Q.sph(0.35, 12, 10), bronzeD); P(C0, Q.cyl(0.24, 0.3, 1.5, 12), iron, 0, 0.1, 0.6, PI / 2, 0, 0); P(C0, Q.tor(0.26, 0.06, 6, 14), bronze, 0, 0.1, 1.35);
+    N(P(C0, Q.cyl(0.18, 0.18, 0.05, 12), glowM, 0, 0.1, 1.38, PI / 2, 0, 0));
+    for (let i = 0; i < 3; i++) P(C0, Q.tor(0.27, 0.035, 4, 12), bronze, 0, 0.1, 0.2 + i * 0.35);
+  }
+  // arms: piston arms ending in ram-fists
+  for (const [arm, s] of armsRig(ctx, 1.0, 2.05)) {
+    P(arm, Q.sph(0.32, 12, 10), bronzeD, 0, 0, 0); seg(arm, [0, 0, 0], [s * 0.05, -0.8, 0.05], 0.2, 0.17, iron, 10);
+    seg(arm, [s * 0.05, -0.8, 0.05], [0, -1.35, 0.1], 0.13, 0.13, bronze, 8); P(arm, Q.cyl(0.08, 0.08, 0.7, 8), tm(0xc8ccd0), s * 0.18, -0.95, 0.05);
+    P(arm, Q.rbox(0.55, 0.55, 0.55, 0.12), stone, 0, -1.6, 0.1); for (let i = 0; i < 4; i++) N(P(arm, Q.cone(0.06, 0.18, 4), iron, (i % 2 ? 0.16 : -0.16), -1.6 + (i > 1 ? 0.16 : -0.16), 0.4, PI / 2, 0, 0));
+  }
+  // legs: stumpy pillars with clawed bronze feet
+  for (const [l, s] of legsRig(ctx, 0.5, 0.82)) { P(l, Q.cyl(0.32, 0.38, 0.7, 10), stone, 0, -0.3, 0); P(l, Q.rbox(0.7, 0.24, 0.9, 0.08), bronzeD, 0, -0.72, 0.12); for (let i = 0; i < 3; i++) N(P(l, Q.cone(0.06, 0.2, 4), iron, (i - 1) * 0.2, -0.72, 0.6, PI / 2, 0, 0)); }
+  // barnacles + dripping weed: it was dragged up from the flooded undercroft
+  for (let i = 0; i < 9; i++) { const a = i * 2.1; N(P(body, Q.cone(0.06, 0.1, 5), tm(0xd8d0c0), Math.cos(a) * 0.82, 1.5 + (i % 3) * 0.3, Math.sin(a) * 0.82)); }
+  for (let i = 0; i < 5; i++) N(P(body, Q.box(0.04, 0.4 + (i % 2) * 0.2, 0.02), teal, -0.6 + i * 0.3, 1.1, 0.75));
+  sparks(body, 14, [1.6, 1.4, 1.2, 0, 2.2, 0], g, 0.14 * ctx.S, 141, 0.4);
+  return 3.2;
 };
 
 // ---------- dispatch / template / instancing ----------

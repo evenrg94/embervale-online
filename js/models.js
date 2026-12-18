@@ -2346,6 +2346,7 @@ const MOUNT_DEF = {
   stormstrider: { base: 'frostwolf', fur: 0x3a5a78, back: 0x1e2e44, accent: 0x7ae8ff, blanket: 0x1a6a8a, trim: 0xd8f4ff },
   sunmane: { base: 'emberhorse', fur: 0xf4ead0, back: 0xd8b46a, accent: 0xffd84a, blanket: 0xe8a020, trim: 0xfff2b0 },
   ashwing: { base: 'fluffbird', fur: 0x3a2a3e, back: 0x1a1020, accent: 0xff5a2a, blanket: 0x6a1a2a, trim: 0xffb04a },
+  tidecharger: { base: 'emberhorse', fur: 0x2a6a78, back: 0x143a48, accent: 0x7affe8, blanket: 0xd8b04a, trim: 0xfff2b0 }, // Sunken Colosseum raid mount (1% from the weekly chest)
 };
 export function buildMount(kind = 'emberhorse', tier = 0) {
   const D = MOUNT_DEF[kind] || MOUNT_DEF.emberhorse; kind = MOUNT_DEF[kind] ? (D.base || kind) : 'emberhorse'; tier = Math.max(0, Math.min(2, tier | 0));
