@@ -1836,6 +1836,7 @@ BUILD.colossus = (ctx) => { // the Siege Colossus: a bronze-and-stone war engine
   for (let i = 0; i < 5; i++) N(P(body, Q.box(0.04, 0.4 + (i % 2) * 0.2, 0.02), teal, -0.6 + i * 0.3, 1.1, 0.75));
   sparks(body, 14, [1.6, 1.4, 1.2, 0, 2.2, 0], g, 0.14 * ctx.S, 141, 0.4);
   return 3.2;
+};
 // =====================================================================
 // Lv60 dungeon bosses: Admiral Corvane (Drowned Bastion), Astrarch Veylith (Sunken Observatory),
 // Emberking Malzor (Throne of Ash). Same rig contract as the biped bosses (legL/legR/armL/armR/head pivots).
