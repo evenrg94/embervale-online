@@ -75,10 +75,25 @@ export const units = () => [G.p, ...comps()].filter(Boolean);
 export const unitName = (u) => (u === G.p ? G.s.name : u.name);
 const st0 = (u) => (u === G.p ? G.st : u.st);
 
+// Bane mirrors the hiring hero's level (owner 12-17: until multiplayer is live; knob baneMirrorLevel=0 restores his real level).
+// His gear keeps its rarity, rolls and enhancement; item stats/armor/damage scale with the item-power curve (lvl*6+10), points with level.
+export const legendLevel = (sn) => (knob('baneMirrorLevel', 1) && G.s?.level ? G.s.level : sn?.level || 35);
+function mirrorLevel(sn, lvl) {
+  const from = sn.level || 35, f = (lvl * 6 + 10) / (from * 6 + 10), fp = (lvl - 1) / Math.max(1, from - 1);
+  for (const it of Object.values(sn.equip || {})) {
+    if (!it) continue; it.lvl = Math.max(1, Math.round((it.lvl || from) + lvl - from));
+    for (const k of Object.keys(it.stats || {})) it.stats[k] = Math.round(it.stats[k] * f);
+    for (const k of ['armor', 'dmg', 'block']) if (typeof it[k] === 'number' && k !== 'block') it[k] = Math.round(it[k] * f);
+    if (it.roll) for (const k of Object.keys(it.roll)) it.roll[k] = it.roll[k].map((v) => Math.round(v * f));
+  }
+  for (const k of Object.keys(sn.alloc || {})) sn.alloc[k] = Math.round(sn.alloc[k] * fp);
+  sn.level = lvl;
+}
 // ---------- stats: hero formula with set-quality gear (PvP bracket kit + green weapon, +gearPlus) ----------
 export function compStats(role, lvl) {
   if (ROLES[role]?.legend) { // exact hero: his own gear, points and skills (formulas/knobs of this build apply)
     const sn = JSON.parse(JSON.stringify(legendSnap(ROLES[role].legend))); for (const it of Object.values(sn.equip || {})) if (it) migrateEnh(it);
+    if (lvl && lvl !== sn.level) mirrorLevel(sn, lvl);
     const s = computeStats(sn);
     return { maxHp: s.maxHp, def: s.def, atk: s.atk, spell: s.spell, heal: s.heal, crit: s.crit, critDmg: s.critDmg, atkSpd: s.atkSpd, aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: ROLES[role].range, res: s.res };
   }
@@ -149,7 +164,7 @@ export function spawn(m) {
   if (comps().some((c) => c.role === m.role)) return null;
   const R = ROLES[m.role], seed = [...m.name].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) >>> 0;
   if (R.raidOnly && G.s.zone !== 'caldera') return null; // legends only fight in the raid; they wait at the caldera camp
-  const sn = R.legend ? legendSnap(R.legend) : null, lvl = sn ? sn.level || 35 : G.s.level;
+  const sn = R.legend ? legendSnap(R.legend) : null, lvl = sn ? legendLevel(sn) : G.s.level;
   if (R.legend) refreshLegend(R.legend);
   const st = compStats(m.role, lvl);
   const mesh = I.buildHero(sn && I.heroLook ? { ...I.heroLook(sn), promo: sn.promo || 0, wtype: sn.equip?.weapon?.wtype || R.wtype, outline: G.settings?.quality !== 'low' } : compLook(m.role, seed));
