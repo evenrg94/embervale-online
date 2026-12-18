@@ -891,123 +891,164 @@ function shardlight(type, tier, A, M, X) {
   return null;
 }
 // ---------- STYLE-REFERENCE LINES (owner ref 2026-12-18, style direction only; every design here is original) ----------
-// Chunky faceted low-poly (flat shading), crooked leather-wrapped hafts, bone white / worn leather / steel grey / frost blue.
-// 'bone' = BONECALLER (tribal bone, tusk, claw, antler) · 'rime' = RIMEWARD (frost runes, ice crystal, crescent steel).
+// Chunky faceted low-poly (flat shading), crooked gnarled hafts with wraps + crossing straps, bone white with stained ends,
+// worn leather, steel grey, frost blue. 'bone' = BONECALLER (tribal bone, tusk, claw, antler) · 'rime' = RIMEWARD (frost runes, ice, crescent steel).
+const refMats = new Map();
+function refMat(key, mk) { if (!refMats.has(key)) { const m = mk(); m.userData.shared = true; refMats.set(key, m); } return refMats.get(key); }
+function boneTexR(dark) { // bone white with warm-grey mottling, darker stained ends (v = 0 / 1) and hairline cracks
+  return paint(`refbone${dark}`, 64, 128, (x, w, h) => {
+    const g = x.createLinearGradient(0, 0, 0, h), b = dark ? ['#8a7a62', '#cfc6b4', '#ddd6c8', '#cfc6b4', '#7a6a52'] : ['#a89878', '#e6e0d4', '#f1ede5', '#e6e0d4', '#9a8a6e'];
+    [0, 0.18, 0.5, 0.82, 1].forEach((s, i) => g.addColorStop(s, b[i])); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    const r = rng(dark ? 41 : 17); for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(110,96,80,${r() * 0.12})`; x.fillRect(r() * w, r() * h, 4 + r() * 10, 2 + r() * 6); }
+    x.strokeStyle = 'rgba(70,58,44,0.55)'; x.lineWidth = 1; for (let i = 0; i < 4; i++) { let px = r() * w, py = r() * h; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 4; k++) { px += (r() - 0.5) * 10; py += 5 + r() * 8; x.lineTo(px, py); } x.stroke(); }
+  });
+}
+function leatherTexR() { return paint('refleather', 64, 64, (x, w, h) => { x.fillStyle = '#6a4a30'; x.fillRect(0, 0, w, h); const r = rng(5); for (let i = 0; i < 50; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '30,18,8' : '160,120,80'},${r() * 0.18})`; x.fillRect(r() * w, r() * h, 3 + r() * 8, 2); } x.strokeStyle = '#d8c8a0'; x.setLineDash([3, 3]); x.beginPath(); x.moveTo(0, 6); x.lineTo(w, 6); x.moveTo(0, h - 6); x.lineTo(w, h - 6); x.stroke(); }); }
+function woodTexR() { return paint('refwood', 32, 128, (x, w, h) => { const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, '#5a4030'); g.addColorStop(0.5, '#86664a'); g.addColorStop(1, '#5a4030'); x.fillStyle = g; x.fillRect(0, 0, w, h); const r = rng(9); x.strokeStyle = 'rgba(40,26,16,0.5)'; for (let i = 0; i < 9; i++) { const px = r() * w; x.beginPath(); x.moveTo(px, 0); x.bezierCurveTo(px + 4, h * 0.3, px - 4, h * 0.6, px + (r() - 0.5) * 6, h); x.stroke(); } }); }
 function refLineWeapon(line, type, A, X) {
   const F = (c, o = {}) => mat(c, { std: true, flat: true, rough: 0.85, ...o });
-  const bone = F(0xf4f2ec), boneD = F(0xd6d0c4), leath = F(0x6e4c32), leathD = F(0x4a3222), wood = F(0x7a5a40), steel = mat(0xc4cad2, { metal: true, flat: true, metalness: 0.35, rough: 0.45 });
-  const frost = F(0x5ac8f0, { emissive: 0x1a7ad0, ei: 0.35 }), ice = mat(0xd8f8ff, { std: true, flat: true, emissive: 0x4ac8ff, ei: 1.1, rough: 0.2 }), gem = mat(0x8ae8ff, { std: true, flat: true, emissive: 0x3ab8ff, ei: 1.6 });
-  const B = line === 'bone', wrapM = B ? leath : frost;
-  // crooked faceted haft from y0 to y1 with a gentle wobble; returns x(y) so parts can sit on it
-  const haft = (y0, y1, r, wob = 0.03, m = wood) => { const pts = []; for (let i = 0; i <= 5; i++) { const t = i / 5; pts.push([Math.sin(t * 7.3 + 1) * wob * (0.4 + t), y0 + (y1 - y0) * t, Math.cos(t * 5.1) * wob * 0.4]); } A(m, strandGeo(pts, r, r * 0.82, 1, 5, 10)); return (y) => { const t = (y - y0) / (y1 - y0); return Math.sin(t * 7.3 + 1) * wob * (0.4 + t); }; };
-  const wraps = (xf, ys, r, m = wrapM) => ys.forEach((y, i) => A(m, C.cyl(r * 1.3, r * 1.25, 0.055, 5), [xf(y), y, 0], [0.25 * (i % 2 ? 1 : -1), i * 0.7, 0.2 * (i % 2 ? -1 : 1)]));
-  const cap = (xf, y, r, m = steel) => A(m, C.cyl(r * 1.25, r * 1.1, 0.06, 6), [xf(y), y, 0]);
+  const SM = (k, tex) => refMat(k, () => new THREE.MeshStandardMaterial({ map: tex, flatShading: true, roughness: 0.82, metalness: 0 }));
+  const bone = SM('bone', boneTexR(false)), boneD = SM('boneD', boneTexR(true)), leath = SM('leath', leatherTexR()), wood = SM('wood', woodTexR()), leathD = F(0x3e2a1c);
+  const steel = mat(0xc4cad2, { metal: true, flat: true, metalness: 0.35, rough: 0.42 }), steelL = mat(0xe6eaf0, { metal: true, flat: true, metalness: 0.3, rough: 0.3 }), steelD = mat(0x6a707a, { metal: true, flat: true, metalness: 0.4, rough: 0.5 });
+  const frost = F(0x5ac8f0, { emissive: 0x1a7ad0, ei: 0.35 }), ice = mat(0xe0faff, { std: true, flat: true, emissive: 0x4ac8ff, ei: 0.9, rough: 0.15 }), gem = mat(0x8ae8ff, { std: true, flat: true, emissive: 0x3ab8ff, ei: 1.6 }), rune = mat(0xbff4ff, { std: true, emissive: 0x4ad8ff, ei: 2.0 });
+  const B = line === 'bone', wrapM = B ? leath : frost, strapM = B ? leathD : leath;
+  const haft = (y0, y1, r, wob = 0.03, m = wood, kink = 0.45) => { // crooked, gnarled, faceted
+    const xs = (t) => Math.sin(t * 7.3 + 1) * wob * (0.4 + t) + (t > kink ? (t - kink) * wob * 1.6 : 0);
+    const pts = []; for (let i = 0; i <= 7; i++) { const t = i / 7; pts.push([xs(t), y0 + (y1 - y0) * t, Math.cos(t * 5.1) * wob * 0.4]); }
+    A(m, strandGeo(pts, r, r * 0.8, 1, 6, 14)); const xf = (y) => xs((y - y0) / (y1 - y0));
+    if (m === wood) for (const t of [0.22, 0.58, 0.77]) A(wood, C.ico(r * 0.75, 0), [xf(y0 + (y1 - y0) * t) + r * 0.6, y0 + (y1 - y0) * t, 0.01], [t * 3, t, 0], [1, 1.6, 1]); // gnarls
+    return xf;
+  };
+  const wraps = (xf, ys, r, m = wrapM, straps = true) => {
+    ys.forEach((y, i) => A(m, C.cyl(r * 1.32, r * 1.28, 0.05, 6), [xf(y), y, 0], [0.22 * (i % 2 ? 1 : -1), i * 0.7, 0.18 * (i % 2 ? -1 : 1)]));
+    if (straps) for (let i = 0; i + 1 < ys.length; i++) { const a = ys[i], b = ys[i + 1], d = b - a; if (d > 0.3) continue; for (const k of [-1, 1]) A(strapM, C.box(0.018, d * 1.15, 0.014), [(xf(a) + xf(b)) / 2, (a + b) / 2, r * 1.12], [0, 0, k * 0.55]); }
+  };
+  const pommel = (xf, y, r, spiky = true) => { A(steelD, C.cyl(r * 1.4, r * 1.1, 0.07, 6), [xf(y), y, 0]); if (spiky) for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; A(steel, C.cone(0.016, 0.06, 4), [xf(y) + Math.cos(a) * r * 1.4, y - 0.01, Math.sin(a) * r * 1.4], [Math.sin(a) * 1.9, 0, -Math.cos(a) * 1.9]); } else A(steel, C.cone(r, 0.08, 6), [xf(y), y - 0.07, 0], [Math.PI, 0, 0]); };
+  const rivet = (p, r = 0.014, m = steelD) => A(m, C.ico(r, 0), p, [0, 0, 0], 1, true);
   const tooth = (m, p, len, rz, w = 0.03) => A(m, C.cone(w, len, 4), p, [0, 0, rz], [1, 1, 0.55]);
+  const crack = (p, len, rz) => A(leathD, C.box(0.006, len, 0.062), p, [0, 0, rz], 1, true);
+  const edgeTeeth = (P, off, m, len, w, sgn = 1) => { for (let i = 0; i + 1 < P.length; i++) { const [ax, ay] = P[i], [bx, by] = P[i + 1], mx = (ax + bx) / 2, my = (ay + by) / 2, dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1, nx = sgn * dy / L, ny = -sgn * dx / L; tooth(m, [off[0] + mx + nx * len * 0.35, off[1] + my + ny * len * 0.35, 0], len, Math.atan2(-nx, ny), w); } };
+  const poly = (key, P, depth = 0.06, bev = 0.016) => shapeGeo(key, (q) => { q.moveTo(P[0][0], P[0][1]); for (const p of P.slice(1)) q.lineTo(p[0], p[1]); q.closePath(); }, depth, bev, 2);
   if (B) switch (type) {
-    case 'greataxe': { // BONECALLER REAVER: a giant beast's jawbone for a blade, its teeth along the edge; vertebra collar
-      const xf = haft(-0.5, 1.4, 0.045, 0.05); wraps(xf, [-0.35, -0.25, 0.1, 0.2, 0.95], 0.045); cap(xf, -0.5, 0.045, boneD);
-      A(bone, shapeGeo('bcjaw', (q) => { q.moveTo(0, 0.12); q.lineTo(0.2, 0.2); q.lineTo(0.48, 0.12); q.lineTo(0.66, -0.06); q.lineTo(0.62, -0.36); q.lineTo(0.5, -0.5); q.lineTo(0.42, -0.34); q.lineTo(0.44, -0.14); q.lineTo(0.3, -0.04); q.lineTo(0.12, -0.1); q.lineTo(0, -0.06); q.closePath(); }, 0.06, 0.012, 2), [0.03, 1.18, 0]);
-      for (let i = 0; i < 6; i++) { const t = i / 5; tooth(boneD, [0.14 + t * 0.5, 1.38 - Math.sin(t * 2.2) * 0.12 - t * 0.12, 0], 0.11 - i * 0.008, -0.4 - t * 1.4); }
-      for (let i = 0; i < 4; i++) A(i % 2 ? boneD : bone, C.cyl(0.07, 0.06, 0.05, 6), [xf(1.25 + i * 0.06), 1.25 + i * 0.06, 0], [0, i * 0.5, 0]); // vertebra stack
-      for (const k of [-1, 1]) tooth(bone, [xf(1.3) + k * 0.06, 1.33, 0], 0.12, -k * 1.2, 0.022);
-      A(leathD, C.box(0.12, 0.05, 0.08), [0.06, 1.08, 0], [0, 0, 0.5]); A(leathD, C.box(0.12, 0.05, 0.08), [0.06, 1.24, 0], [0, 0, -0.4]); // lashings
-      return { y0: 0.9, len: 0.5, r: 0.3 };
+    case 'greataxe': { // BONECALLER REAVER: jawbone blade, condyle knuckles, fang row on the bite edge, top ridge, X lashing, vertebra cap, spiked pommel
+      const xf = haft(-0.5, 1.42, 0.046, 0.05); wraps(xf, [-0.4, -0.3, -0.2, 0.25, 0.35, 0.95, 1.05], 0.046); pommel(xf, -0.52, 0.046);
+      const J = [[0.02, 0.16], [0.2, 0.24], [0.42, 0.2], [0.6, 0.06], [0.7, -0.14], [0.66, -0.36], [0.52, -0.52], [0.44, -0.4], [0.46, -0.22], [0.36, -0.08], [0.18, -0.12], [0.02, -0.08]], o = [0.04, 1.2];
+      A(bone, poly('bcjaw2', J, 0.07, 0.02), [o[0], o[1], 0]); A(boneD, poly('bcjawin', [[0.12, 0.08], [0.36, 0.1], [0.5, 0.0], [0.52, -0.16], [0.4, -0.06], [0.16, -0.04]], 0.085, 0.006), [o[0], o[1], 0]);
+      edgeTeeth(J.slice(2, 7), o, bone, 0.22, 0.05, -1); edgeTeeth([[0.44, -0.4], [0.46, -0.22], [0.36, -0.08]], o, boneD, 0.08, 0.022, -1);
+      A(bone, strandGeo([[0.04, 0.18, 0], [0.24, 0.27, 0], [0.46, 0.22, 0], [0.62, 0.08, 0]], 0.028, 0.016, 0.8, 4, 8), [o[0], o[1], 0]);
+      for (const k of [-1, 1]) A(boneD, C.ico(0.06, 0), [xf(1.2) + 0.02, 1.2 + k * 0.1, 0], [k, 0, 0], [1, 0.8, 1.2]);
+      for (const k of [-1, 1]) A(leathD, C.box(0.2, 0.035, 0.1), [0.06, 1.2, 0], [0, 0, k * 0.7]); A(leath, C.cyl(0.062, 0.062, 0.07, 6), [xf(1.32), 1.32, 0]);
+      crack([o[0] + 0.3, o[1] - 0.02, 0], 0.12, 0.5); crack([o[0] + 0.55, o[1] - 0.25, 0], 0.1, -0.3); rivet([o[0] + 0.12, o[1] + 0.12, 0.04]); rivet([o[0] + 0.12, o[1] - 0.04, 0.04]);
+      A(steel, C.cone(0.03, 0.2, 4), [xf(1.42), 1.5, 0]); for (let i = 0; i < 3; i++) A(i % 2 ? boneD : bone, C.cyl(0.055, 0.05, 0.045, 6), [xf(1.36 - i * 0.05), 1.36 - i * 0.05, 0], [0, i, 0]);
+      A(leathD, C.cyl(0.005, 0.005, 0.14, 3), [xf(0.95) - 0.06, 0.88, 0]); A(boneD, C.cone(0.02, 0.09, 4), [xf(0.95) - 0.06, 0.77, 0], [Math.PI, 0, 0]);
+      return { y0: 0.9, len: 0.55, r: 0.32 };
     }
-    case 'axe': { // TUSK HATCHET: one curved tusk is the blade, bound across the haft with sinew; a flint chip on the poll
-      const xf = haft(-0.15, 0.85, 0.035, 0.04); wraps(xf, [-0.05, 0.05, 0.62], 0.035); cap(xf, -0.15, 0.035, boneD);
-      A(bone, strandGeo([[-0.06, 0.62, 0], [0.12, 0.74, 0], [0.3, 0.7, 0], [0.42, 0.52, 0], [0.4, 0.34, 0]], 0.07, 0.015, 0.45, 5, 10));
-      A(boneD, strandGeo([[-0.04, 0.66, 0], [0.16, 0.76, 0], [0.32, 0.72, 0]], 0.03, 0.01, 0.5, 4, 6), [0, 0, 0.02]);
-      A(steel, C.oct(0.05), [xf(0.7) - 0.07, 0.7, 0], [0, 0, 0.6], [1.3, 0.8, 0.5]);
-      for (const y of [0.6, 0.72]) A(leathD, C.box(0.1, 0.035, 0.07), [xf(y), y, 0], [0, 0, y > 0.65 ? 0.6 : -0.5]);
+    case 'axe': { // TUSK HATCHET
+      const xf = haft(-0.15, 0.88, 0.036, 0.045); wraps(xf, [-0.08, 0.02, 0.12, 0.58, 0.7], 0.036); pommel(xf, -0.17, 0.036, false);
+      A(bone, strandGeo([[-0.06, 0.64, 0], [0.12, 0.77, 0], [0.3, 0.73, 0], [0.42, 0.56, 0], [0.42, 0.36, 0]], 0.075, 0.016, 0.45, 6, 12)); A(boneD, strandGeo([[0.42, 0.56, 0], [0.43, 0.4, 0], [0.4, 0.3, 0]], 0.03, 0.01, 0.5, 4, 6));
+      edgeTeeth([[0.14, 0.73], [0.3, 0.69], [0.38, 0.54]], [0, 0], boneD, 0.06, 0.016, -1);
+      A(steelD, poly('tkflint', [[0, 0], [-0.12, 0.05], [-0.15, -0.02], [-0.1, -0.08]], 0.05, 0.01), [xf(0.68) - 0.02, 0.68, 0]);
+      for (const k of [-1, 1]) A(leathD, C.box(0.13, 0.035, 0.08), [xf(0.68), 0.68, 0], [0, 0, k * 0.7]); rivet([xf(0.68), 0.68, 0.045]);
       return { y0: 0.5, len: 0.3, r: 0.2 };
     }
-    case 'mace': { // RIBCAGE MAUL: a knotted club head held in a cage of curved ribs, lashed with leather; a knuckle-bone pommel
-      const xf = haft(-0.1, 0.78, 0.04, 0.035); wraps(xf, [0.0, 0.1, 0.2, 0.62], 0.04); A(bone, C.ico(0.05, 0), [xf(-0.12), -0.12, 0]);
-      A(wood, C.ico(0.17, 0), [0.0, 0.92, 0], [0.3, 0.5, 0], [0.85, 1.15, 0.85]);
-      for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; A(bone, strandGeo([[0, 0, 0], [Math.cos(a) * 0.2, 0.12, Math.sin(a) * 0.2], [Math.cos(a) * 0.17, 0.3, Math.sin(a) * 0.17], [Math.cos(a) * 0.06, 0.4, Math.sin(a) * 0.06]], 0.025, 0.012, 1, 4, 8), [0, 0.74, 0]); }
-      A(leathD, C.cyl(0.13, 0.13, 0.05, 6), [0, 0.8, 0]); A(boneD, C.cone(0.05, 0.16, 5), [0, 1.16, 0]);
-      return { y0: 0.75, len: 0.35, r: 0.2 };
+    case 'mace': { // RIBCAGE MAUL
+      const xf = haft(-0.1, 0.78, 0.042, 0.035); wraps(xf, [-0.04, 0.06, 0.16, 0.26, 0.62], 0.042); A(boneD, C.ico(0.055, 0), [xf(-0.13), -0.13, 0], [0, 0, 0], [1.2, 1, 1]);
+      A(wood, C.ico(0.17, 1), [0.0, 0.94, 0], [0.3, 0.5, 0], [0.85, 1.2, 0.85]); for (let i = 0; i < 5; i++) A(wood, C.ico(0.05, 0), [Math.cos(i * 1.3) * 0.13, 0.86 + i * 0.05, Math.sin(i * 1.3) * 0.13]);
+      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, P = [[0, 0, 0], [Math.cos(a) * 0.21, 0.12, Math.sin(a) * 0.21], [Math.cos(a) * 0.19, 0.32, Math.sin(a) * 0.19], [Math.cos(a) * 0.07, 0.44, Math.sin(a) * 0.07]]; A(i % 2 ? boneD : bone, strandGeo(P, 0.026, 0.014, 1, 5, 10), [0, 0.74, 0]); A(bone, C.cone(0.018, 0.08, 4), [Math.cos(a) * 0.23, 0.92, Math.sin(a) * 0.23], [Math.sin(a) * 1.6, 0, -Math.cos(a) * 1.6]); }
+      A(leathD, C.cyl(0.13, 0.13, 0.05, 6), [0, 0.8, 0]); A(leath, C.cyl(0.1, 0.1, 0.04, 6), [0, 1.14, 0]); A(boneD, C.cone(0.05, 0.16, 5), [0, 1.22, 0]);
+      return { y0: 0.75, len: 0.4, r: 0.22 };
     }
-    case 'sword': { // FANG MACHETE: a broad notched shoulder-blade chopper with a claw hook at the tip, wrapped grip, bone knuckle guard
-      A(bone, shapeGeo('bcmach', (q) => { q.moveTo(-0.07, 0); q.lineTo(0.08, 0); q.lineTo(0.14, 0.4); q.lineTo(0.2, 0.75); q.lineTo(0.12, 0.98); q.lineTo(0.02, 1.08); q.lineTo(0.0, 0.94); q.lineTo(-0.06, 0.9); q.lineTo(-0.1, 0.7); q.lineTo(-0.06, 0.66); q.lineTo(-0.1, 0.5); q.lineTo(-0.06, 0.46); q.lineTo(-0.09, 0.3); q.closePath(); }, 0.04, 0.01, 2), [0, 0.22, 0]);
-      A(boneD, C.box(0.02, 0.5, 0.045), [0.04, 0.62, 0], [0, 0, -0.08]);
-      A(boneD, strandGeo([[-0.12, 0.22, 0], [-0.16, 0.08, 0], [-0.1, -0.06, 0], [0, -0.08, 0]], 0.022, 0.016, 1, 4, 8)); A(bone, C.box(0.26, 0.05, 0.07), [0, 0.21, 0]);
-      const xf = haft(-0.1, 0.2, 0.036, 0.0, leath); wraps(xf, [-0.06, 0.03, 0.12], 0.036, leathD); A(boneD, C.ico(0.045, 0), [0, -0.13, 0]);
-      for (const k of [-1, 1]) tooth(bone, [k * 0.14, 0.23, 0], 0.1, -k * 1.9, 0.02);
+    case 'sword': { // FANG MACHETE
+      const P = [[-0.07, 0], [0.09, 0], [0.15, 0.36], [0.21, 0.7], [0.15, 0.94], [0.04, 1.08], [0.0, 0.96], [-0.06, 0.92], [-0.1, 0.74], [-0.06, 0.7], [-0.1, 0.52], [-0.06, 0.48], [-0.1, 0.32]];
+      A(bone, poly('bcmach2', P, 0.05, 0.016), [0, 0.22, 0]);
+      A(boneD, poly('bcmachE', [[0.09, 0], [0.15, 0.36], [0.21, 0.7], [0.15, 0.94], [0.12, 0.92], [0.17, 0.7], [0.11, 0.36], [0.06, 0]], 0.058, 0.004), [0, 0.22, 0]);
+      for (let i = 0; i < 3; i++) tooth(bone, [-0.11, 0.6 + i * 0.2, 0], 0.08, 1.3, 0.022);
+      A(boneD, strandGeo([[0.0, 0.3, 0], [0.04, 0.7, 0], [0.04, 1.0, 0]], 0.012, 0.008, 1, 3, 6), [0, 0.2, 0.026], [0, 0, 0], 1, true); crack([0.06, 0.62, 0], 0.14, 0.3); crack([-0.02, 0.9, 0], 0.1, -0.4);
+      for (const k of [-1, 1]) A(boneD, C.ico(0.045, 0), [k * 0.07, 0.24, 0], [0, 0, 0], [1, 1.1, 1.3]);
+      for (const k of [-1, 1]) A(leathD, C.box(0.2, 0.03, 0.08), [0, 0.2, 0], [0, 0, k * 0.5]);
+      const xf = haft(-0.12, 0.2, 0.036, 0.0, leath); wraps(xf, [-0.08, 0.0, 0.08, 0.16], 0.036, leathD); A(boneD, C.cone(0.03, 0.12, 4), [0.02, -0.18, 0], [0, 0, 2.6]); A(boneD, C.cone(0.03, 0.1, 4), [-0.02, -0.18, 0], [0, 0, -2.6]);
       return { y0: 0.3, len: 0.95, r: 0.1 };
     }
-    case 'greatsword': { // SPINE CLEAVER: a long blade built from stacked vertebra plates on a steel core, a horned pelvis guard
-      A(steel, C.box(0.05, 1.5, 0.03), [0, 0.95, 0]);
-      for (let i = 0; i < 8; i++) { const y = 0.3 + i * 0.18, w = 0.13 - i * 0.008; A(i % 2 ? boneD : bone, shapeGeo('bcvert', (q) => { q.moveTo(-1, 0); q.lineTo(1, 0); q.lineTo(0.7, 0.85); q.lineTo(0, 1); q.lineTo(-0.7, 0.85); q.closePath(); }, 0.05, 0.008, 2), [0, y, 0], [0, 0, 0], [w, 0.17, 1]); tooth(boneD, [w + 0.02, y + 0.08, 0], 0.07, -1.5, 0.018); }
-      A(bone, C.cone(0.07, 0.3, 4), [0, 1.82, 0], [0, 0, 0], [1, 1, 0.5]);
-      A(bone, shapeGeo('bcpelvis', (q) => { q.moveTo(-0.3, 0.02); q.lineTo(-0.16, -0.06); q.lineTo(0, 0.0); q.lineTo(0.16, -0.06); q.lineTo(0.3, 0.02); q.lineTo(0.2, 0.12); q.lineTo(0, 0.08); q.lineTo(-0.2, 0.12); q.closePath(); }, 0.08, 0.01, 2), [0, 0.2, 0]);
-      for (const k of [-1, 1]) A(boneD, strandGeo([[0, 0, 0], [k * 0.08, 0.08, 0], [k * 0.08, 0.2, 0], [k * 0.02, 0.26, 0]], 0.03, 0.008, 1, 4, 6), [k * 0.28, 0.24, 0]);
-      const xf = haft(-0.36, 0.2, 0.04, 0.02, leath); wraps(xf, [-0.3, -0.18, -0.06, 0.06], 0.04, leathD); A(bone, C.ico(0.06, 0), [0, -0.4, 0]);
+    case 'greatsword': { // SPINE CLEAVER
+      A(steelD, C.box(0.05, 1.5, 0.03), [0, 0.95, 0]);
+      for (let i = 0; i < 8; i++) { const y = 0.3 + i * 0.18, w = 0.13 - i * 0.008; A(i % 2 ? boneD : bone, poly('bcvert2', [[-1, 0], [1, 0], [0.75, 0.6], [0.6, 0.85], [0, 1], [-0.6, 0.85], [-0.75, 0.6]], 0.06, 0.01), [0, y, 0], [0, 0, 0], [w, 0.17, 1]); tooth(boneD, [w + 0.03, y + 0.08, 0], 0.08, -1.5, 0.018); tooth(boneD, [-w - 0.02, y + 0.1, 0], 0.05, 1.5, 0.014); if (i % 3 === 1) A(leathD, C.box(w * 2.1, 0.02, 0.07), [0, y + 0.02, 0]); }
+      A(bone, C.cone(0.07, 0.32, 4), [0, 1.84, 0], [0, 0.78, 0], [1, 1, 0.5]);
+      A(bone, poly('bcpelvis2', [[-0.3, 0.02], [-0.16, -0.06], [0, 0.0], [0.16, -0.06], [0.3, 0.02], [0.22, 0.13], [0, 0.08], [-0.22, 0.13]], 0.08, 0.014), [0, 0.2, 0]);
+      for (const k of [-1, 1]) { A(boneD, strandGeo([[0, 0, 0], [k * 0.09, 0.08, 0], [k * 0.09, 0.22, 0], [k * 0.02, 0.28, 0]], 0.032, 0.008, 1, 5, 8), [k * 0.28, 0.24, 0]); rivet([k * 0.12, 0.22, 0.045]); }
+      const xf = haft(-0.36, 0.2, 0.042, 0.02, leath); wraps(xf, [-0.3, -0.2, -0.1, 0.0, 0.1], 0.042, leathD); pommel(xf, -0.38, 0.042);
       return { y0: 0.4, len: 1.4, r: 0.12 };
     }
-    case 'bow': { // ANTLER BOW: two antler branches with forward tines make the limbs; sinew string; a hide-wrapped grip
-      for (const s of [-1, 1]) { const P = [[-0.06, 0.45, 0], [-0.16, 0.45 + s * 0.3, 0], [-0.12, 0.45 + s * 0.58, 0], [0.04, 0.45 + s * 0.76, 0]]; A(bone, strandGeo(P, 0.045, 0.02, 0.9, 5, 10)); for (const [t, l] of [[1, 0.16], [2, 0.13]]) { const p = P[t]; tooth(boneD, [p[0] - 0.07, p[1] + s * 0.03, 0], l, s > 0 ? 1.0 : Math.PI - 1.0, 0.02); } }
-      const xf = (y) => -0.06; wraps(xf, [0.36, 0.45, 0.54], 0.045, leath); A(F(0xe8dcc0), C.cyl(0.005, 0.005, 1.5, 3), [0.04, 0.45, 0], [0, 0, 0], 1, true);
-      for (let i = 0; i < 3; i++) A(i % 2 ? boneD : bone, C.ico(0.022, 0), [-0.1, 0.38 - i * 0.05, 0.04]); // bead charms
+    case 'bow': { // ANTLER BOW
+      for (const s of [-1, 1]) { const P = [[-0.06, 0.45, 0], [-0.16, 0.45 + s * 0.3, 0], [-0.12, 0.45 + s * 0.58, 0], [0.04, 0.45 + s * 0.76, 0]]; A(bone, strandGeo(P, 0.047, 0.02, 0.9, 6, 12)); for (const [t, l] of [[1, 0.17], [2, 0.14]]) { const p = P[t]; tooth(boneD, [p[0] - 0.07, p[1] + s * 0.03, 0], l, s > 0 ? 1.0 : Math.PI - 1.0, 0.022); } A(boneD, C.cyl(0.062, 0.058, 0.04, 6), [-0.07, 0.45 + s * 0.15, 0]); }
+      wraps(() => -0.06, [0.37, 0.43, 0.49, 0.55], 0.046, leath); A(F(0xe8dcc0), C.cyl(0.005, 0.005, 1.5, 3), [0.04, 0.45, 0], [0, 0, 0], 1, true);
+      for (let i = 0; i < 3; i++) A(i % 2 ? boneD : bone, C.ico(0.024, 0), [-0.1, 0.36 - i * 0.05, 0.04]);
       return { y0: -0.3, len: 1.5, r: 0.12 };
     }
-    case 'staff': { // TOTEM CALLER: a crooked staff crowned by a stacked totem: a hooked beak-skull over two jaw rings, hanging bone charms
-      const xf = haft(-0.12, 1.5, 0.042, 0.06); wraps(xf, [0.6, 0.7, 1.3, 1.4], 0.042);
-      const tx = xf(1.5); A(bone, C.ico(0.17, 0), [tx, 1.68, 0], [0.4, 0.2, 0], [1, 0.85, 1.2]); A(bone, C.cone(0.09, 0.32, 4), [tx + 0.0, 1.6, 0.22], [1.9, 0, 0], [1, 1, 0.7]); for (const k of [-1, 1]) A(boneD, strandGeo([[0, 0, 0], [k * 0.06, -0.08, -0.1], [k * 0.08, -0.24, -0.16]], 0.035, 0.008, 0.5, 4, 6), [tx + k * 0.08, 1.72, -0.06]); // beak skull trailing drooping quill-feathers for (const k of [-1, 1]) A(leathD, C.ico(0.035, 0), [tx + k * 0.07, 1.7, 0.12]);
-      for (const y of [1.48, 1.52]) A(boneD, C.tor(0.08, 0.02, 4, 8), [tx, y, 0], [Math.PI / 2, 0, 0]);
-      for (let i = 0; i < 3; i++) { const a = i * 2.1; A(leathD, C.cyl(0.006, 0.006, 0.18, 3), [tx + Math.cos(a) * 0.09, 1.38, Math.sin(a) * 0.09]); A(bone, C.oct(0.03), [tx + Math.cos(a) * 0.09, 1.28, Math.sin(a) * 0.09], [0, 0, 0], [0.7, 1.6, 0.7]); }
+    case 'staff': { // TOTEM CALLER
+      const xf = haft(-0.12, 1.5, 0.044, 0.07); wraps(xf, [0.55, 0.65, 0.75, 1.25, 1.35], 0.044); pommel(xf, -0.13, 0.044, false);
+      const tx = xf(1.5); A(bone, C.ico(0.17, 0), [tx, 1.68, 0], [0.4, 0.2, 0], [1, 0.85, 1.2]); A(bone, C.cone(0.09, 0.32, 4), [tx, 1.6, 0.22], [1.9, 0, 0], [1, 1, 0.7]); for (const k of [-1, 1]) { A(leathD, C.ico(0.035, 0), [tx + k * 0.07, 1.7, 0.12]); A(boneD, strandGeo([[0, 0, 0], [k * 0.06, -0.08, -0.1], [k * 0.08, -0.24, -0.16]], 0.035, 0.008, 0.5, 4, 6), [tx + k * 0.08, 1.72, -0.06]); }
+      for (const y of [1.48, 1.53]) A(boneD, C.tor(0.08, 0.022, 4, 8), [tx, y, 0], [Math.PI / 2, 0, 0]);
+      for (let i = 0; i < 3; i++) { const a = i * 2.1; A(leathD, C.cyl(0.006, 0.006, 0.18, 3), [tx + Math.cos(a) * 0.09, 1.38, Math.sin(a) * 0.09]); A(bone, C.oct(0.032), [tx + Math.cos(a) * 0.09, 1.28, Math.sin(a) * 0.09], [0, 0, 0], [0.7, 1.6, 0.7]); }
       return { y0: 1.5, len: 0.25, r: 0.15 };
     }
   } else switch (type) {
-    case 'greataxe': { // RIMEWARD GLAIVE-AXE: one great crescent with a frost-spined back, a hex frost gem at the heart, a hooked back spike
-      const xf = haft(-0.55, 1.5, 0.04, 0.0); wraps(xf, [-0.3, 0.0, 0.3, 0.6, 0.9], 0.04); cap(xf, -0.55, 0.04);
-      A(steel, crescentGeo('rmcres', 0.5, 0.36, 0.2, 2.6), [-0.1, 1.15, 0]); A(ice, crescentGeo('rmcresE', 0.52, 0.48, 0.05, 2.5), [-0.1, 1.15, 0.0], [0, 0, 0], [1, 1, 1.25]);
-      for (let i = 0; i < 4; i++) { const a = -0.9 + i * 0.6; tooth(ice, [-0.1 + Math.cos(a) * 0.3, 1.15 + Math.sin(a) * 0.3, 0], 0.12, a - Math.PI / 2 + 0.5, 0.025); } // frost spines inside the crescent
-      A(steel, C.box(0.2, 0.07, 0.06), [0.05, 1.15, 0]); A(gem, C.cyl(0.06, 0.06, 0.05, 6), [0, 1.15, 0.03], [Math.PI / 2, 0, 0]);
-      A(steel, strandGeo([[0, 0, 0], [-0.14, 0.04, 0], [-0.24, -0.04, 0], [-0.22, -0.12, 0]], 0.035, 0.008, 0.6, 4, 6), [-0.03, 1.15, 0]); A(ice, C.oct(0.05), [0, 1.62, 0], [0, 0, 0], [0.7, 2.4, 0.7]);
+    case 'greataxe': { // RIMEWARD GLAIVE-AXE
+      const xf = haft(-0.55, 1.5, 0.042, 0.0); wraps(xf, [-0.4, -0.3, -0.2, 0.3, 0.6, 0.9, 1.0], 0.042); pommel(xf, -0.57, 0.042);
+      A(steel, crescentGeo('rmcres2', 0.52, 0.38, 0.2, 2.6), [-0.1, 1.15, 0], [0, 0, 0], [1, 1, 1.6]); A(steelL, crescentGeo('rmcresE2', 0.535, 0.5, 0.05, 2.5), [-0.1, 1.15, 0], [0, 0, 0], [1, 1, 1.8]);
+      A(ice, crescentGeo('rmcresI', 0.33, 0.25, 0.1, 2.2), [-0.06, 1.15, 0], [0, 0, 0], [1, 1, 1.4]);
+      for (let i = 0; i < 5; i++) { const a = -0.95 + i * 0.475; A(rune, C.box(0.03, 0.012, 0.075), [-0.1 + Math.cos(a) * 0.43, 1.15 + Math.sin(a) * 0.43, 0], [0, 0, a], 1, true); }
+      for (let i = 0; i < 3; i++) { const a = -0.6 + i * 0.6; tooth(ice, [-0.1 + Math.cos(a) * 0.56, 1.15 + Math.sin(a) * 0.56, 0], 0.09, Math.atan2(-Math.cos(a), Math.sin(a)), 0.022); }
+      A(steel, C.box(0.2, 0.08, 0.07), [0.04, 1.15, 0]); A(gem, C.cyl(0.06, 0.06, 0.06, 6), [0, 1.15, 0.02], [Math.PI / 2, 0, 0]); A(steelD, C.tor(0.07, 0.012, 4, 6), [0, 1.15, 0.05]); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; A(steelD, C.box(0.012, 0.1, 0.012), [Math.cos(a) * 0.05, 1.15 + Math.sin(a) * 0.05, 0.06], [0, 0, a]); }
+      A(steel, strandGeo([[0, 0, 0], [-0.14, 0.05, 0], [-0.25, -0.04, 0], [-0.22, -0.14, 0]], 0.04, 0.008, 0.6, 4, 8), [-0.03, 1.15, 0]); rivet([0.08, 1.15, 0.04]);
+      A(ice, C.oct(0.055), [xf(1.5), 1.64, 0], [0, 0, 0], [0.7, 2.6, 0.7]); for (const k of [-1, 1]) A(ice, C.oct(0.03), [xf(1.5) + k * 0.05, 1.58, 0], [0, 0, k * 0.5], [0.6, 2, 0.6]);
       return { y0: 0.95, len: 0.45, r: 0.3 };
     }
-    case 'axe': { // FROSTBITE BEARDED AXE: a long hooked beard, a glowing rune line along the edge, an ice-crystal crest on the poll
-      const xf = haft(-0.15, 0.88, 0.034, 0.0); wraps(xf, [0.0, 0.12, 0.24, 0.55], 0.034); cap(xf, -0.15, 0.034);
-      A(steel, shapeGeo('rmbeard', (q) => { q.moveTo(0, 0.08); q.lineTo(0.2, 0.12); q.lineTo(0.3, 0.06); q.lineTo(0.32, -0.12); q.lineTo(0.22, -0.34); q.lineTo(0.14, -0.3); q.lineTo(0.14, -0.1); q.lineTo(0, -0.04); q.closePath(); }, 0.035, 0.01, 2), [0.02, 0.76, 0]);
-      A(ice, shapeGeo('rmbeardE', (q) => { q.moveTo(0.3, 0.06); q.lineTo(0.34, 0.06); q.lineTo(0.36, -0.12); q.lineTo(0.26, -0.36); q.lineTo(0.22, -0.34); q.lineTo(0.32, -0.12); q.closePath(); }, 0.04, 0.0, 2), [0.02, 0.76, 0]);
-      A(gem, strandGeo([[0.2, 0.86, 0], [0.27, 0.8, 0], [0.28, 0.66, 0], [0.22, 0.5, 0]], 0.012, 0.006, 0.5, 3, 8), [0, 0, 0.022], [0, 0, 0], 1, true); A(steel, C.box(0.09, 0.1, 0.08), [xf(0.78) - 0.06, 0.78, 0]); // a frost groove following the beard; hammer poll
-      for (let i = 0; i < 3; i++) A(ice, C.oct(0.03), [-0.05 + i * 0.03, 0.9 + (i === 1 ? 0.05 : 0), 0], [0, 0, (i - 1) * 0.5], [0.6, 2.2, 0.6]);
+    case 'axe': { // FROSTBITE BEARDED AXE
+      const xf = haft(-0.15, 0.9, 0.035, 0.0); wraps(xf, [-0.08, 0.02, 0.12, 0.22, 0.55], 0.035); pommel(xf, -0.17, 0.035, false);
+      const P = [[0, 0.09], [0.18, 0.13], [0.3, 0.07], [0.33, -0.12], [0.26, -0.32], [0.14, -0.42], [0.06, -0.36], [0.12, -0.3], [0.15, -0.12], [0, -0.04]];
+      A(steel, poly('rmbeard2', P, 0.04, 0.012), [0.02, 0.76, 0]); A(steelL, poly('rmbeardE2', [[0.3, 0.07], [0.35, 0.07], [0.38, -0.12], [0.3, -0.35], [0.16, -0.46], [0.14, -0.42], [0.26, -0.32], [0.33, -0.12]], 0.046, 0.004), [0.02, 0.76, 0]);
+      A(rune, strandGeo([[0.22, 0.85, 0], [0.27, 0.78, 0], [0.27, 0.62, 0], [0.2, 0.46, 0]], 0.01, 0.007, 0.6, 3, 10), [0, 0, 0.034], [0, 0, 0], 1, true);
+      for (const [x, y] of [[0.08, 0.82], [0.08, 0.72], [0.15, 0.82]]) rivet([x, y, 0.034]); A(steelD, C.box(0.1, 0.11, 0.08), [xf(0.78) - 0.07, 0.78, 0]);
+      for (let i = 0; i < 3; i++) A(ice, C.oct(0.034), [xf(0.9) - 0.04 + i * 0.035, 0.93 + (i === 1 ? 0.06 : 0), 0], [0, 0, (i - 1) * 0.5], [0.6, 2.4, 0.6]);
       return { y0: 0.6, len: 0.3, r: 0.2 };
     }
-    case 'mace': { // HAILSTONE MORNINGSTAR: a steel core bristling with ice-crystal prisms, frost bands down the haft
-      const xf = haft(-0.1, 0.8, 0.038, 0.0); wraps(xf, [0.0, 0.1, 0.2, 0.5, 0.7], 0.038); cap(xf, -0.1, 0.038);
-      A(steel, C.ico(0.12, 0), [0, 0.92, 0]);
-      for (let i = 0; i < 10; i++) { const a = i * 2.4, e = (i % 3 - 1) * 0.6; A(i % 2 ? ice : gem, C.oct(0.035), [Math.cos(a) * Math.cos(e) * 0.14, 0.92 + Math.sin(e) * 0.14, Math.sin(a) * Math.cos(e) * 0.14], [e, -a, Math.PI / 2], [0.7, 2.6 - (i % 3) * 0.4, 0.7]); }
-      A(ice, C.oct(0.04), [0, 1.12, 0], [0, 0, 0], [0.7, 2.6, 0.7]);
-      return { y0: 0.78, len: 0.3, r: 0.22 };
+    case 'mace': { // HAILSTONE MORNINGSTAR
+      const xf = haft(-0.1, 0.8, 0.04, 0.0); wraps(xf, [-0.04, 0.06, 0.16, 0.5, 0.6, 0.7], 0.04); pommel(xf, -0.12, 0.04);
+      A(steel, C.ico(0.12, 0), [0, 0.94, 0]); A(steelD, C.tor(0.12, 0.02, 4, 6), [0, 0.94, 0], [Math.PI / 2, 0, 0]); A(steelD, C.cyl(0.07, 0.06, 0.1, 6), [0, 0.8, 0]);
+      const prism = (p, dir, L, r) => { const rz = Math.atan2(-dir[0], dir[1]), rx = Math.atan2(dir[2], Math.hypot(dir[0], dir[1])); A(ice, C.cyl(r, r, L, 6), [p[0] + dir[0] * L / 2, p[1] + dir[1] * L / 2, p[2] + dir[2] * L / 2], [rx, 0, rz]); A(gem, C.cone(r, r * 2.2, 6), [p[0] + dir[0] * (L + r * 1.1), p[1] + dir[1] * (L + r * 1.1), p[2] + dir[2] * (L + r * 1.1)], [rx, 0, rz]); };
+      const D = [[1, 0.3, 0], [-1, 0.3, 0], [0, 0.3, 1], [0, 0.3, -1], [0.7, 0.9, 0.5], [-0.7, 0.9, -0.5], [0.6, -0.4, -0.7], [-0.6, -0.4, 0.7], [0, 1, 0]];
+      D.forEach((d, i) => { const l = Math.hypot(...d), u = d.map((v) => v / l); prism([u[0] * 0.08, 0.94 + u[1] * 0.08, u[2] * 0.08], u, i === 8 ? 0.16 : 0.12, 0.034); });
+      return { y0: 0.8, len: 0.3, r: 0.24 };
     }
-    case 'sword': { // RIMEWARD LONGSWORD: steel blade with a frost fuller; an ice ridge grows along the back; a snowflake guard
-      A(steel, shapeGeo('rmsw', (q) => { q.moveTo(-0.07, 0); q.lineTo(0.07, 0); q.lineTo(0.075, 0.85); q.lineTo(0, 1.05); q.lineTo(-0.075, 0.85); q.closePath(); }, 0.03, 0.008, 2), [0, 0.22, 0]);
-      A(frost, C.box(0.018, 0.75, 0.04), [0, 0.62, 0], [0, 0, 0], 1, true);
-      for (let i = 0; i < 5; i++) A(ice, C.oct(0.03), [-0.08, 0.4 + i * 0.13, 0], [0, 0, 0.5], [0.6, 2 - i * 0.2, 0.6]);
-      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; A(steel, C.box(0.03, 0.12, 0.03), [Math.cos(a) * 0.07, 0.2 + Math.sin(a) * 0.07, 0], [0, 0, a - Math.PI / 2]); } A(gem, C.cyl(0.04, 0.04, 0.05, 6), [0, 0.2, 0], [Math.PI / 2, 0, 0]);
-      const xf = haft(-0.1, 0.16, 0.034, 0.0, leathD); wraps(xf, [-0.05, 0.05], 0.034); cap(xf, -0.11, 0.034);
+    case 'sword': { // RIMEWARD LONGSWORD
+      A(steel, poly('rmsw2', [[-0.075, 0], [0.075, 0], [0.08, 0.85], [0, 1.06], [-0.08, 0.85]], 0.032, 0.012), [0, 0.22, 0]); A(steelL, poly('rmswE', [[0.04, 0], [0.075, 0], [0.08, 0.85], [0, 1.06], [0.0, 0.98], [0.05, 0.85]], 0.036, 0.002), [0, 0.22, 0]);
+      A(frost, C.box(0.024, 0.72, 0.062), [0, 0.6, 0]); for (let i = 0; i < 5; i++) A(rune, C.box(i % 2 ? 0.034 : 0.02, 0.034, 0.068), [0, 0.34 + i * 0.13, 0], [0, 0, i % 2 ? 0.8 : 0], 1, true);
+      A(ice, poly('rmridge', [[0, 0], [-0.04, 0.1], [-0.01, 0.12], [-0.06, 0.26], [-0.02, 0.28], [-0.07, 0.44], [-0.02, 0.46], [-0.05, 0.6], [0, 0.66]], 0.03, 0.006), [-0.075, 0.32, 0]);
+      A(steel, poly('rmguard', [[-0.24, -0.02], [-0.12, 0.03], [0, 0.04], [0.12, 0.03], [0.24, -0.02], [0.2, -0.08], [0.1, -0.02], [0, -0.03], [-0.1, -0.02], [-0.2, -0.08]], 0.07, 0.012), [0, 0.2, 0]);
+      for (const k of [-1, 1]) { A(ice, C.oct(0.028), [k * 0.25, 0.16, 0], [0, 0, k * 0.6], [0.6, 2, 0.6]); rivet([k * 0.12, 0.21, 0.04]); } A(gem, C.cyl(0.04, 0.04, 0.05, 6), [0, 0.2, 0.02], [Math.PI / 2, 0, 0]);
+      const xf = haft(-0.1, 0.17, 0.034, 0.0, leath); wraps(xf, [-0.06, 0.02, 0.1], 0.034); pommel(xf, -0.12, 0.034, false); A(gem, C.oct(0.026), [0, -0.2, 0]);
       return { y0: 0.3, len: 0.95, r: 0.08 };
     }
-    case 'greatsword': { // GLACIER EDGE: a wide blade whose right edge is a jagged glacier break; rune dots down the flat
-      A(steel, shapeGeo('rmgs', (q) => { q.moveTo(-0.1, 0); q.lineTo(0.12, 0); q.lineTo(0.17, 0.3); q.lineTo(0.12, 0.42); q.lineTo(0.18, 0.62); q.lineTo(0.12, 0.78); q.lineTo(0.17, 1.0); q.lineTo(0.1, 1.25); q.lineTo(0.0, 1.55); q.lineTo(-0.1, 1.3); q.closePath(); }, 0.035, 0.01, 2), [0, 0.22, 0]);
-      for (let i = 0; i < 4; i++) A(ice, C.oct(0.04), [0.16, 0.5 + i * 0.27, 0], [0, 0, -0.7], [0.7, 2.2, 0.7]);
-      for (let i = 0; i < 5; i++) A(gem, C.oct(0.018), [0.0, 0.4 + i * 0.22, 0.025], [0, 0, 0], [1, 1, 0.4], true);
-      A(steel, C.box(0.44, 0.07, 0.08), [0, 0.2, 0]); for (const k of [-1, 1]) A(ice, C.oct(0.04), [k * 0.24, 0.2, 0], [0, 0, k * 1.57], [0.7, 2, 0.7]);
-      const xf = haft(-0.38, 0.16, 0.04, 0.0, leathD); wraps(xf, [-0.3, -0.16, -0.02, 0.1], 0.04); cap(xf, -0.4, 0.04);
+    case 'greatsword': { // GLACIER EDGE
+      A(steel, poly('rmgs2', [[-0.1, 0], [0.11, 0], [0.13, 0.4], [0.11, 1.2], [0.0, 1.55], [-0.1, 1.3]], 0.036, 0.012), [0, 0.22, 0]); A(steelL, poly('rmgsE', [[-0.1, 0], [-0.07, 0], [-0.07, 1.28], [0.0, 1.5], [0.0, 1.55], [-0.1, 1.3]], 0.04, 0.002), [0, 0.22, 0]);
+      A(ice, poly('rmglac', [[0, 0], [0.08, 0.06], [0.05, 0.14], [0.12, 0.22], [0.06, 0.32], [0.1, 0.44], [0.04, 0.52], [0.09, 0.66], [0.03, 0.76], [0.06, 0.9], [0, 0.98]], 0.032, 0.006), [0.11, 0.42, 0]);
+      A(frost, C.box(0.026, 1.0, 0.066), [0.0, 0.85, 0]); for (let i = 0; i < 6; i++) A(rune, C.box(i % 2 ? 0.04 : 0.022, 0.036, 0.072), [0.0, 0.42 + i * 0.18, 0], [0, 0, i % 2 ? 0.8 : 0], 1, true);
+      A(steel, poly('rmgg', [[-0.3, 0.02], [-0.16, 0.06], [0, 0.07], [0.16, 0.06], [0.3, 0.02], [0.34, 0.12], [0.18, 0.1], [0, 0.11], [-0.18, 0.1], [-0.34, 0.12]], 0.08, 0.014), [0, 0.16, 0]);
+      for (const k of [-1, 1]) { A(ice, C.oct(0.04), [k * 0.36, 0.3, 0], [0, 0, -k * 0.3], [0.7, 2.4, 0.7]); rivet([k * 0.16, 0.22, 0.05]); } A(gem, C.cyl(0.05, 0.05, 0.06, 6), [0, 0.22, 0.02], [Math.PI / 2, 0, 0]);
+      const xf = haft(-0.4, 0.16, 0.042, 0.0, leath); wraps(xf, [-0.32, -0.22, -0.12, -0.02, 0.08], 0.042); pommel(xf, -0.42, 0.042);
       return { y0: 0.4, len: 1.4, r: 0.14 };
     }
-    case 'bow': { // ICICLE LONGBOW: dark steel limbs with icicles hanging under them, frost wraps, a hex gem at the grip
-      for (const s of [-1, 1]) { const P = [[-0.06, 0.45, 0], [-0.15, 0.45 + s * 0.35, 0], [-0.06, 0.45 + s * 0.66, 0], [0.04, 0.45 + s * 0.74, 0]]; A(steel, strandGeo(P, 0.035, 0.018, 0.7, 5, 10)); for (let i = 0; i < 3; i++) A(ice, C.cone(0.022, 0.12 - i * 0.02, 4), [-0.17 + i * 0.03, 0.45 + s * (0.25 + i * 0.13), 0], [0, 0, s > 0 ? 0.5 : Math.PI - 0.5]); }
-      wraps(() => -0.06, [0.38, 0.45, 0.52], 0.04, frost); A(gem, C.cyl(0.045, 0.045, 0.04, 6), [-0.11, 0.45, 0], [0, 0, Math.PI / 2]);
+    case 'bow': { // ICICLE LONGBOW
+      for (const s of [-1, 1]) { const P = [[-0.06, 0.45, 0], [-0.15, 0.45 + s * 0.35, 0], [-0.06, 0.45 + s * 0.66, 0], [0.04, 0.45 + s * 0.74, 0]]; A(steelD, strandGeo(P, 0.037, 0.018, 0.7, 6, 12)); for (let i = 0; i < 4; i++) A(ice, C.cone(0.024, 0.14 - i * 0.025, 5), [-0.17 + i * 0.03, 0.45 + s * (0.22 + i * 0.12), 0], [0, 0, s > 0 ? 0.5 : Math.PI - 0.5]); A(steel, C.box(0.05, 0.12, 0.05), [-0.13, 0.45 + s * 0.22, 0], [0, 0, s * 0.3]); rivet([-0.13, 0.45 + s * 0.22, 0.03]); }
+      wraps(() => -0.06, [0.37, 0.43, 0.49, 0.55], 0.042, frost); A(gem, C.cyl(0.045, 0.045, 0.04, 6), [-0.11, 0.45, 0], [0, 0, Math.PI / 2]);
       A(F(0xd8f0ff, { emissive: 0x4ab8ff, ei: 0.8 }), C.cyl(0.005, 0.005, 1.5, 3), [0.04, 0.45, 0], [0, 0, 0], 1, true);
       return { y0: -0.3, len: 1.5, r: 0.12 };
     }
-    case 'staff': { // RIMEWARD SPIRE: a ring of upturned ice shards round a hex frost gem, frost wraps, a steel ferrule
-      const xf = haft(-0.12, 1.55, 0.04, 0.0); wraps(xf, [0.4, 0.5, 1.0, 1.1, 1.4], 0.04); cap(xf, -0.12, 0.04);
-      A(steel, C.cyl(0.09, 0.05, 0.08, 6), [0, 1.57, 0]); A(gem, C.oct(0.08), [0, 1.74, 0], [0, 0.4, 0], [1, 1.5, 1]);
-      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; A(ice, C.oct(0.035), [Math.cos(a) * 0.13, 1.68, Math.sin(a) * 0.13], [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5], [0.6, 2.6 - (i % 2) * 0.7, 0.6]); }
+    case 'staff': { // RIMEWARD SPIRE
+      const xf = haft(-0.12, 1.55, 0.042, 0.0); wraps(xf, [0.35, 0.45, 0.55, 1.05, 1.15, 1.4], 0.042); pommel(xf, -0.14, 0.042);
+      A(steel, C.cyl(0.1, 0.055, 0.1, 6), [0, 1.58, 0]); for (let i = 0; i < 6; i++) rivet([Math.cos(i) * 0.085, 1.6, Math.sin(i) * 0.085]);
+      A(gem, C.oct(0.085), [0, 1.76, 0], [0, 0.4, 0], [1, 1.5, 1]); for (let i = 0; i < 3; i++) A(steelD, C.box(0.012, 0.22, 0.012), [Math.cos(i * 2.1) * 0.07, 1.76, Math.sin(i * 2.1) * 0.07]);
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; A(ice, C.oct(0.04), [Math.cos(a) * 0.14, 1.72, Math.sin(a) * 0.14], [Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45], [0.6, 3.0 - (i % 2) * 0.9, 0.6]); }
       return { y0: 1.55, len: 0.3, r: 0.18 };
     }
   }
