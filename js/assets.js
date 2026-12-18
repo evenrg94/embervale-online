@@ -642,7 +642,7 @@ async function assemble(look, root) {
   S.toonifyGLTF(model, { outline: look.outline === false ? false : S.OUTLINE.hero, height: g === 'f' ? 2.27 : 2.36 });
   // procedural weapon/shield on the hand sockets, after the merge + toonify: they keep their own materials, halo and animated parts
   const wObjs = [], wFx = [];
-  if (!look.weaponGLB && !look.glbWeapons) try { for (const { obj, socket, fallback, kind } of MODELS.glbWeaponParts?.(look) || []) { const b = bones.get(socket) || bones.get(fallback) || bones.get('handR'); if (b) { b.add(obj); mergeWeaponStatic(obj); obj.userData.kind = kind; wObjs.push(obj); obj.traverse((o) => { if (o.isSprite || o.isPoints || (o.isMesh && o.material?.blending === THREE.AdditiveBlending)) { wFx.push(o); o.castShadow = false; } }); obj.traverse((o) => { if (o.isMesh || o.isSprite) o.frustumCulled = false; }); } } } catch (e) { console.warn('[assets] weapon', e); }
+  if (!look.weaponGLB && !look.glbWeapons) try { for (const { obj, socket, fallback, kind } of MODELS.glbWeaponParts?.(look) || []) { const b = bones.get(socket) || bones.get(fallback) || bones.get('handR'); if (b) { b.add(obj); mergeWeaponStatic(obj); obj.userData.kind = kind; wObjs.push(obj); obj.traverse((o) => { if (o.isSprite || o.isPoints || (o.isMesh && o.material?.blending === THREE.AdditiveBlending)) { wFx.push(o); o.castShadow = false; } }); obj.traverse((o) => { if (o.isMesh || o.isSprite) o.frustumCulled = false; if (!look.mainHero || o.userData.isOutline) o.castShadow = false; }); } } } catch (e) { console.warn('[assets] weapon', e); }
   // character art v4 review: turn the shield 0.6 rad edge-out on the arm so the outfit reads from the front (shield mesh: weapon artist)
   // ... and tilt the mage staff 0.4 rad outward: idle_mage holds it upright beside the head, and in 3/4 views its head crossed the face
   if ((look.style || CLS_OF_ARMOR[look.armor]) === 'mage') model.traverse((o) => { if (o.name === 'procWeapon' && !o.userData.angled) { o.rotateOnAxis(new THREE.Vector3(1, 0, 0), 0.4); o.userData.angled = 1; } });
@@ -667,6 +667,9 @@ async function assemble(look, root) {
   // ---- LOD groups ----
   const lods = [[], [], []];
   for (const m of all) { const k = m.userData.lod0Only ? 0 : lodOf(m.name); if (k >= 0) lods[k].push(m); }
+  // perf: only the local player's glTF hero casts real shadows (look.mainHero); other heroes use the blob contact shadow
+  if (!look.mainHero) for (const m of all) m.userData.noShadow = true;
+  model.traverse((o) => { if (o.userData.isOutline) o.castShadow = false; }); // ink hulls never need to cast
   for (const m of all) { m.frustumCulled = false; if (m.userData.noShadow) { m.castShadow = false; m.traverse?.((o) => { if (o.userData.isOutline) o.castShadow = false; }); } }
   // ---- animation ----
   const mixer = new THREE.AnimationMixer(model);
@@ -730,6 +733,7 @@ export function buildHeroGLB(look = {}) {
 // LOD + animation driver
 // ---------------------------------------------------------------------------------------------------------------
 let lodCam = null;
+const _fr = { f: new THREE.Frustum(), frame: NaN }, _fm = new THREE.Matrix4(), _sph = new THREE.Sphere();
 /** give the module the game camera so glb heroes switch LOD meshes by distance (call once) */
 export function setLodCamera(cam) { lodCam = cam; }
 function setLod(G, k) {
@@ -753,7 +757,10 @@ export function animate(group, st) {
   const dt = G.lt == null ? 1 / 60 : Math.min(0.1, Math.max(0, t - G.lt)); G.lt = t;
   // LOD by camera distance
   if (group.userData.lodLock != null) setLod(G, group.userData.lodLock);
-  else if (lodCam) { group.getWorldPosition(_v); const d = _v.distanceTo(lodCam.position); setLod(G, d < LOD_DIST[0] ? 0 : d < LOD_DIST[1] ? 1 : 2); }
+  else if (lodCam) { group.getWorldPosition(_v); const d = _v.distanceTo(lodCam.position); setLod(G, d < LOD_DIST[0] ? 0 : d < LOD_DIST[1] ? 1 : 2);
+    // perf: the parts are frustumCulled=false (skinned bounds are unreliable), so cull the whole hero here with a generous sphere
+    _fr.f.setFromProjectionMatrix(_fm.multiplyMatrices(lodCam.projectionMatrix, lodCam.matrixWorldInverse));
+    _sph.center.copy(_v).y += 1.1; _sph.radius = 2.4; G.model.visible = _fr.f.intersectsSphere(_sph); }
   const A = G.act;
   // ---- death ----
   if (st.dead) {
