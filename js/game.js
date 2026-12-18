@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
+import * as COLO from './colosseum.js'; // COLO HOOK: raid 2, The Sunken Colosseum (registers its zone / data into data.js tables)
 import { state as G, BLESSINGS, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
@@ -1122,6 +1123,7 @@ function hurtEnemy(e, amount, o = {}) {
   if (G.oneHitOn()) dmg = Math.max(dmg, Math.ceil(e.hp)); // owner test tool (admin portal owner only)
   e.hp -= dmg; e.hitT = now();
   RAID.onHit(e, dmg, o); // RAID HOOK: threat, participation, raid gear procs
+  COLO.onHit(e, dmg, o); // COLO HOOK: participation, mirror-duelist damage share, Glass Arena, Colosseum weapon proc
   G.p.lastCombat = now();
   floater(e.pos, (o.crit ? '✦' : '') + dmg, o.dot ? 'dot ' + o.dot : o.crit ? 'crit' : '', entH(e) * 0.8);
   if (!o.dot) hitFlash(e.pos, o.crit ? 0xffd84a : 0xffffff, o.crit ? 2.4 : 1.4, entH(e) * 0.5);
@@ -1197,6 +1199,7 @@ function killEnemy(e) {
   burst(e.pos, e.def.glow || 0xffe0a0, 12, 5, 1);
   if (e.raid && e.raidBoss) giveLoot(mkCons('reroll', 1 + (Math.random() < knobOr('rerollRaid', D.REROLL.raid2) ? 1 : 0))); // Re-roll Stones: Vyrnax 1 + 50% a 2nd
   if (e.raid) { RAID.onKill(e); return; } // RAID HOOK: world boss kill (own loot / respawn rules)
+  if (e.colo) { COLO.onKill(e); return; } // COLO HOOK: gauntlet waves / Lanista Varok (own loot / lockout)
   if (e.kind === 'rival') {
     e.respawnAt = now() + 25;
     const honor = randi(6, 10);
@@ -1634,6 +1637,7 @@ function tryMove(dx, dz) {
 
 // ================= AI =================
 function updateEnemy(e, dt, t) {
+  if (COLO.ai(e, dt, t)) return; // COLO HOOK: colosseum champions
   if (RAID.ai(e, dt, t)) return; // RAID HOOK: companions, raid boss/adds, monsters fighting a companion
   const p = G.p;
   if (e.dead) {
@@ -2284,6 +2288,7 @@ Object.defineProperty(G, 'autoPlayMode', { get: () => AP?.mode || null, configur
 const potCount = (pre) => [1, 2, 3, 4].reduce((n, t) => n + (D.CONSUMABLES[pre + t].lvl <= G.s.level ? G.count('cons', pre + t) : 0), 0);
 function stopAutoPlay(reason, msg) {
   if (G.raid?.BOT?.apOwned) { G.raid.BOT.on = false; G.raid.BOT.apOwned = false; G.input.jx = G.input.jy = 0; }
+  if (G.colo?.BOT?.apOwned) { G.colo.BOT.on = false; G.colo.BOT.apOwned = false; G.input.jx = G.input.jy = 0; } // COLO HOOK
   if (!AP) return;
   const AP0 = AP; AP = null; G.p && (G.p.auto = false); if (AP0.mode === 'quest') G.cancelAutoWalk();
   G.toast(msg || 'Auto-play off');
@@ -2392,7 +2397,11 @@ function apUseSkills(t) {
 function updateAutoPlay(dt) {
   const p = G.p, st = G.st;
   const quest = AP.mode === 'quest';
-  if (p.dead) { if (G.raid?.BOT?.apOwned) G.raid.BOT.on = false; if (!quest) stopAutoPlay('death'); return false; }
+  if (p.dead) { if (G.raid?.BOT?.apOwned) G.raid.BOT.on = false; if (G.colo?.BOT?.apOwned) G.colo.BOT.on = false; if (!quest) stopAutoPlay('death'); return false; }
+  // COLO HOOK: during a Sunken Colosseum run the gauntlet autopilot takes over (dodges, golden circles, kill order)
+  const CS = G.s.zone === 'colosseum' && G.colo?.state?.();
+  if (CS && CS.active) { const B = G.colo.BOT; if (!B.on) { B.on = true; B.apOwned = true; B.autoRespawn = false; B.dodge = 1; B.react = 0.15; B.potPct = Math.max(0.35, (G.settings.autoHpPct || 40) / 100); G.toast('Auto-play: arena tactics on (dodge, golden circles, kill order)'); } return false; }
+  else if (G.colo?.BOT?.apOwned) { G.colo.BOT.on = false; G.colo.BOT.apOwned = false; G.input.jx = G.input.jy = 0; }
   // RAID: in the caldera with Vyrnax awake, auto-play hands control to the raid autopilot, which knows the fight:
   // dodges telegraphs and lava, soaks the Heart of Embers, breaks the pylons while he's in the sky, kills adds, back on him when he lands.
   const RS = G.s.zone === 'caldera' && G.raid?.state?.();
@@ -2975,6 +2984,7 @@ function openNpc(e) {
   G.walkTo = null;
   e.mesh.rotation.y = Math.atan2(G.p.pos.x - e.pos.x, G.p.pos.z - e.pos.z);
   questEvent('talk', e.id);
+  if (COLO.openNpc(e.id)) return; // COLO HOOK: Arena Steward (gauntlet, weekly modifiers, Arena Marks vendor)
   if (RAID.openNpc(e.id)) return; // RAID HOOK: mercenary captain / raid vendor panels
   UI.openNpc(e.id);
 }
@@ -3047,9 +3057,11 @@ function declutterPlates() {
 G.declutterPlates = declutterPlates;
 
 // RAID HOOK: internals raid.js / companions.js need (read-only use)
-RAID.init({ scene, camera, world: () => world, knobs: () => Net.knobs || {}, knob, track, now, groundY, MON, MODELS, buildHero, animate, heroPlateY, nameplate, heroLook: UI.heroLook, legend: (k) => Net.legend(k),
+const RAID_INT = { scene, camera, world: () => world, knobs: () => Net.knobs || {}, knob, track, now, groundY, MON, MODELS, buildHero, animate, heroPlateY, nameplate, heroLook: UI.heroLook, legend: (k) => Net.legend(k),
   hurtEnemy, hurtPlayer, spawnMob, aggroOn, dropAggro, tickDebuffs, applyEffects, addDebuff, mobPlate, tryMove,
-  floater, addFx, ring, telegraph, burst, hitFlash, slash, beam, pillar, projectile, after: (t, fn) => G.after(t, fn) });
+  floater, addFx, ring, telegraph, burst, hitFlash, slash, beam, pillar, projectile, after: (t, fn) => G.after(t, fn) };
+RAID.init(RAID_INT);
+COLO.init(RAID_INT); // COLO HOOK: same internals (after RAID.init: wraps loadZone/respawn/companion callbacks on top of raid.js)
 
 // ================= MAIN LOOP =================
 const clock = new THREE.Clock();
@@ -3101,7 +3113,7 @@ function tick() {
       if (G.queued != null) G.queued = null;
       G.cancelAutoWalk(); // any manual input cancels auto-walk
       // ...and auto-play (manual override). In the raid the autopilot steers with the joystick itself: only keys stop it there.
-      if (AP && (!G.raid?.BOT?.apOwned || K.w || K.s || K.a || K.d || K.arrowup || K.arrowdown || K.arrowleft || K.arrowright)) stopAutoPlay('manual');
+      if (AP && (!(G.raid?.BOT?.apOwned || G.colo?.BOT?.apOwned) || K.w || K.s || K.a || K.d || K.arrowup || K.arrowdown || K.arrowleft || K.arrowright)) stopAutoPlay('manual');
     } else if (AW) {
       moving = updateAutoWalk(dt);
     } else if (AP && updateAutoPlay(dt)) {
@@ -3145,6 +3157,7 @@ function tick() {
     updateEnemy(e, dt, t);
   }
   RAID.tick(dt, t); // RAID HOOK: spawn schedule, telegraphs, companions bookkeeping
+  COLO.tick(dt, t); // COLO HOOK: gauntlet flow, modifiers, telegraphs, HUD
   if ((G._dgT = (G._dgT || 0) + dt) > 5) { G._dgT = 0; checkDungeonReset(); }
   // remove dead summoned adds
   G.ents = G.ents.filter((e) => { if (e.summoned && e.dead && e.deadT > 3) { scene.remove(e.mesh); G.pick = G.pick.filter((x) => x.userData.ent !== e); return false; } return true; });

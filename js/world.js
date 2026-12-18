@@ -715,6 +715,7 @@ const STYLES = {
   glasswind: { layers: ['grass:dry', 'dirt:path', 'rock:warm', 'scorched'], sky: { top: 0x4a9ae0, cloud: 0xfff0d8, cloudShade: 0xd8b890, clouds: 0.25, mount: 0xd8a868, glow: 0xffe0a0 }, grass: [0xb8a050, 0xd8c070], fog: [55, 200] },
   starfall: { layers: ['grass:dusk', 'dirt:path', 'rock:gray', 'moss:dusk'], sky: { top: 0x10163a, cloud: 0x6a6aa8, cloudShade: 0x2a2a5a, clouds: 0.3, mount: 0x2a3050, stars: 1, moon: 1, aurora: 0.4, glow: 0xb8c8ff }, grass: [0x3a5a7a, 0x5a7aa0], fog: [40, 180] },
   voidscar: { layers: ['ash', 'dirt:basalt', 'rock:dark', 'lava:cracks'], sky: { top: 0x140a24, cloud: 0x4a2a6a, cloudShade: 0x1a0e2a, clouds: 0.8, mount: 0x1a1028, stars: 1, glow: 0xb84aff }, fog: [38, 165], emit: [1.2, 0.4, 2.2] },
+  colosseum: { layers: ['dirt:path', 'cobble', 'rock:warm', 'dirt:mud'], sky: { top: 0x2a6a8a, cloud: 0xf0e8d8, cloudShade: 0x8a9aa0, clouds: 0.6, mount: 0x5a6a70, glow: 0xffc890 }, fog: [70, 220] },
   warfront: { layers: ['grass:dry', 'dirt:mud', 'rock:warm', 'scorched'], sky: { top: 0x6a5a6a, cloud: 0xd0a888, cloudShade: 0x8a6a5a, clouds: 0.65, mount: 0x6a5048, glow: 0xffa060 }, grass: [0x7a7a34, 0x9a8a40], fog: [55, 185] },
 };
 
@@ -751,7 +752,8 @@ export function buildZone(key, Z, scene, opts = {}) {
   const pond = key === 'town' ? { x: -40, z: 44, r: 6.5 } : null;
   const lake = key === 'frostveil' ? { x: -45, z: 62, r: 15 } : null;
   const stream = key === 'greenmoor' ? makeStream() : null; STREAM = stream;
-  const raidA = key === 'caldera' || Z.kind === 'raid' ? raidSpec(Z) : null; RAID = raidA;
+  const raidA = (key === 'caldera' || Z.kind === 'raid') && !Z.colosseum ? raidSpec(Z) : null; RAID = raidA;
+  const colo = Z.colosseum ? coloSpec(Z) : null; // The Sunken Colosseum (Lv60 raid)
   if (!isDungeon) {
     flats.push([Z.spawn[0], Z.spawn[1], 14]);
     Z.portals.forEach((p) => flats.push([p.x, p.z, 7]));
@@ -775,6 +777,7 @@ export function buildZone(key, Z, scene, opts = {}) {
   else {
     const amp = Z.kind === 'town' ? 2.5 : Z.kind === 'pvp' ? 5 : raidA ? 3 : 9;
     heightAt = (x, z) => {
+      if (colo) { const edge = Math.max(Math.abs(x), Math.abs(z)); return colo.inside(x, z, 6) ? 0 : 2 + noise(x / 18, z / 18) * 6 + smooth(half - 10, half + 6, edge) * 30; }
       let h = (noise(x / 38 + 50, z / 38 + 50) - 0.45) * amp * 2;
       for (const [fx, fz, fr] of flats) { const d = Math.hypot(x - fx, z - fz); if (d < fr * 1.6) h *= smooth(fr * 0.7, fr * 1.6, d); }
       for (const [ax, az, bx, bz] of roads) { const d = segDist(x, z, ax, az, bx, bz); if (d < 6) h *= 0.4 + 0.6 * smooth(1, 6, d); }
@@ -802,7 +805,7 @@ export function buildZone(key, Z, scene, opts = {}) {
     obstacles.forEach((o) => { o.kind ||= 'prop'; });
   } else {
     const lim = half - 8;
-    walkable = (x, z) => Math.abs(x) < lim && Math.abs(z) < lim;
+    walkable = colo ? (x, z) => colo.inside(x, z) : (x, z) => Math.abs(x) < lim && Math.abs(z) < lim;
   }
 
   // ---- open zones ----
@@ -813,6 +816,8 @@ export function buildZone(key, Z, scene, opts = {}) {
     if (Z.kind === 'town') buildTown(group, heightAt, obstacles, animated, glows, flames, smokes, pond, low, Z.theme);
     tagNew('structure');
     var raidCtl = raidA ? buildCaldera(Z, raidA, group, heightAt, obstacles, animated, glows, flames, smokes, R) : null;
+    var coloCtl = colo ? buildColosseum(Z, colo, group, heightAt, obstacles, animated, glows, flames, smokes, R) : null;
+    if (colo) Z.npcs.forEach((n) => { if (/steward|vendor/i.test(n.id)) stall(group, n.x, n.z - 2.5, 0, heightAt, 0x1e6a7a, obstacles, 'smith', glows); else buildCamp(group, n.x, n.z, heightAt, obstacles, glows, flames, smokes, false, key); });
     if (raidA) Z.npcs.forEach((n, i) => { if (/vendor|merchant|quartermaster/i.test(n.id)) stall(group, n.x, n.z - 2.5, 0, heightAt, 0x8a2a1a, obstacles, 'smith', glows); else buildCamp(group, n.x, n.z, heightAt, obstacles, glows, flames, smokes, true, key); });
     if (Z.kind === 'field' || Z.kind === 'pvp') Z.npcs.forEach((n) => buildCamp(group, n.x, n.z, heightAt, obstacles, glows, flames, smokes, Z.kind === 'pvp', key));
     tagNew('camp');
@@ -917,6 +922,8 @@ export function buildZone(key, Z, scene, opts = {}) {
       inst(SPECIES.crystal({ lo: 0xa82a08, hi: 0xffb04a, seed: 6 }), vcMat('fireCrystal', { emissive: 0xff4a00, ei: 0.7 }), crystals, { occ: OC.crystal, tilt: 0.3 });
       crystals.forEach(([x, z, sc]) => glows.push([x, heightAt(x, z) + sc, z, 0xff7a2a]));
       if (!raidA) buildLava(group, heightAt, obstacles, animated, glows, smokes, R, half, occupied, spawnClear, special);
+    } else if (Z.colosseum) { // enclosed arena: no vegetation, a little rubble in the antechamber corners
+      inst(SPECIES.rock({ rock: 0xb8a888, cap: null, seed: 3 }), vcMat('rockColo'), scatter(10, 0.4, 0.9, 0.5, (x, z) => z > colo.room.z0 + 2 && Math.abs(x) > colo.room.x1 - 5 && colo.inside(x, z, -1.5)), { occ: OC.rock, y: 0.1 });
     } else if (Z.dark) {
       const pines = scatter(low ? 60 : 85, 0.9, 1.7, 0.7, spawnClear);
       { const pp = { bark: 0x2e2420, dark: 0x0e2420, mid: 0x1e3e34, light: 0x2e5a4a }; inst(SPECIES.pine(pp), vcMat('pineDark', { sway: 0.01 }), pines, { occ: OC.pine, sy: true, lo: SPECIES.pine(pp, true) }); }
@@ -1052,13 +1059,20 @@ export function buildZone(key, Z, scene, opts = {}) {
     applyQuality: (q) => applyWorldQuality(group, q, qctl),
     get quality() { return QUALITY.low ? 'low' : 'medium'; },
     // suggested camera yaw on arrival at the zone's spawn (town: frames Elder Maren beside the fountain). null = keep default.
-    spawnView: key === 'town' ? { yaw: 0.22 } : raidA ? { yaw: Math.atan2(Z.spawn[0] - raidA.x, Z.spawn[1] - raidA.z) } : null,
+    spawnView: key === 'town' ? { yaw: 0.22 } : colo ? { yaw: Math.atan2(Z.spawn[0] - colo.x, Z.spawn[1] - colo.z) } : raidA ? { yaw: Math.atan2(Z.spawn[0] - raidA.x, Z.spawn[1] - raidA.z) } : null,
     // ---- raid arena (Cinder Caldera); null / no-ops elsewhere ----
     raid: raidCtl ? raidCtl.info : null,                                     // {center, radius, entrance, bossSpawn, pylons[4], lavafall}
     setRaidPhase: (n, instant) => (raidCtl ? raidCtl.setPhase(n, instant) : null), // 0 idle, 1 ground, 2 sky (rivers widen), 3 enrage
     setArenaRadius: (r, instant) => (raidCtl ? raidCtl.setRadius(r, instant) : null), // safe radius; lava rises outside it. null = reset
     lavaAt: (x, z) => (raidCtl ? raidCtl.lavaAt(x, z) : 0),                // 1 if (x,z) is in lava right now (damage check)
     lavaZones: () => (raidCtl ? raidCtl.zones() : null),
+    // ---- The Sunken Colosseum; null / no-ops elsewhere ----
+    colo: coloCtl ? coloCtl.info : null,                                    // {center, radius, sandR, gate, gates[3], startRing, antechamber, corridor}
+    setTide: (r, instant) => (coloCtl ? coloCtl.setTide(r, instant) : null), // rising-tide safe radius (null = calm)
+    tideAt: (x, z) => (coloCtl ? coloCtl.tideAt(x, z) : 0),
+    tideRadius: () => (coloCtl ? coloCtl.tideRadius() : null),
+    setCrowd: (k) => (coloCtl ? coloCtl.setCrowd(k) : null),             // 0..1 crowd excitement (spectators bob)
+    setStartRing: (on) => (coloCtl ? coloCtl.setStartRing(on) : null),
     fadedOccluders: () => OCC.list.filter((o) => OCC.alpha[o.id] < 0.99).map((o) => ({ x: +o.x.toFixed(2), y: +o.y.toFixed(2), z: +o.z.toFixed(2), r: +o.r.toFixed(2), alpha: +OCC.alpha[o.id].toFixed(2) })),
     dispose() { scene.remove(group); group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material?.map) o.material.map.dispose(); }); },
   };
@@ -2124,7 +2138,7 @@ function makeEnv(key, Z, style, scene, sky, group, animated, low) {
   const L_NIGHT = { hemi: C(ash ? 0xb08a9a : 0x7a92d4), ground: C(ash ? 0x3a1810 : 0x1a2236), hi: dark ? 0.7 : 0.8, sun: C(0x8aa8ff), si: 0.7 };
   const light = { hemiColor: L_DAY.hemi.clone(), hemiGround: L_DAY.ground.clone(), hemiIntensity: L_DAY.hi, sunColor: L_DAY.sun.clone(), sunIntensity: L_DAY.si, sunDir: new THREE.Vector3(30, 40, 20).normalize(), fogColor: C(Z.fog), time: null, weather: null, wetness: 0 };
   const zoneKind = (key === 'greenmoor' || key === 'duskwood' || key === 'town') ? 'rain' : snow ? 'snow' : ash ? 'ash' : null;
-  const always = Z.kind === 'raid' || key === 'caldera'; // the caldera is always under falling ash
+  const always = (Z.kind === 'raid' && !Z.colosseum) || key === 'caldera'; // the caldera is always under falling ash
   let time = null, kind = null, target = 0, w = 0, auto = !!zoneKind, autoT = 40 + Math.random() * 80;
   const fogN = style.fog[0], fogF = style.fog[1];
   const tc = new THREE.Color();
@@ -2767,6 +2781,193 @@ function buildCaldera(Z, A, group, heightAt, obstacles, animated, glows, flames,
     },
     zones() { return { rivers: rivers.map((pts) => ({ points: pts.filter((_, i) => i % 2 === 0 || i === pts.length - 1).map((p) => [+p.x.toFixed(2), +p.z.toFixed(2)]), halfWidth: +st.halfW.toFixed(2), targetHalfWidth: st.halfWT })), ring: { x: A.x, z: A.z, safeRadius: +Math.min(st.ringR, A.r + 4).toFixed(2), targetSafeRadius: st.ringT, outerRadius: A.r + 4 }, phase: st.phase }; },
   };
+}
+
+// =====================================================================
+// The Sunken Colosseum (Lv60 raid, js/colosseum.js): half-flooded arena bowl, tiered stands with a crowd,
+// sunken colonnade, south gate + corridor to a walled antechamber, rising-tide water ring (gameplay-driven)
+// =====================================================================
+function coloSpec(Z) {
+  const a = Z.arena || { x: 0, z: -10, r: 28 };
+  const ent = Math.PI / 2; // gate faces +z (atan2(z, x) convention)
+  const room = Z.ante || { x0: -21, x1: 21, z0: 37, z1: 68 };
+  const cor = { hw: 4.2, z0: a.z + a.r - 2, z1: room.z0 + 1 };
+  const inside = (x, z, pad = 0) => Math.hypot(x - a.x, z - a.z) < a.r + 0.6 + pad || (Math.abs(x) < cor.hw + pad && z > cor.z0 - pad && z < cor.z1 + pad) || (x > room.x0 - pad && x < room.x1 + pad && z > room.z0 - pad && z < room.z1 + pad);
+  return { x: a.x, z: a.z, r: a.r, entAng: ent, room, cor, inside, standR: a.r + 2.6 };
+}
+function waterRingMat(A) {
+  const m = new THREE.ShaderMaterial({
+    fog: true, side: THREE.DoubleSide, transparent: true, depthWrite: false,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uR: { value: 99 }, uC: { value: new THREE.Vector2(A.x, A.z) }, uDeep: { value: 0 } }]),
+    vertexShader: `#include <common>
+      #include <fog_pars_vertex>
+      varying vec2 vW;
+      void main() { vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xz; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `#include <common>
+      #include <fog_pars_fragment>
+      uniform float uR, uTime, uDeep; uniform vec2 uC; varying vec2 vW;
+      float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      void main() {
+        float d = length(vW - uC) - uR;
+        if (d < 0.0) discard;
+        float n = vn(vW * 0.45 + vec2(uTime * 0.25, -uTime * 0.18)) * 0.6 + vn(vW * 1.3 - uTime * 0.35) * 0.4;
+        vec3 shallow = vec3(0.16, 0.52, 0.56), deep = vec3(0.04, 0.2, 0.3);
+        vec3 col = mix(shallow, deep, clamp(d / 6.0, 0.0, 1.0) * (0.4 + 0.6 * uDeep));
+        col += vec3(0.55, 0.85, 0.9) * smoothstep(0.62, 0.8, n) * 0.35;
+        float foam = 1.0 - smoothstep(0.0, 0.7 + 0.3 * sin(uTime * 4.0 + vW.x), d);
+        col = mix(col, vec3(0.92, 0.98, 1.0), foam * (0.55 + 0.45 * uDeep));
+        float a = mix(0.55, 0.8, uDeep) + foam * 0.2;
+        gl_FragColor = vec4(col, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  m.uniforms.uTime = U.time;
+  return m;
+}
+function buildColosseum(Z, A, group, heightAt, obstacles, animated, glows, flames, smokes, R) {
+  const stone = texMat('stone', 0xd8c8a8), stoneD = texMat('stone', 0xa89880), stoneW = texMat('stone', 0x8a9a92), plaster = texMat('plaster', 0xe8dcc0), bronze = texMat(null, 0x3a8a7a), gold = mat(0xd8b04a, { metal: true, rough: 0.3 });
+  const BS = (m) => { const c = m.clone(); c.side = THREE.BackSide; return c; };
+  const stoneBS = BS(stone), stoneDBS = BS(stoneD);
+  const gap = 0.2, gA0 = A.entAng + gap, gLen = TAU - gap * 2; // ring arcs (gate gap at +z); RingGeometry theta: (cos, sin) -> (x, -z) after rotateX(-PI/2)
+  const thetaOf = (a) => -a; // world angle a (atan2(z, x)) -> ring theta
+  const arc = (r0, r1, y, m, t0 = thetaOf(A.entAng) + gap, tl = gLen, seg = 96) => { const g = new THREE.RingGeometry(r0, r1, seg, 1, t0, tl); g.rotateX(-Math.PI / 2); g.translate(A.x, y, A.z); planarUV(g, 0.25); const o = mk(g, m); o.userData.dyn = true; return o; };
+  const wall = (r, y0, y1, m, t0 = gA0, tl = gLen, seg = 96) => { const g = new THREE.CylinderGeometry(r, r, y1 - y0, seg, 1, true, t0 + Math.PI / 2, tl); g.translate(A.x, (y0 + y1) / 2, A.z); const o = mk(g, m); o.userData.dyn = true; o.castShadow = false; return o; };
+  // --- arena floor: sand disc + inlaid stone rings + the sunken outer ring (shallow water, gameplay tide on top) ---
+  const sandR = A.r - 7;
+  { const g = new THREE.CircleGeometry(sandR + 0.4, 64); g.rotateX(-Math.PI / 2); g.translate(A.x, 0.03, A.z); planarUV(g, 0.12); group.add(mk(g, texMat('g:dirt:path', 0xf0dcb0))); }
+  for (const rr of [4, sandR * 0.62, sandR]) { const g = new THREE.RingGeometry(rr, rr + 0.55, 72); g.rotateX(-Math.PI / 2); g.translate(A.x, 0.05, A.z); planarUV(g, 0.5); group.add(mk(g, stoneD)); }
+  { const g = new THREE.RingGeometry(sandR + 0.5, A.r + 1.2, 72); g.rotateX(-Math.PI / 2); g.translate(A.x, -0.05, A.z); planarUV(g, 0.2); group.add(mk(g, texMat('stone', 0x5a6a62))); } // drowned flagstones under the water
+  const emblem = new THREE.Mesh(new THREE.CircleGeometry(3.6, 40), new THREE.MeshBasicMaterial({ map: runeTex(), color: 0x6ae0d0, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
+  emblem.rotation.x = -Math.PI / 2; emblem.position.set(A.x, 0.07, A.z); emblem.userData.dyn = true; group.add(emblem);
+  const shallowM = new THREE.MeshBasicMaterial({ color: 0x2a8a8a, transparent: true, opacity: 0.5, depthWrite: false });
+  { const g = new THREE.RingGeometry(sandR + 0.3, A.r + 1.4, 72, 1); g.rotateX(-Math.PI / 2); const o = new THREE.Mesh(g, shallowM); o.position.set(A.x, 0.09, A.z); o.userData.dyn = true; o.renderOrder = 1; group.add(o); animated.push({ update: (t) => { shallowM.opacity = 0.45 + 0.06 * Math.sin(t * 0.9); } }); }
+  const tideM = waterRingMat(A), tide = new THREE.Mesh(new THREE.RingGeometry(2, A.r + 1.4, 80, 1), tideM); tide.rotation.x = -Math.PI / 2; tide.position.set(A.x, 0.16, A.z); tide.userData.dyn = true; tide.renderOrder = 2; tide.visible = false; group.add(tide);
+  // --- tiered stands (BackSide faces: they vanish when the camera swings outside the bowl) ---
+  const tiers = 6, step = 2.6, rise = 1.55;
+  group.add(wall(A.r + 1.4, -0.2, 2.2, stoneDBS)); // podium wall
+  group.add(arc(A.r + 1.4, A.standR, 2.2, stone));
+  for (let i = 0; i < tiers; i++) {
+    const r0 = A.standR + i * step, y0 = 2.2 + i * rise, y1 = y0 + rise;
+    group.add(wall(r0, y0, y1, i % 2 ? stoneBS : stoneDBS));
+    group.add(arc(r0, r0 + step, y1, i % 2 ? plaster : stone));
+  }
+  const outerR = A.standR + tiers * step, topY = 2.2 + tiers * rise;
+  group.add(wall(outerR, topY, topY + 4.5, stoneDBS)); group.add(arc(outerR, outerR + 1.2, topY + 4.5, stoneD));
+  // outer shell (seen from the antechamber / outside), arches painted dark
+  { const g = new THREE.CylinderGeometry(outerR + 1.2, outerR + 2.5, topY + 4.6, 96, 1, true, gA0 + Math.PI / 2, gLen); g.translate(A.x, (topY + 4.6) / 2 - 0.1, A.z); const o = mk(g, stoneD); o.userData.dyn = true; group.add(o); }
+  // crowd: instanced spectators on the tiers (bob when the crowd roars)
+  const crowdN = QUALITY.low ? 160 : 360, body = new THREE.CapsuleGeometry(0.28, 0.5, 2, 6); body.translate(0, 0.55, 0);
+  { const head = new THREE.SphereGeometry(0.22, 8, 6); head.translate(0, 1.15, 0); const merged = mergeGeos([body, head]); var crowd = new THREE.InstancedMesh(merged, new THREE.MeshLambertMaterial({ color: 0xffffff }), crowdN); }
+  crowd.castShadow = false; crowd.frustumCulled = false; crowd.userData.dyn = true;
+  const seats = [], CC = [0xc84a3a, 0x3a7ac8, 0xe8c84a, 0x6aa84a, 0xe8e0d0, 0x8a4ab8, 0xd87a2a, 0x2aa8a0], ccol = new THREE.Color(), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), v4 = new THREE.Vector3(), s4 = new THREE.Vector3(1, 1, 1);
+  for (let i = 0; i < crowdN; i++) {
+    let a, tier, tries = 0; do { a = R() * TAU; tier = Math.floor(R() * tiers); tries++; } while ((angDiff(a, A.entAng) < gap + 0.12 || (angDiff(a, A.entAng + Math.PI * 0.72) < 0.32 && tier < 4)) && tries < 20); // gate + the collapsed section stay empty
+    const r = A.standR + tier * step + step * (0.35 + R() * 0.3), x = A.x + Math.cos(a) * r, z = A.z + Math.sin(a) * r, y = 2.2 + (tier + 1) * rise;
+    seats.push([x, y, z, -a - Math.PI / 2, R() * TAU, 0.85 + R() * 0.3]);
+    crowd.setColorAt(i, ccol.set(CC[Math.floor(R() * CC.length)]).multiplyScalar(0.75 + R() * 0.35));
+  }
+  const crowdSt = { k: 0.25, kT: 0.25 };
+  const placeCrowd = (t) => { for (let i = 0; i < seats.length; i++) { const [x, y, z, ry, ph, sc] = seats[i]; const bob = Math.max(0, Math.sin(t * (3 + crowdSt.k * 6) + ph)) * 0.35 * crowdSt.k; e4.set(0, ry, 0); q4.setFromEuler(e4); m4.compose(v4.set(x, y + bob, z), q4, s4.setScalar(sc)); crowd.setMatrixAt(i, m4); } crowd.instanceMatrix.needsUpdate = true; };
+  placeCrowd(0); group.add(crowd);
+  let crowdT = 0;
+  animated.push({ update: (t, dt) => { crowdSt.k += (crowdSt.kT - crowdSt.k) * Math.min(1, dt * 1.5); if ((crowdT += dt) > (QUALITY.low ? 0.12 : 0.05) && crowdSt.k > 0.05) { crowdT = 0; placeCrowd(t); } } });
+  // collapsed section of the stands sliding into the water (rubble)
+  { const a0 = A.entAng + Math.PI * 0.72; for (let i = 0; i < 9; i++) { const a = a0 + (R() - 0.5) * 0.5, r = A.r + 1 + R() * 10, x = A.x + Math.cos(a) * r, z = A.z + Math.sin(a) * r, s = 1.2 + R() * 1.6; const b = mk(boxT(s * 1.6, s, s * 1.2, 1.5), i % 2 ? stone : stoneW, x, s * 0.3 + (r > A.r + 3 ? 2 + (r - A.r) * 0.4 : -0.2), z, R() * 0.6, R() * 3, R() * 0.6); b.userData.occR = 0; group.add(b); if (r < A.r + 1) obstacles.push({ x, z, r: s * 0.8, kind: 'rubble' }); } }
+  // sunken colonnade on the water ring: tall columns, some broken / tilted, bronze-teal bands
+  const colN = 16;
+  for (let k = 0; k < colN; k++) {
+    const a = (k + 0.5) / colN * TAU; if (angDiff(a, A.entAng) < 0.35) continue;
+    const r = A.r - 2.2, x = A.x + Math.cos(a) * r, z = A.z + Math.sin(a) * r, broken = k % 4 === 1 || k % 5 === 3, h = broken ? 2.2 + R() * 2 : 9 + R() * 1.5;
+    const p = new THREE.Group();
+    p.add(mk(boxT(2, 0.6, 2, 1), stoneW, 0, 0.1, 0));
+    p.add(mk(new THREE.CylinderGeometry(0.7, 0.8, h, 12), stone, 0, h / 2 + 0.4, 0));
+    for (let f = 0; f < 6; f++) { const fa = f / 6 * TAU; p.add(mk(new THREE.BoxGeometry(0.12, h * 0.92, 0.14), stoneD, Math.cos(fa) * 0.74, h / 2 + 0.4, Math.sin(fa) * 0.74, 0, -fa, 0)); }
+    p.add(mk(new THREE.CylinderGeometry(0.86, 0.86, 0.3, 12), bronze, 0, 1.1, 0));
+    if (!broken) { p.add(mk(boxT(1.9, 0.6, 1.9, 1), stone, 0, h + 0.7, 0)); p.add(mk(new THREE.CylinderGeometry(0.9, 0.7, 0.5, 12), stoneD, 0, h + 0.25, 0)); }
+    else { const c = mk(new THREE.CylinderGeometry(0.7, 0.7, 2.6, 10), stone, 0, 0, 0); c.rotation.set(1.3, R() * 3, 0.2); c.position.set(Math.cos(a) * 1.6, 0.45, Math.sin(a) * 1.6); p.add(c); }
+    p.position.set(x, 0, z); p.rotation.y = R() * 0.3; if (broken) p.rotation.z = (R() - 0.5) * 0.1; p.userData.occR = Math.max(1.6, h * 0.4); p.userData.occH = h * 0.5; group.add(p);
+    obstacles.push({ x, z, r: 1.0, kind: 'pillar' });
+    if (!broken && k % 2 === 0) { flames.push([x - Math.cos(a) * 0.95, h + 1.05, z - Math.sin(a) * 0.95, 1.2, 0x7ae8ff]); glows.push([x, h + 1.4, z, 0x6ad8ff]); }
+  }
+  // braziers on the podium rim (warm light against the teal water)
+  for (let k = 0; k < 10; k++) { const a = (k / 10) * TAU + 0.31; if (angDiff(a, A.entAng) < 0.4) continue; const r = A.r + 2.0, x = A.x + Math.cos(a) * r, z = A.z + Math.sin(a) * r; const g = new THREE.Group(); g.add(mk(new THREE.CylinderGeometry(0.25, 0.35, 1.2, 8), bronze, 0, 2.8, 0)); g.add(mk(new THREE.CylinderGeometry(0.75, 0.4, 0.5, 10), bronze, 0, 3.55, 0)); g.position.set(x, 0, z); group.add(g); flames.push([x, 3.75, z, 1.6, 0xff9a3a]); glows.push([x, 4.2, z, 0xffa040]); }
+  // champion's box (opposite the gate): raised dais, canopy, banners
+  { const a = A.entAng + Math.PI, r = A.standR + 1.5, x = A.x + Math.cos(a) * r, z = A.z + Math.sin(a) * r, g = new THREE.Group();
+    g.add(mk(boxT(12, 1.2, 6, 2), stone, 0, 5.4, 0)); for (const s of [-1, 1]) { g.add(mk(new THREE.CylinderGeometry(0.4, 0.45, 6, 10), stone, s * 5.4, 8.6, 1.8)); g.add(mk(new THREE.CylinderGeometry(0.4, 0.45, 6, 10), stone, s * 5.4, 8.6, -1.8)); }
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 7.6, 2.4, 4, 1), texMat('canvas', 0x1e7a78)); can.rotation.y = Math.PI / 4; can.position.y = 12.8; can.scale.set(1, 1, 0.55); g.add(can);
+    g.add(mk(boxT(12.6, 0.5, 4.6, 1), gold, 0, 11.6, 0));
+    for (const s of [-2.6, 0, 2.6]) { const b = mk(new THREE.PlaneGeometry(1.8, 4.2), texMat('canvas', s ? 0x1e6a7a : 0xd8b04a, { side: THREE.DoubleSide }), s, 3.2, 3.05); g.add(b); }
+    g.position.set(x, 0, z); g.rotation.y = -a + Math.PI / 2; g.userData.occR = 0; group.add(g); glows.push([x, 7, z, 0xffd27a]); }
+  // banners hanging off the top rim, alternating teal / gold
+  for (let k = 0; k < 14; k++) { const a = (k / 14) * TAU + 0.12; if (angDiff(a, A.entAng) < 0.45) continue; const r = outerR - 0.15, x = A.x + Math.cos(a) * r, z = A.z + Math.sin(a) * r; const b = mk(new THREE.PlaneGeometry(1.6, 4.4), texMat('canvas', k % 2 ? 0x1e7a78 : 0xd8a83a, { side: THREE.DoubleSide }), x, topY + 2.2, z, 0, -a + Math.PI / 2, 0); b.userData.dyn = true; group.add(b); }
+  // beast gates (north + east + west): dark arched recesses in the podium wall where the champions enter
+  const gates = [A.entAng + Math.PI, A.entAng + Math.PI / 2, A.entAng - Math.PI / 2].map((a) => {
+    const r = A.r + 1.5, x = A.x + Math.cos(a) * r, z = A.z + Math.sin(a) * r, g = new THREE.Group();
+    for (const s of [-1, 1]) g.add(mk(boxT(1.2, 5, 1.6, 1.5), stoneD, s * 2.4, 2.5, 0));
+    g.add(mk(boxT(6, 1.2, 1.8, 1.5), stoneD, 0, 5.4, 0));
+    g.add(mk(new THREE.PlaneGeometry(3.6, 4.6), new THREE.MeshBasicMaterial({ color: 0x050808 }), 0, 2.3, 0.2));
+    for (let i = 0; i < 5; i++) g.add(mk(new THREE.BoxGeometry(0.09, 4.4, 0.09), texMat('iron', 0x5a5a5a), -1.5 + i * 0.75, 3.6, 0.35)); // raised portcullis
+    g.position.set(x, 0, z); g.rotation.y = -a - Math.PI / 2; group.add(g);
+    flames.push([x - Math.cos(a) * 0.4 + Math.sin(a) * 3.2, 4.0, z - Math.sin(a) * 0.4 - Math.cos(a) * 3.2, 1, 0xff9a3a], [x - Math.cos(a) * 0.4 - Math.sin(a) * 3.2, 4.0, z - Math.sin(a) * 0.4 + Math.cos(a) * 3.2, 1, 0xff9a3a]);
+    return { x: +(A.x + Math.cos(a) * (A.r - 3)).toFixed(2), z: +(A.z + Math.sin(a) * (A.r - 3)).toFixed(2) };
+  });
+  // the great gate (south) + corridor through the stands
+  { const gz = A.z + A.r + 1.6, g = new THREE.Group();
+    for (const s of [-1, 1]) { g.add(mk(boxT(3, 14, 3.4, 2), stoneD, s * 6.2, 7, 0)); g.add(mk(boxT(3.4, 0.6, 3.8, 1), bronze, s * 6.2, 9.5, 0)); }
+    const archG = new THREE.TorusGeometry(6.2, 1.1, 8, 20, Math.PI); g.add(mk(archG, stone, 0, 10.5, 0));
+    g.add(mk(boxT(15.4, 1.6, 3.6, 2), stoneD, 0, 17.6, 0)); g.add(mk(new THREE.PlaneGeometry(5, 2.2), texMat('canvas', 0x1e7a78, { side: THREE.DoubleSide }), 0, 15.2, -1.9));
+    g.position.set(A.x, 0, gz); group.add(g); flames.push([A.x - 6.2, 14.4, gz, 1.8, 0xff9a3a], [A.x + 6.2, 14.4, gz, 1.8, 0xff9a3a]);
+    for (const s of [-1, 1]) obstacles.push({ x: A.x + s * 6.2, z: gz, r: 1.7, kind: 'pillar' });
+    const C0 = A.cor, len = C0.z1 - gz; for (const s of [-1, 1]) { const w0 = mk(boxT(1.2, 9, len, 2), stoneD, s * (C0.hw + 0.6), 4.5, gz + len / 2); w0.userData.dyn = true; w0.material = BS(stoneD).clone(); w0.material.side = THREE.DoubleSide; group.add(w0); }
+    const roof = mk(boxT(C0.hw * 2 + 2.4, 1, len - 4, 2), stoneD, 0, 9.4, gz + len / 2 + 1); group.add(roof);
+    for (let i = 1; i < 4; i++) { flames.push([-(C0.hw - 0.2), 4.2, gz + i * len / 4, 0.9, 0xff9a3a], [C0.hw - 0.2, 4.2, gz + i * len / 4, 0.9, 0xff9a3a]); glows.push([0, 4.5, gz + i * len / 4, 0xffa040]); }
+  }
+  // --- antechamber: flagstone hall, low walls with arches, weapon racks, statues of past champions ---
+  const RM = A.room, rw = RM.x1 - RM.x0, rd = RM.z1 - RM.z0, rcx = (RM.x0 + RM.x1) / 2, rcz = (RM.z0 + RM.z1) / 2;
+  { const g = new THREE.PlaneGeometry(rw + 2, rd + 2); g.rotateX(-Math.PI / 2); g.translate(rcx, 0.04, rcz); planarUV(g, 0.2); group.add(mk(g, texMat('flagMoss', 0xe8dcc8))); }
+  const aw = (x, z, w, d, h = 6) => { const o = mk(boxT(w, h, d, 2), stone, x, h / 2, z); group.add(o); };
+  aw(RM.x0 - 0.8, rcz, 1.6, rd + 2); aw(RM.x1 + 0.8, rcz, 1.6, rd + 2); aw(rcx, RM.z1 + 0.8, rw + 3.2, 1.6);
+  for (const s of [-1, 1]) aw(s * (A.cor.hw + (RM.x1 - A.cor.hw) / 2 + 0.6), RM.z0 - 0.8, RM.x1 - A.cor.hw - 1.2, 1.6, 9);
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const z = RM.z0 + 5 + i * (rd - 8) / 3, x = s * (RM.x1 - 0.6); group.add(mk(new THREE.CylinderGeometry(0.55, 0.65, 6.6, 10), stoneD, x, 3.3, z)); flames.push([x - s * 0.6, 4.6, z, 0.9, 0xff9a3a]); glows.push([x - s * 1, 4.8, z, 0xffa040]); }
+  // champion statues flanking the corridor mouth: a stone gladiator raising a trident on a plinth
+  for (const s of [-1, 1]) { const x = s * 9, z = RM.z0 + 3, g = new THREE.Group();
+    g.add(mk(boxT(3, 1.6, 3, 1.5), stoneD, 0, 0.8, 0)); g.add(mk(new THREE.CylinderGeometry(0.55, 0.75, 2.4, 10), stone, 0, 3.0, 0)); g.add(mk(new THREE.SphereGeometry(0.5, 12, 10), stone, 0, 4.7, 0)); g.add(mk(new THREE.CylinderGeometry(0.85, 0.3, 0.9, 10), stone, 0, 4.0, 0));
+    g.add(mk(new THREE.CylinderGeometry(0.18, 0.18, 1.6, 8), stone, -s * 0.85, 3.6, 0, 0, 0, s * 0.5)); g.add(mk(new THREE.CylinderGeometry(0.06, 0.06, 5, 6), bronze, s * 0.8, 4.4, 0)); g.add(mk(new THREE.ConeGeometry(0.4, 0.8, 4), bronze, s * 0.8, 7.2, 0));
+    g.add(mk(new THREE.SphereGeometry(0.55, 12, 8, 0, TAU, 0, Math.PI / 2), bronze, 0, 4.75, 0)); g.position.set(x, 0, z); g.rotation.y = s * 0.3; group.add(g); obstacles.push({ x, z, r: 1.7, kind: 'statue' }); }
+  for (const [x, z] of [[-17, 58], [17, 58], [-17, 48], [17, 50]]) { const g = new THREE.Group(); g.add(mk(boxT(3, 0.2, 0.9, 1), texMat('wood', 0x7a5a3a), 0, 1.6, 0)); for (const s of [-1, 1]) g.add(mk(new THREE.BoxGeometry(0.15, 1.8, 0.15), texMat('wood', 0x6a4a2e), s * 1.4, 0.9, 0)); for (let i = 0; i < 4; i++) { g.add(mk(new THREE.CylinderGeometry(0.04, 0.04, 2.4, 5), texMat('iron', 0x8a8a8a), -1 + i * 0.66, 1.2, 0.2, 0.15, 0, 0)); } g.position.set(x, 0, z); g.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2; group.add(g); obstacles.push({ x, z, r: 1.2, kind: 'rack' }); }
+  // start ring (gameplay lights it while the gauntlet is idle)
+  const sr = { x: A.x, z: A.z + A.r - 6, r: 2.6 };
+  const startM = new THREE.MeshBasicMaterial({ map: runeTex(), color: 0x7affe8, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending });
+  const start = new THREE.Mesh(new THREE.CircleGeometry(sr.r, 40), startM); start.rotation.x = -Math.PI / 2; start.position.set(sr.x, 0.11, sr.z); start.userData.dyn = true; group.add(start);
+  const startRing = new THREE.Mesh(new THREE.TorusGeometry(sr.r, 0.08, 4, 40), new THREE.MeshBasicMaterial({ color: 0xbafff4 })); startRing.rotation.x = Math.PI / 2; startRing.position.set(sr.x, 0.15, sr.z); startRing.userData.dyn = true; group.add(startRing);
+  // control
+  const st = { tideR: A.r + 2, tideT: A.r + 2, deep: 0, start: true };
+  animated.push({ update: (t, dt) => {
+    st.tideR += Math.max(-dt * 1.5, Math.min(dt * 3, st.tideT - st.tideR));
+    tideM.uniforms.uR.value = st.tideR; tide.visible = st.tideR < A.r + 1.2; tideM.uniforms.uDeep.value = st.deep;
+    emblem.material.opacity = 0.25 + 0.1 * Math.sin(t * 1.2);
+    start.visible = startRing.visible = st.start; if (st.start) { start.rotation.z = t * 0.4; startM.opacity = 0.55 + 0.25 * Math.sin(t * 3); }
+  } });
+  return {
+    info: { center: { x: A.x, z: A.z }, radius: A.r, sandR, gate: { x: A.x, z: +(A.z + A.r).toFixed(2) }, gates, startRing: sr, antechamber: { ...RM }, corridor: { ...A.cor } },
+    setTide(r, instant) { st.tideT = r == null ? A.r + 2 : Math.max(4, Math.min(A.r + 2, r)); st.deep = r == null ? 0 : 1; if (instant) st.tideR = st.tideT; return st.tideT; },
+    tideAt(x, z) { const d = Math.hypot(x - A.x, z - A.z); return d > st.tideR && d < A.r + 2 ? 1 : 0; },
+    tideRadius: () => st.tideR,
+    setCrowd(k) { crowdSt.kT = Math.max(0, Math.min(1, k)); return crowdSt.kT; },
+    setStartRing(on) { st.start = !!on; },
+  };
+}
+function mergeGeos(list) { // tiny local merge (position/normal/uv) for instanced crowd bodies
+  const gs = list.map((g) => (g.index ? g.toNonIndexed() : g));
+  let n = 0; gs.forEach((g) => { n += g.attributes.position.count; });
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
+  gs.forEach((g) => { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; });
+  const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); return out;
 }
 
 // =====================================================================
