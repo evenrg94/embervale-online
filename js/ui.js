@@ -558,7 +558,7 @@ function pChar() {
         <div class="col">${eq('necklace')}${eq('earring')}${eq('ring1')}${eq('ring2')}<div class="eq"><div class="slot" style="pointer-events:none"><b style="font-family:Cinzel,serif;font-size:15px;color:#ffd84a">${fmt(Object.values(s.equip).reduce((n, it) => n + gearScore(it), 0))}</b></div><div>Gear score</div></div></div></div>
       <div class="row" style="justify-content:center;margin-top:12px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span><span class="pill" style="color:#ff9a8a">${gi('honor')} ${fmt(s.honor)} Honor</span>${rankBadge(s)}<span class="pill">☠ ${fmt(s.kills)} kills</span></div>
       ${[...new Set(Object.values(s.equip).map(jsetOf).filter(Boolean))].map(jsetBox).join('')}
-      ${Object.entries(st.sets.counts).map(([k, n]) => { const S = D.SETS[s.cls].find((x) => x.key === k); if (!S) return ''; return setBox(S, n); }).join('')}
+      ${Object.entries(st.sets.counts).map(([k, n]) => { const S = D.SETS[s.cls].find((x) => x?.key === k); if (!S) return ''; return setBox(S, n); }).join('')}
     </div>
     <div>
       ${G.allocStat ? statAlloc() : `<div class="sect">Attributes</div>${D.STATS.map((k) => row(D.STAT_NAMES[k], st[k] + gs(k))).join('')}`}

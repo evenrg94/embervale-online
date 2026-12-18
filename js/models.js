@@ -638,7 +638,7 @@ const CLASS_OF = { fighter: 'fighter', cleric: 'cleric', archer: 'archer', mage:
 function armorTier(look, style) { // 0 starter .. 3 top blue set
   if (look.tier != null) return Math.max(0, Math.min(3, look.tier | 0));
   const sets = SETS[CLASS_OF[style]];
-  if (sets) { const i = sets.findIndex((s) => s.color === look.top || s.color === look.headColor); if (i >= 0) return i + 1; }
+  if (sets) { const i = sets.findIndex((s) => s?.color === look.top || s.color === look.headColor); if (i >= 0) return i + 1; }
   return 0;
 }
 function weaponTier(color, glow) { const i = WEAPON_COLS.indexOf(color); return Math.max(0, i < 0 ? 1 : i); }

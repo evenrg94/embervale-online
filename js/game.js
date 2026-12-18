@@ -1266,7 +1266,7 @@ function rollLootInner(e) {
     if (!noBlue) {
       giveLoot(genSetPiece(anyCls(), tier));
       if (r() < 0.35) giveLoot(genSetPiece(anyCls(), tier));
-      if (r() < 0.4) giveLoot(genBossJewel(e.key));
+      if (r() < 0.4 && D.BOSS_JEWELS[e.key]) giveLoot(genBossJewel(e.key));
       if (r() < 0.3 && brk) giveLoot(genDropJewel(brk, null, anyCls()));
       if (r() < 0.04 && D.BOSS_UNIQUES[e.key]) giveLoot(genBossUnique(e.key)); // rare unique
       // loot v2: named green weapons / shields (dungeon bosses only), rare blue shield
@@ -1286,14 +1286,14 @@ function rollLootInner(e) {
   if (e.def.champion) { // world champion: elite loot x2 + a good chance at the newest dungeon set + reroll stones
     giveLoot(mkCons('shard', randi(5, 8))); if (Math.random() < 0.5 * knob('dropMult')) giveLoot(mkCons('reroll', 1));
     for (let i = 0; i < 3; i++) dropGear(lv, 'green', pick(ARMOR)); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring']));
-    if (!noBlue && r() < 0.35) giveLoot(genSetPiece(anyCls(), lv >= 41 ? 3 : 2));
+    if (!noBlue && r() < 0.35) giveLoot(genSetPiece(anyCls(), lv >= 56 ? 5 : lv >= 41 ? 3 : 2));
     if (brk && r() < 0.5) giveLoot(genDropJewel(brk, null, anyCls()));
     return;
   }
   if (e.def.elite) { // guaranteed greens; blue set piece ~3x a normal mob's chance
     if (Math.random() < knobOr('rerollElite', D.REROLL.elite) * knob('dropMult')) giveLoot(mkCons('reroll', 1));
     dropGear(lv, 'green', pick(ARMOR)); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring'])); if (r() < 0.35) dropGear(lv, 'green', pick(ARMOR));
-    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(anyCls(), lv >= 41 ? 3 : lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
+    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(anyCls(), lv >= 56 ? 5 : lv >= 41 ? 3 : lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
     if (brk && r() < 0.2) giveLoot(genDropJewel(brk, null, anyCls())); // bracket jewelry set piece
     if (brk === 1 && r() < 0.12) giveLoot(genEliteArmor(anyCls())); // Greenmoor elite armor
     return;
@@ -1721,6 +1721,7 @@ function bossAbilities(e, dt) {
   if (e.abilT > 0) return;
   e.abilT = rand(5, 7);
   if (e.key === 'corvane') return corvaneAbility(e);
+  if (e.key === 'malzor') return malzorAbility(e);
   const ab = Math.random() < 0.5 ? 'slam' : 'target';
   if (ab === 'slam') {
     const c = e.pos.clone(), r = 7.5;
@@ -1756,8 +1757,44 @@ function corvaneAbility(e) {
   } else { // Anchor Drop on your position: heavy hit + Soaked
     const c = p.pos.clone(), r = 4.2; telegraph(c, r, 1.7);
     G.after(1.7, () => { if (e.dead) return; burst(c, 0x8a9aa8, 26, 8, 0.3); pillar(c, glow, 5);
-      if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.6, e, { sure: true }); G.buffs = G.buffs.filter((b) => b.id !== 'soaked'); G.buffs.push({ id: 'soaked', name: 'Soaked', icon: '💧', until: now() + 8, dr: -15, debuff: true }); G.toast('Soaked! You take more damage for 8s'); } });
+      if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.6, e, { sure: true }); G.buffs = G.buffs.filter((b) => b.id !== 'soaked'); G.buffs.push({ id: 'soaked', name: 'Soaked', icon: '💧', until: now() + 8, dr: -0.15, debuff: true }); G.toast('Soaked! You take more damage for 8s'); } });
   }
+}
+
+// Emberking Malzor (Throne of Ash, Chapter 7 finale): Ashfall meteors, Stolen Sun (get close or burn), Throne Cross (stand between the arms),
+// Emberbrand (Scorched debuff + burn ticks). Under 30% HP: Ashen Crown enrage once (nova, +25% damage, abilities every 3-4.5s, extra meteors).
+function malzorAbility(e) {
+  const p = G.p, glow = e.def.glow || 0xff6a1a, gold = 0xffd86a;
+  const scorch = () => { G.buffs = G.buffs.filter((b) => b.id !== 'scorched'); G.buffs.push({ id: 'scorched', name: 'Scorched', icon: '🔥', until: now() + 8, dr: -0.2, debuff: true }); G.toast('Scorched! You take more damage for 8s'); };
+  const meteor = (c, r = 3.4, t = 1.8, mult = 2.2) => { telegraph(c, r, t, 0xff7a1a); G.after(t, () => { if (e.dead) return; burst(c, glow, 22, 8, 0.3); pillar(c, glow, 7); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * mult, e, { sure: true, magic: true }); }); };
+  if (!e.ashen && e.hp < e.maxHp * 0.3) { // phase change: Ashen Crown
+    e.ashen = true; e.st.dmg *= 1.25;
+    G.log(`<span style="color:#ffb84a">${e.name} crowns himself in ash! The stolen sun burns through him.</span>`); G.toast(`${e.name}: Ashen Crown!`);
+    const c = e.pos.clone(), r = 9; telegraph(c, r, 2.2, 0xffa83a); pillar(c, gold, 10);
+    G.after(2.2, () => { if (e.dead) return; ring(c, r, glow, 0.7, 1); burst(c, gold, 40, 11, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 3.2, e, { sure: true, magic: true }); });
+    e.abilT = rand(3, 4.5); return;
+  }
+  const roll = Math.random();
+  if (roll < 0.3) { // Ashfall: meteors on you and around you
+    G.log(`<span style="color:#ffb84a">${e.name} calls down Ashfall!</span>`);
+    meteor(p.pos.clone());
+    for (let i = 0; i < (e.ashen ? 5 : 3); i++) { const a = rand(0, Math.PI * 2), d = rand(3, 8), c = p.pos.clone(); c.x += Math.cos(a) * d; c.z += Math.sin(a) * d; meteor(c, 3, rand(1.8, 2.6)); }
+  } else if (roll < 0.55) { // Stolen Sun: a sun swells above the throne; only the shade at his feet is safe
+    G.log(`<span style="color:#ffd86a">${e.name} raises the Stolen Sun! Get close to him!</span>`);
+    const c = e.pos.clone(), safe = 7; telegraph(c, safe, 2.4, gold); pillar(c, gold, 12);
+    G.after(2.4, () => { if (e.dead) return; ring(c, 22, gold, 0.8, 0.8); burst(c, gold, 40, 14, 2); if (dist2(p.pos, e.pos) > safe) { hurtPlayer(e.st.dmg * 2.8, e, { sure: true, magic: true }); scorch(); } });
+  } else if (roll < 0.8) { // Throne Cross: four lines of fire radiate from him; stand between the arms
+    G.log(`<span style="color:#ffb84a">${e.name} brands the floor with the Throne Cross…</span>`);
+    const a0 = rand(0, Math.PI / 2), pts = [];
+    for (let k = 0; k < 4; k++) { const a = a0 + k * Math.PI / 2; for (const d of [3, 6.5, 10, 13.5, 17]) pts.push(e.pos.clone().set(e.pos.x + Math.cos(a) * d, e.pos.y, e.pos.z + Math.sin(a) * d)); }
+    pts.forEach((c) => telegraph(c, 2.2, 1.8, 0xff5a1a));
+    G.after(1.8, () => { if (e.dead) return; pts.forEach((c, i) => G.after((i % 5) * 0.07, () => burst(c, glow, 10, 6, 0.3))); if (pts.some((c) => dist2(p.pos, c) < 2.2)) hurtPlayer(e.st.dmg * 2.6, e, { sure: true, magic: true }); });
+  } else { // Emberbrand: a brand on your position; caught = Scorched and burning for 3s
+    const c = p.pos.clone(), r = 4.4; telegraph(c, r, 1.6, 0xff3a1a);
+    G.after(1.6, () => { if (e.dead) return; burst(c, glow, 26, 8, 0.3); ring(c, r, glow, 0.5, 1);
+      if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.0, e, { sure: true, magic: true }); scorch(); for (let i = 1; i <= 3; i++) G.after(i, () => { if (!e.dead && !p.dead) hurtPlayer(e.st.dmg * 0.35, e, { sure: true, magic: true }); }); } });
+  }
+  if (e.ashen) { e.abilT = rand(3, 4.5); if (roll >= 0.3) meteor(p.pos.clone(), 3, 1.9); }
 }
 
 // ================= TARGETING =================
