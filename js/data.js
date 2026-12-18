@@ -957,3 +957,8 @@ JEWEL_SETS.hoard = { name: "Vyrnax's Hoard", pieces: ['necklace', 'earring', 'ri
 installLv60({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
 installC6({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
 installC7({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
+// world map with the Lv60 lands: the original continent fills the left ~60%, the Sunward Reaches (Ch5-7) the east
+{ const NEW = { solspire: [0.71, 0.36], stormbreak: [0.73, 0.6], thornwild: [0.84, 0.72], bastion: [0.95, 0.86], glasswind: [0.84, 0.46], observatory: [0.95, 0.56], starfall: [0.9, 0.26], voidscar: [0.74, 0.12], ashthrone: [0.9, 0.06] };
+  for (const k of Object.keys(ZONE_MAP_POS)) if (!NEW[k]) ZONE_MAP_POS[k] = [+(0.04 + ZONE_MAP_POS[k][0] * 0.56).toFixed(3), ZONE_MAP_POS[k][1]];
+  Object.assign(ZONE_MAP_POS, NEW);
+  ['solspire', 'stormbreak', 'thornwild', 'glasswind', 'starfall', 'voidscar'].forEach((k, i) => { if (ZONES[k]) ZONES[k].mapCol = 5 + i; }); }
