@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
+import * as COLO from './colosseum.js'; // COLO HOOK: raid 2, The Sunken Colosseum (registers its zone / data into data.js tables)
 import { state as G, BLESSINGS, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
@@ -287,10 +288,16 @@ function spawnNpc(n) {
 }
 function mobPlate(ent) {
   if (ent.plate) { ent.mesh.remove(ent.plate); ent.plate.material.map.dispose(); }
-  const tag = ent.def.boss ? 'BOSS' : ent.def.elite ? 'Elite' : null;
+  const tag = ent.def.boss ? 'BOSS' : ent.def.champion ? 'Champion' : ent.def.elite ? 'Elite' : null;
   ent.plate = nameplate(`${ent.name}`, difficultyColor(ent.lvl), `Lv ${ent.lvl}${tag ? ' · ' + tag : ''}`);
   ent.plate.position.y = ent.mesh.userData.height + 0.7; ent.mesh.add(ent.plate);
 }
+// ---------- world champions (Lv60 expansion): one per zone, 45-60 min timer kept per hero, announced when they walk ----------
+function champWait(e) { // hidden until its timer is up; timer persists in s.bossTimers like dungeon bosses
+  const t = (G.s.bossTimers ||= {})['ch_' + e.key] || 0;
+  if (t > Date.now()) { e.dead = true; e.hp = 0; e.mesh.visible = false; e.respawnAt = now() + (t - Date.now()) / 1000; } else champAnnounce(e);
+}
+function champAnnounce(e) { G.toast(`⚔️ ${e.name} walks ${D.ZONES[G.s.zone].name}! Gather your allies.`); G.log(`<b style="color:#ffb84a">[World] ${e.name}, Champion of ${D.ZONES[G.s.zone].name}, has appeared.</b>`); }
 function spawnMob(key, lvl, home, opts = {}) {
   const def = D.MONSTERS[key];
   const mesh = buildMonster({ ...def, outline: G.settings.quality !== 'low' });
@@ -315,7 +322,7 @@ function placeInHome(ent) {
 function rivalLook(cls, lvl) {
   const C = D.CLASSES[cls], t = D.tierOf(lvl);
   const setCol = lvl >= 12 && Math.random() < 0.5 ? D.SETS[cls][Math.min(2, Math.floor((lvl - 12) / 10))].color : null;
-  return { top: setCol || C.color, pants: setCol || 0x4a3a2a, boots: 0x3a2a1a, trim: C.trim, head: C.head, headColor: setCol || C.trim, weapon: C.weapon, weaponColor: [0x9a9a9a, 0xb0b8c0, 0xd0d8e0, 0x6a6a8a, 0xff8a4a][t], weaponGlow: t >= 3 ? C.trim : null, skin: pick([0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac]), shoulders: cls === 'fighter', armor: C.armor, hair: pick(HAIR), hairStyle: pick(['spiky', 'long', 'pony']), seed: randi(0, 9), outline: G.settings.quality !== 'low', cape: cls !== 'archer' ? pick([0x6a1a1a, 0x1a1a2a, 0x2a4a2a]) : null };
+  return { top: setCol || C.color, pants: setCol || 0x4a3a2a, boots: 0x3a2a1a, trim: C.trim, head: C.head, headColor: setCol || C.trim, weapon: C.weapon, weaponColor: [0x9a9a9a, 0xb0b8c0, 0xd0d8e0, 0x6a6a8a, 0xff8a4a, 0x5f9ec8, 0x4fb88a, 0x9a7ae0, 0xffd86a].at(Math.min(t, 8)), weaponGlow: t >= 3 ? C.trim : null, skin: pick([0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac]), shoulders: cls === 'fighter', armor: C.armor, hair: pick(HAIR), hairStyle: pick(['spiky', 'long', 'pony']), seed: randi(0, 9), outline: G.settings.quality !== 'low', cape: cls !== 'archer' ? pick([0x6a1a1a, 0x1a1a2a, 0x2a4a2a]) : null };
 }
 function spawnRival() {
   const cls = pick(Object.keys(D.CLASSES));
@@ -336,7 +343,7 @@ function spawnRival() {
 const RIVAL_SHAPE = { fighter: { hp: 1, def: 1, atk: 1 }, cleric: { hp: 0.8, def: 0.83, atk: 0.85 }, archer: { hp: 0.55, def: 0.6, atk: 1 }, mage: { hp: 0.55, def: 0.55, atk: 1.1 } };
 function rivalStats(cls, lvl) {
   const alloc = {}; for (const [k, v] of Object.entries(D.CLASSES[cls].suggest)) alloc[k] = v * (lvl - 1);
-  const fake = computeStats({ cls, level: lvl, equip: {}, alloc, promo: lvl > D.PROMO_CAP_LVL ? 1 : 0 });
+  const fake = computeStats({ cls, level: lvl, equip: {}, alloc, promo: D.promoForLevel(lvl) });
   const h = G.st, me = RIVAL_SHAPE[G.s.cls] || RIVAL_SHAPE.fighter, R = RIVAL_SHAPE[cls], pct = Math.max(0.1, knobOr('pvpRivalPct', 0.85) + rand(-0.1, 0.1));
   const lvF = 1 + 0.03 * (lvl - G.s.level); // a level above you is a little stronger
   const crit = 1 + Math.min(60, h.crit) / 100 * (h.critDmg / 100 - 1), amp = (1 + h.dmgPct / 100) * crit; // rivals carry your gear buffs too
@@ -357,7 +364,7 @@ function buildPlayerMesh() {
   const col = (it, fallback) => it ? (it.set && D.SETS[s.cls][it.setTier] ? D.SETS[s.cls][it.setTier].color : it.rarity === 'green' ? new THREE.Color(fallback).lerp(new THREE.Color(0x4a9a4a), 0.25).getHex() : fallback) : null;
   const t = e.weapon ? D.tierOf(e.weapon.lvl) : 0;
   const setTier = ['top', 'pants', 'boots'].reduce((m, k) => (e[k]?.set && typeof e[k].setTier === 'number' ? Math.max(m, e[k].setTier) : m), -1); // highest blue set tier worn
-  const look = { ...UI.heroLook(s), promo: s.promo || 0, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
+  const look = { ...UI.heroLook(s), promo: s.promo || 0, promoPath2: s.promoPath2 || null, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
   const old = G.p?.mesh;
   const mesh = buildHero(look);
   if (old) { mesh.position.copy(old.position); mesh.rotation.y = old.rotation.y; scene.remove(old); disposeTree(old); }
@@ -534,7 +541,8 @@ G.canLearn = (id) => {
   const rank = s.skills[id] || 0;
   if (rank >= d.maxRank) return { ok: false, reason: 'Max rank' };
   // each extra rank needs 2 more levels (rank 2 at reqLvl+2, ...)
-  if (d.promo && (s.promo || 0) < d.promo) return { ok: false, reason: `Requires promotion: ${D.PROMOTIONS[s.cls][d.promo - 1].name}` };
+  if (d.promo && (s.promo || 0) < d.promo) return { ok: false, reason: `Requires promotion: ${d.path ? D.promo2Path(s.cls, d.path)?.name || d.path : D.PROMOTIONS[s.cls][d.promo - 1].name}` };
+  if (d.path && s.promoPath2 !== d.path) return { ok: false, reason: `Requires ${D.promo2Path(s.cls, d.path)?.name || d.path}` }; // the other second-promotion path
   const need = d.reqLvl + rank * 2;
   if (s.level < need) return { ok: false, reason: `Requires level ${need}` };
   for (const q of d.req || []) if (!s.skills[q]) return { ok: false, reason: `Requires ${skillDef(q)?.name || q}` };
@@ -575,6 +583,9 @@ function migrateChar(s) {
   }
   if (s.skillPoints == null) s.skillPoints = 0;
   if (s.promo == null) { s.promo = s.level > D.PROMO_CAP_LVL ? 1 : 0; if (s.promo) s.promoPath = D.PROMOTIONS[s.cls][0].key; } // heroes past the cap before promotions existed keep going
+  if (s.promo === 1 && s.level > D.PROMO_CAP_LVLS[1]) { s.promo = 2; s.promoPath2 = D.PROMO2[s.cls].paths[0].key; } // (dev) heroes past Lv 50 before the second promotion existed: first path
+  if (s.promo >= 2 && !D.promo2Path(s.cls, s.promoPath2)) s.promoPath2 = D.PROMO2[s.cls].paths[0].key;
+  for (const id of Object.keys(s.skills || {})) { const d = skillDef(id); if (d?.path && d.path !== s.promoPath2) { s.skillPoints = (s.skillPoints || 0) + s.skills[id]; delete s.skills[id]; } } // never keep the other path's skills
   if (!Array.isArray(s.hotbar)) s.hotbar = Array(8).fill(null);
   while (s.hotbar.length < 8) s.hotbar.push(null);
   s.hotbar = s.hotbar.slice(0, 8).map((id) => (id && s.skills[id] && skillDef(id) ? id : null));
@@ -617,11 +628,30 @@ function migrateChar(s) {
 G.migrateChar = migrateChar;
 // ---- class promotion ----
 G.classTitle = () => D.classTitle(G.s);
-G.promoRequired = () => { const s = G.s; return !!s && s.level >= D.PROMO_CAP_LVL && (s.promo || 0) < 1; };
+// the Lv cap the hero's XP is held at until the next promotion (null = none)
+const promoCap = (s) => { const c = D.PROMO_CAP_LVLS[s?.promo || 0]; return c != null && D.PROMOTIONS[s.cls]?.[s.promo || 0] && !D.PROMOTIONS[s.cls][s.promo || 0].locked ? c : null; };
+G.promoCap = () => promoCap(G.s);
+G.promoRequired = () => { const s = G.s; const c = promoCap(s); return !!s && c != null && s.level >= c; };
 G.xpCapped = () => G.promoRequired() && G.s.xp >= D.xpToNext(G.s.level) - 1;
 G.promote = (opts = {}) => {
-  const s = G.s, next = (s.promo || 0) + 1, P = D.PROMOTIONS[s.cls]?.[next - 1];
-  if (!P || P.locked) { G.toast('That promotion is coming soon.'); return false; }
+  const s = G.s, next = (s.promo || 0) + 1, P0 = D.PROMOTIONS[s.cls]?.[next - 1];
+  if (!P0 || P0.locked) { G.toast('That promotion is coming soon.'); return false; }
+  if (P0.paths) { // second promotion: a permanent choice between two paths
+    const path = P0.paths.find((x) => x.key === opts.path);
+    if (!path) { G.toast('Choose a path first.'); return false; }
+    s.promo = next; s.promoPath2 = path.key;
+    const wtype = s.cls === 'fighter' ? (s.wstyle || s.equip.weapon?.wtype || 'sword_shield') : undefined;
+    const w = genItem({ slot: 'weapon', rarity: 'green', lvl: Math.max(s.level, P0.lvl), cls: s.cls, ...(wtype ? { wtype } : {}) }); w.lvl = Math.min(w.lvl, s.level);
+    G.addItem(w); G.log(`Received <b style="color:#5fd068">${itemName(w)}</b>`);
+    if (wtype === 'sword_shield') { const sh = genShield({ lvl: s.level, rarity: 'green' }); G.addItem(sh); G.log(`Received <b style="color:#5fd068">${itemName(sh)}</b>`); }
+    G.toast(`⭐ You are now a <b>${path.name}</b>! ⭐<br><span style="font-size:14px">${path.desc}</span>`, true);
+    track('promote', { cls: s.cls, promo: next, path: path.key, lvl: s.level });
+    pillar(G.p.pos, path.color || 0xffd84a, 12); burst(G.p.pos, path.color || 0xffd84a, 60, 10, 1);
+    levelCheck();
+    buildPlayerMesh(); statsChanged(); UI.refreshPortrait?.(); UI.bagChanged?.();
+    return true;
+  }
+  const P = P0;
   s.promo = next; s.promoPath = P.key;
   if (s.cls === 'fighter') { // Gladiator chooses a weapon style: reward weapon of that style
     const wtype = D.WEAPON_TYPES[opts.wtype] ? opts.wtype : (s.equip.weapon?.wtype || 'sword_shield');
@@ -637,6 +667,99 @@ G.promote = (opts = {}) => {
   buildPlayerMesh(); statsChanged(); UI.refreshPortrait?.(); UI.bagChanged?.();
   return true;
 };
+
+// ---- Trial of the Mirror (second promotion, objective {t:'mirror', zone, x, z, r, label}) ----
+// A hostile copy of the hero (same class, look, level, learned skills and stat build), tougher by knobs promo2CloneHp /
+// promo2CloneDmg. Manual only: auto-play is stopped and refused while it lasts; companions wait outside. Losing ends the
+// trial (retry after knob promo2MirrorCd seconds); fleeing the shrine ends it too (no cooldown). Winning completes the objective.
+G.mirror = null;
+const mirrorObj = () => { const s = G.s; if (!s?.quests) return null; for (const id of Object.keys(s.quests.active)) { const q = Q[id]; if (!q) continue; const i = q.obj.findIndex((o) => o.t === 'mirror'); if (i >= 0 && !(s.quests.active[id].p[i] >= 1)) return { id, i, o: q.obj[i] }; } return null; };
+function mirrorStats() {
+  const h = G.st, hpM = knobOr('promo2CloneHp', 1.2), dmgM = knobOr('promo2CloneDmg', 1.15);
+  const crit = 1 + Math.min(60, h.crit || 0) / 100 * ((h.critDmg || 150) / 100 - 1), amp = (1 + (h.dmgPct || 0) / 100) * crit;
+  const C = D.CLASSES[G.s.cls];
+  return { maxHp: Math.round(h.maxHp * hpM), dmg: Math.round(h.atk * amp * dmgM), spell: Math.round(Math.max(h.atk, h.spell || 0) * amp * dmgM), def: Math.round(h.def || 0), speed: 6.2, atkCd: h.atkSpd || C.speed,
+    range: C.range > 5 ? 12 : 2.8, aggro: 40, aim: Math.round(h.aim || 0), eva: Math.round(h.eva || 0), res: Math.round(h.res || 0) };
+}
+G.mirrorStats = mirrorStats;
+function mirrorSkills() { // the hero's own learned active skills (damage, heals, shields)
+  const s = G.s;
+  return Object.entries(s.skills || {}).map(([id, r]) => r > 0 && skillAt(id, r)).filter((k) => k && !k.passive && !k.setSkill && (k.mult > 0 || k.kind === 'heal' || k.kind === 'shield'));
+}
+function mirrorStart(m) {
+  const s = G.s, p = G.p, o = m.o;
+  if (AP) stopAutoPlay('mirror', 'The Mirror must be faced by your own hand');
+  G.cancelAutoWalk?.(); p.auto = false;
+  // companions wait outside the shrine (their contracts keep running; they come back after the trial)
+  const comps = G.ents.filter((e) => e.kind === 'companion'); comps.forEach((e) => scene.remove(e.mesh));
+  if (comps.length) { G.ents = G.ents.filter((e) => e.kind !== 'companion'); G.log('Your companions wait outside the shrine.'); }
+  const st = mirrorStats();
+  const mesh = buildHero({ ...UI.heroLook(s), promo: s.promo || 0, promoPath2: s.promoPath2 || null, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' });
+  const a = p.yaw, x = clamp(p.pos.x + Math.sin(a) * 7, o.x - o.r - 6, o.x + o.r + 6), z = clamp(p.pos.z + Math.cos(a) * 7, o.z - o.r - 6, o.z + o.r + 6);
+  const name = `Reflection of ${s.name}`;
+  const ent = { kind: 'rival', mirror: true, cls: s.cls, name, lvl: s.level, st, mesh, pos: mesh.position, yaw: 0, hp: st.maxHp, maxHp: st.maxHp, home: { x: o.x, z: o.z, r: o.r + 25 }, leash: 70,
+    atkT: 1.5, wanderT: 99, skillT: 3, potT: 0, skills: mirrorSkills(), skI: 0, anim: { t: 0, atk: 0 }, stun: 0, root: 0, debuffs: [], def: { name, glow: 0xb8e8ff }, quest: m.id };
+  mesh.position.set(x, groundY(x, z), z);
+  ent.plate = nameplate(name, '#b8e8ff', `Lv ${s.level} ${D.classTitle(s)} · Trial of the Mirror`); ent.plate.position.y = heroPlateY(mesh); mesh.add(ent.plate);
+  scene.add(mesh); addPickProxy(ent, 1, 2.6); G.ents.push(ent);
+  G.mirror = { ent, id: m.id, o, t0: now() };
+  burst(ent.pos, 0xb8e8ff, 40, 8, 1); pillar(ent.pos, 0xb8e8ff, 8);
+  G.after(1.2, () => { if (G.mirror?.ent === ent && !ent.dead && !p.dead) { aggroOn(ent, false); G.target = G.target || ent; } });
+  G.toast('🪞 <b>Trial of the Mirror</b><br><span style="font-size:14px">Your reflection steps out of the glass. Defeat it with your own hands.</span>', true);
+  track('mirror', { phase: 'start', cls: s.cls, lvl: s.level });
+  G.onAutoPlay?.();
+}
+function mirrorEnd(result) {
+  const M = G.mirror; if (!M) return; G.mirror = null;
+  const e = M.ent, s = G.s;
+  if (result !== 'win') { // the reflection steps back into the glass
+    burst(e.pos, 0xb8e8ff, 20, 6, 1);
+    scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); if (G.target === e) G.target = null;
+  } else G.after(3, () => { scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); });
+  if (result === 'loss') { s.mirrorCd = Date.now() + knobOr('promo2MirrorCd', 60) * 1000; G.log(`🪞 Your reflection won. The shrine will answer again in ${Math.round(knobOr('promo2MirrorCd', 60))} s.`); }
+  if (result === 'fled') G.toast('🪞 You left the shrine. The reflection fades back into the glass.');
+  G.companions?.onZone?.(); // companions rejoin (after a loss they meet the hero wherever it respawns)
+  track('mirror', { phase: result, cls: s.cls, lvl: s.level, secs: Math.round(now() - M.t0) });
+  G.onAutoPlay?.();
+}
+function mirrorWin(e) {
+  const M = G.mirror, s = G.s, a = M && s.quests.active[M.id];
+  if (a) { const i = Q[M.id].obj.findIndex((o) => o.t === 'mirror'); a.p[i] = 1; }
+  burst(e.pos, 0xffffff, 50, 10, 1); pillar(e.pos, 0xb8e8ff, 10);
+  mirrorEnd('win');
+  G.toast(`🪞 <b>The reflection shatters!</b><br><span style="font-size:14px">Return to ${D.NPCS[Q[M.id].giver].name} in Solspire to choose your path.</span>`, true);
+  questChanged();
+}
+function mirrorCheck() {
+  const M = G.mirror, p = G.p, s = G.s; if (!p || !s) return;
+  if (M) {
+    if (!G.ents.includes(M.ent)) { G.mirror = null; return; } // zone changed
+    if (!M.ent.dead && (s.zone !== M.o.zone || Math.hypot(p.pos.x - M.o.x, p.pos.z - M.o.z) > M.o.r + 30)) mirrorEnd('fled');
+    return;
+  }
+  if (p.dead) return;
+  const m = mirrorObj(); if (!m || s.zone !== m.o.zone) return;
+  if (Math.hypot(p.pos.x - m.o.x, p.pos.z - m.o.z) > (m.o.r || 8)) return;
+  if ((s.mirrorCd || 0) > Date.now()) { if (!s._mirrorCdWarn || s._mirrorCdWarn < Date.now() - 8000) { s._mirrorCdWarn = Date.now(); G.toast(`🪞 The glass is still dark. Try again in ${Math.ceil((s.mirrorCd - Date.now()) / 1000)} s.`); } return; }
+  mirrorStart(m);
+}
+G.mirrorCheck = mirrorCheck;
+// the reflection's own moves: the hero's skills on a timer, a potion on a cooldown when hurt
+function mirrorTick(e, dt, dP) {
+  const p = G.p;
+  if (e.hp < e.maxHp * 0.45 && now() >= e.potT) { e.potT = now() + knobOr('promo2ClonePotCd', 14); const h = Math.round(e.maxHp * 0.25); e.hp = Math.min(e.maxHp, e.hp + h); floater(e.pos, '+' + h, 'heal', entH(e) * 0.8); burst(e.pos, 0x6fd86a, 10, 3); G.log('🪞 Your reflection drinks a potion.'); }
+  if (e.silence > 0 || !e.skills.length) return;
+  e.skillT -= dt; if (e.skillT > 0) return;
+  const sk = e.skills[e.skI++ % e.skills.length];
+  if (sk.kind === 'heal' || sk.kind === 'shield') { const h = Math.round(e.maxHp * (sk.pct || 0.15) * 0.6); e.hp = Math.min(e.maxHp, e.hp + h); floater(e.pos, '+' + h, 'heal', entH(e) * 0.8); pillar(e.pos, 0xb8e8ff, 4); e.skillT = rand(4, 6); return; }
+  const reach = Math.max(e.st.range, sk.range || sk.radius || 3) + 1;
+  if (dP > reach) { e.skI--; e.skillT = 0.5; return; }
+  e.skillT = rand(3.5, 6); e.anim.atk = 0.001;
+  const dmg = e.st.spell * Math.min(2.5, (sk.mult || 1) * Math.min(3, sk.ticks || 1) * 0.6) * knobOr('promo2CloneSkill', 1), magic = e.cls === 'mage' || e.cls === 'cleric';
+  floater(e.pos, `${sk.icon || ''} ${sk.name}`, 'miss', entH(e) + 0.6);
+  const hit = () => { if (!e.dead && !p.dead) { hurtPlayer(dmg, e, { magic }); if (sk.stun) p.stun = Math.max(p.stun || 0, Math.min(1.2, sk.stun * 0.6)); } };
+  if (e.st.range > 5 || (sk.range || 0) > 5) projectile(e.pos, p, sk.bolt || 0xb8e8ff, hit, { speed: 26, arrow: e.cls === 'archer' }); else { slash(e.pos, e.yaw, 0xb8e8ff, 2.6); G.after(0.2, hit); }
+}
 // Enhancement at the blacksmith (UI may call this; returns {ok, success, from, to})
 G.enhanceProtectGold = (it) => D.ENHANCE.protectGold(it, Net.knobs?.enhProtectMult ?? D.ENHANCE.protectMult);
 G.enhanceItem = (uidv, opts = {}) => {
@@ -659,9 +782,10 @@ G.enhanceItem = (uidv, opts = {}) => {
 };
 
 // ================= MOUNTS =================
-const MOUNTS = [{ lvl: 5, kind: 'emberhorse', name: 'Emberhorse' }, { lvl: 15, kind: 'fluffbird', name: 'Fluffbird' }, { lvl: 25, kind: 'frostwolf', name: 'Frostwolf' }];
+const MOUNTS = [{ lvl: 5, kind: 'emberhorse', name: 'Emberhorse' }, { lvl: 15, kind: 'fluffbird', name: 'Fluffbird' }, { lvl: 25, kind: 'frostwolf', name: 'Frostwolf' },
+  { lvl: 40, kind: 'stormstrider', name: 'Stormstrider', spd: 1.8, q: 'sc9' }, { lvl: 50, kind: 'sunmane', name: 'Sunmane', spd: 1.9 }, { lvl: 60, kind: 'ashwing', name: 'Ashwing', spd: 2.0 }];
 G.mount = null;
-G.bestMount = () => MOUNTS.filter((m) => G.s.level >= m.lvl).pop() || null;
+G.bestMount = () => MOUNTS.filter((m) => G.s.level >= m.lvl && (!m.q || G.s.quests?.done?.[m.q])).pop() || null;
 G.dismount = () => {
   if (!G.mount) return;
   scene.remove(G.mount.root); G.mount = null;
@@ -674,7 +798,7 @@ G.toggleMount = () => {
   const m = G.bestMount(); if (!m) { G.toast('You can ride a mount from level 5.'); return; }
   const root = MODELS.buildMount(m.kind, Math.min(2, Math.floor(G.s.level / 12)));
   root.position.copy(G.p.pos); root.rotation.y = G.p.mesh.rotation.y; scene.add(root);
-  G.mount = { root, kind: m.kind };
+  G.mount = { root, kind: m.kind, spd: m.spd || 1.65 };
   G.p.auto = false; burst(G.p.pos, 0xffd27a, 14, 4, 0.6);
   document.getElementById('btnMount')?.classList.add('on');
 };
@@ -825,6 +949,7 @@ function clearZone() {
 }
 G.loadZone = (key, at) => {
   const prev = G.s.zone;
+  if (ENC && prev !== key) encEnd(false, 'You left the area');
   if (AP && AP.mode !== 'quest' && !AP.sellTrip && prev !== key) stopAutoPlay('zone', 'Auto-play off (left the area)');
   G.dismount?.();
   clearZone();
@@ -860,7 +985,7 @@ G.loadZone = (key, at) => {
   (Z.mercs || []).forEach(spawnNpc); // field-camp mercenary captains
   // mobs
   if (Z.spawns) Z.spawns.forEach(([k, a, b, n, x, z, r]) => { for (let i = 0; i < n; i++) spawnMob(k, randi(a, b), { x, z, r }); });
-  if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; });
+  if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; if (e.def.champion) champWait(e); });
   if (Z.kind === 'dungeon') {
     // per mob entry: one pack of 2-4 + one of 2-3 (avg 5.5 vs the old 3 = ~1.8x density), pack centres >= 5m from doorways
     // and walls; normal mobs respawn in 45-60s (bosses/elites unchanged)
@@ -926,7 +1051,7 @@ G.questAvailable = (id) => {
   if (s.quests.active[id]) return false;
   if (q.cls && q.cls !== s.cls) return false; // class-only (promotion) quests
   if (q.locked) return false;
-  if (q.promo && (s.promo || 0) >= 1) return false;
+  if (q.promo) { const n = q.promo === true ? 1 : q.promo; if ((s.promo || 0) !== n - 1) return false; } // promotion questlines: only for heroes one step below
   if (!q.repeat && s.quests.done[id]) return false;
   if (q.pre && !s.quests.done[q.pre]) return false;
   return s.level >= q.lvl;
@@ -950,7 +1075,10 @@ G.objText = (id, i) => {
   else if (o.t === 'boss') t = `Defeat ${D.MONSTERS[o.m].name}`;
   else if (o.t === 'rival') t = 'Rivals defeated on the Warfront';
   else if (o.t === 'goto') t = `Explore ${o.label || 'the marked spot'} (${D.ZONES[o.zone].name})`;
-  return { t, p: Math.min(p, n), n, done, simple: o.t === 'talk' || o.t === 'boss' || o.t === 'goto' };
+  else if (o.t === 'escort') { const E = ENC && ENC.id === id && ENC.i === i ? ENC : null; t = `Escort ${o.who || 'the traveller'} to ${o.label || 'safety'}${E ? ` · ${Math.round(E.prog * 100)}% · HP ${Math.max(0, Math.round(E.hp / E.maxHp * 100))}%` : ''}`; }
+  else if (o.t === 'defend' || o.t === 'survive') { const E = ENC && ENC.id === id && ENC.i === i ? ENC : null; t = `${o.t === 'defend' ? 'Defend' : 'Survive at'} ${o.label || 'the marked spot'}${E ? ` · wave ${E.wave}/${E.waves.length}${o.t === 'defend' ? ` · ward ${Math.max(0, Math.round(E.hp / E.maxHp * 100))}%` : ''}` : ` (${o.waves.length} waves)`}`; }
+  else if (o.t === 'mirror') t = `Defeat your reflection at ${o.label || 'the shrine'} (${D.ZONES[o.zone].name}) · by hand`;
+  return { t, p: Math.min(p, n), n, done, simple: o.t === 'talk' || o.t === 'boss' || o.t === 'goto' || ENC_T.has(o.t) || o.t === 'mirror' };
 };
 G.npcQuestState = (npc) => {
   const s = G.s;
@@ -971,6 +1099,7 @@ G.abandonQuest = (id) => { delete G.s.quests.active[id]; questChanged(); };
 G.questForMe = (id) => { const q = Q[id]; return !!q && (!q.cls || q.cls === G.s.cls) && !q.locked; };
 G.turnInQuest = (id, opts = {}) => {
   const q = Q[id], r = q.reward;
+  if (r.promote) { const P = D.PROMOTIONS[G.s.cls]?.[(G.s.promo || 0)]; if (P?.paths && !P.paths.some((x) => x.key === opts.path)) { G.toast('Choose your path first.'); return false; } }
   const items = [];
   if (r.item) items.push(r.item.slot === 'ring' || isAcc(r.item.slot) ? genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }) : genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }));
   if (r.pots) for (const [k, n] of Object.entries(r.pots)) items.push(mkCons(k, n));
@@ -1115,6 +1244,7 @@ function hurtEnemy(e, amount, o = {}) {
   if (G.oneHitOn()) dmg = Math.max(dmg, Math.ceil(e.hp)); // owner test tool (admin portal owner only)
   e.hp -= dmg; e.hitT = now();
   RAID.onHit(e, dmg, o); // RAID HOOK: threat, participation, raid gear procs
+  COLO.onHit(e, dmg, o); // COLO HOOK: participation, mirror-duelist damage share, Glass Arena, Colosseum weapon proc
   G.p.lastCombat = now();
   floater(e.pos, (o.crit ? '✦' : '') + dmg, o.dot ? 'dot ' + o.dot : o.crit ? 'crit' : '', entH(e) * 0.8);
   if (!o.dot) hitFlash(e.pos, o.crit ? 0xffd84a : 0xffffff, o.crit ? 2.4 : 1.4, entH(e) * 0.5);
@@ -1158,7 +1288,7 @@ function hurtPlayer(raw, src, o = {}) {
   const lv = src?.lvl || G.s.level;
   if (src && src.debuffs) raw *= 1 - debuffVal(src, 'weaken');
   // physical: armor. magic (caster monsters, monster/boss skills & telegraphs, rival skills): part of armor + Resist (accessories)
-  const pvp = src?.kind === 'rival'; // PvP: armor counts less, damage multiplier (v0.15)
+  const pvp = src?.kind === 'rival' && !src.mirror; // PvP: armor counts less (the Mirror uses the normal PvE armor curve), damage multiplier (v0.15)
   const armorRed = G.st.def / (G.st.def + 40 + (pvp ? knobOr('pvpArmorK', 20) : 14) * lv);
   if (pvp) raw *= knobOr('pvpDmgMult', 1);
   const mit = o.magic ? (1 - armorRed * D.GEAR_TUNE.magicArmor) * (1 - resistRed(G.st.res || 0, lv)) : 1 - armorRed;
@@ -1190,6 +1320,8 @@ function killEnemy(e) {
   burst(e.pos, e.def.glow || 0xffe0a0, 12, 5, 1);
   if (e.raid && e.raidBoss) giveLoot(mkCons('reroll', 1 + (Math.random() < knobOr('rerollRaid', D.REROLL.raid2) ? 1 : 0))); // Re-roll Stones: Vyrnax 1 + 50% a 2nd
   if (e.raid) { RAID.onKill(e); return; } // RAID HOOK: world boss kill (own loot / respawn rules)
+  if (e.mirror) { mirrorWin(e); return; } // Trial of the Mirror: no honor/loot
+  if (e.colo) { COLO.onKill(e); return; } // COLO HOOK: gauntlet waves / Lanista Varok (own loot / lockout)
   if (e.kind === 'rival') {
     e.respawnAt = now() + 25;
     const honor = randi(6, 10);
@@ -1208,12 +1340,13 @@ function killEnemy(e) {
     s.bossTimers[e.key] = Date.now() + randi(a, b) * 1000 * knob('bossRespawnMult');
     track('boss', { boss: e.key, secs: Math.round((performance.now() - (G.zoneT0 || performance.now())) / 1000), fightSecs: e.engagedAt ? Math.round((Date.now() - e.engagedAt) / 1000) : null, lvl: s.level, cls: s.cls });
     G.after(4, () => { scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); trySpawnBoss(); });
-  } else e.respawnAt = now() + (e.respawnMax ? randi(e.respawn, e.respawnMax) : (e.respawn || 24));
+  } else e.respawnAt = now() + (e.respawnMax ? randi(e.respawn, e.respawnMax) : (e.respawn || 24)) * (e.def.champion ? knob('bossRespawnMult') : 1);
+  if (e.def.champion) { s.bossTimers['ch_' + e.key] = Date.now() + (e.respawnAt - now()) * 1000; track('boss', { boss: e.key, champion: true, lvl: s.level, cls: s.cls }); }
   e.enraged = false; e.eliteT = undefined;
   s.kills++;
   track('kill', { mob: e.key, lvl: e.lvl, elite: !!e.def?.elite, boss: !!e.boss, zone: s.zone });
   // xp
-  const kindMult = e.boss ? 30 : e.def.elite ? 5 : Z.kind === 'dungeon' ? 1.35 : 1; // dungeon trash 1.7 -> 1.35 (denser packs, faster respawn)
+  const kindMult = e.boss ? 30 : e.def.champion ? 25 : e.def.elite ? 5 : Z.kind === 'dungeon' ? 1.35 : 1; // dungeon trash 1.7 -> 1.35 (denser packs, faster respawn)
   gainXp(Math.round(D.mobXp(e.lvl) * (overLevelled() ? Math.min(0.1, killXpMult(e.lvl)) : killXpMult(e.lvl)) * kindMult));
   // gold
   const gold = Math.round(randi(e.lvl, e.lvl * 3 + 2) * (e.boss ? 25 : e.def.elite ? 6 : 1) * (1 + G.st.goldPct / 100) * knob('goldMult'));
@@ -1258,7 +1391,7 @@ function rollLootInner(e) {
     if (!noBlue) {
       giveLoot(genSetPiece(anyCls(), tier));
       if (r() < 0.35) giveLoot(genSetPiece(anyCls(), tier));
-      if (r() < 0.4) giveLoot(genBossJewel(e.key));
+      if (r() < 0.4 && D.BOSS_JEWELS[e.key]) giveLoot(genBossJewel(e.key));
       if (r() < 0.3 && brk) giveLoot(genDropJewel(brk, null, anyCls()));
       if (r() < 0.04 && D.BOSS_UNIQUES[e.key]) giveLoot(genBossUnique(e.key)); // rare unique
       // loot v2: named green weapons / shields (dungeon bosses only), rare blue shield
@@ -1275,10 +1408,17 @@ function rollLootInner(e) {
   }
   if (r() < 0.05) giveLoot(mkCons((Math.random() < 0.6 ? 'hp' : 'mp') + potTier, 1));
   if (e.def.elite || r() < (dung ? 0.14 : 0.06)) giveLoot(mkCons('shard', e.def.elite ? 3 : 1));
+  if (e.def.champion) { // world champion: elite loot x2 + a good chance at the newest dungeon set + reroll stones
+    giveLoot(mkCons('shard', randi(5, 8))); if (Math.random() < 0.5 * knob('dropMult')) giveLoot(mkCons('reroll', 1));
+    for (let i = 0; i < 3; i++) dropGear(lv, 'green', pick(ARMOR)); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring']));
+    if (!noBlue && r() < 0.35) giveLoot(genSetPiece(anyCls(), lv >= 56 ? 5 : lv >= 50 ? 4 : lv >= 41 ? 3 : 2));
+    if (brk && r() < 0.5) giveLoot(genDropJewel(brk, null, anyCls()));
+    return;
+  }
   if (e.def.elite) { // guaranteed greens; blue set piece ~3x a normal mob's chance
     if (Math.random() < knobOr('rerollElite', D.REROLL.elite) * knob('dropMult')) giveLoot(mkCons('reroll', 1));
     dropGear(lv, 'green', pick(ARMOR)); dropGear(lv, 'green', pick(['necklace', 'earring', 'ring'])); if (r() < 0.35) dropGear(lv, 'green', pick(ARMOR));
-    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(anyCls(), lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
+    if (lv >= 11 && r() < 0.0036) giveLoot(genSetPiece(anyCls(), lv >= 56 ? 5 : lv >= 50 ? 4 : lv >= 41 ? 3 : lv >= 31 ? 2 : lv >= 21 ? 1 : 0));
     if (brk && r() < 0.2) giveLoot(genDropJewel(brk, null, anyCls())); // bracket jewelry set piece
     if (brk === 1 && r() < 0.12) giveLoot(genEliteArmor(anyCls())); // Greenmoor elite armor
     return;
@@ -1320,7 +1460,7 @@ G.xpCon = (mobLvl) => { const d = mobLvl - (G.s?.level || 1); return d <= -6 ? '
 function levelCheck() {
   const s = G.s; let leveled = false;
   while (s.level < D.LEVEL_CAP && s.xp >= D.xpToNext(s.level)) {
-    if (s.level >= D.PROMO_CAP_LVL && (s.promo || 0) < 1) { s.xp = D.xpToNext(s.level); break; } // full bar, waiting for promotion
+    { const c = promoCap(s); if (c != null && s.level >= c) { s.xp = D.xpToNext(s.level); break; } } // full bar, waiting for promotion
     s.xp -= D.xpToNext(s.level); s.level++; leveled = true; s._capWarned = 0;
     s.statPoints = (s.statPoints || 0) + D.STAT_POINTS_PER_LEVEL;
     s.skillPoints = (s.skillPoints || 0) + 1 + (D.SKILL_BONUS_LEVELS.includes(s.level) ? 1 : 0);
@@ -1331,7 +1471,7 @@ function levelCheck() {
   if (leveled && G.p) {
     G.recalc(); G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp;
     pillar(G.p.pos, 0xffd84a, 8); burst(G.p.pos, 0xffd84a, 24, 7, 1);
-    const newSk = D.SKILL_TREES[s.cls].filter((k) => k.reqLvl === s.level && (!k.promo || (s.promo || 0) >= k.promo));
+    const newSk = D.SKILL_TREES[s.cls].filter((k) => k.reqLvl === s.level && (!k.promo || (s.promo || 0) >= k.promo) && (!k.path || k.path === s.promoPath2));
     G.toast(`Level ${s.level}!<br><span style="font-size:14px">+${D.STAT_POINTS_PER_LEVEL} stat points · +${D.SKILL_BONUS_LEVELS.includes(s.level) ? 2 : 1} skill point${D.SKILL_BONUS_LEVELS.includes(s.level) ? 's' : ''}</span>${newSk.length ? `<br><span style="font-size:14px">New skill${newSk.length > 1 ? 's' : ''} available: ${newSk.map((k) => `${k.icon} ${k.name}`).join(', ')}</span>` : ''}${s.level === D.LEVEL_CAP ? '<br><span style="font-size:14px">Level cap reached!</span>' : ''}`, true);
     G.ents.forEach((e) => { if (e.kind === 'mob') mobPlate(e); });
     updateMarkers(); UI.renderTracker(); G.saveNow();
@@ -1348,7 +1488,7 @@ function gainXp(n, quest) {
   if (!quest) floater(G.p.pos, `+${n} XP`, 'xp', 3);
   else G.log(`<span style="color:#c79bff">+${n.toLocaleString()} XP</span>`);
   levelCheck();
-  if (G.xpCapped() && !s._capWarned) { s._capWarned = 1; G.toast(`<b>Promotion required</b><br><span style="font-size:14px">Your XP is capped at level ${D.PROMO_CAP_LVL}. Complete your class trainer's promotion quests.</span>`, true); }
+  if (G.xpCapped() && !s._capWarned) { s._capWarned = 1; G.toast(`<b>Promotion required</b><br><span style="font-size:14px">Your XP is capped at level ${promoCap(s)}. Complete your class trainer's promotion quests.</span>`, true); }
 }
 G.gainXp = gainXp;
 
@@ -1356,8 +1496,9 @@ function playerDie(src) {
   const p = G.p, s = G.s;
   p.dead = true; p.hp = 0; G.target = null; G.p.auto = false; G.cancelAutoWalk?.(); if (AP) { if (AP.mode === 'quest' && G.settings.autoRevive) { const A0 = AP; setTimeout(() => { if (AP === A0 && G.p?.dead) G.respawn(); }, 3500); } else stopAutoPlay('death', 'Auto-play off (you died)'); }
   s.deaths++;
+  const trial = !!G.mirror; if (trial) mirrorEnd('loss'); // the Trial of the Mirror costs no XP
   let msg = `Slain by ${src?.name || 'something nasty'}.`;
-  if (!G.Z.pvp && s.level < D.LEVEL_CAP && !s.xpLocked) {
+  if (!G.Z.pvp && !trial && s.level < D.LEVEL_CAP && !s.xpLocked) {
     const lost = Math.min(s.xp, Math.round(D.xpToNext(s.level) * 0.03));
     s.xp -= lost;
     if (lost) msg += ` You lost ${lost.toLocaleString()} XP.`;
@@ -1619,6 +1760,7 @@ function tryMove(dx, dz) {
 
 // ================= AI =================
 function updateEnemy(e, dt, t) {
+  if (COLO.ai(e, dt, t)) return; // COLO HOOK: colosseum champions
   if (RAID.ai(e, dt, t)) return; // RAID HOOK: companions, raid boss/adds, monsters fighting a companion
   const p = G.p;
   if (e.dead) {
@@ -1629,6 +1771,7 @@ function updateEnemy(e, dt, t) {
       e.dead = false; e.hp = e.maxHp; e.respawnAt = 0; e.target = null; e.returning = false; e.stun = e.root = 0; e.silence = 0; e.debuffs = []; e.aggroPt = null;
       if (e.kind === 'rival') { e.lvl = rivalLevel(); e.st = rivalStats(e.cls, e.lvl); e.maxHp = e.hp = e.st.maxHp; e.rank = rivalRank(); rivalPlate(e); }
       placeInHome(e); e.mesh.visible = true; e.mesh.userData.body.rotation.z = 0; e.mesh.userData.body.position.y = 0;
+      if (e.def.champion) champAnnounce(e);
     }
     return;
   }
@@ -1659,11 +1802,12 @@ function updateEnemy(e, dt, t) {
         const ranged = e.st.range > 5;
         let dmg = e.st.dmg * (e.enraged ? 1.3 : 1);
         let magic = !!e.def?.magic || (e.kind === 'rival' && e.cls === 'mage'); // caster monsters / rival mages
-        if (e.kind === 'rival' && !(e.silence > 0)) { e.skillT -= e.st.atkCd; if (e.skillT <= 0) { dmg *= 2.2; magic = true; e.skillT = rand(5, 9); burst(e.pos, D.CLASSES[e.cls].trim, 8, 4); } } // rival skills = magic (Warfront PvP)
+        if (e.kind === 'rival' && !e.mirror && !(e.silence > 0)) { e.skillT -= e.st.atkCd; if (e.skillT <= 0) { dmg *= 2.2; magic = true; e.skillT = rand(5, 9); burst(e.pos, D.CLASSES[e.cls].trim, 8, 4); } } // rival skills = magic (Warfront PvP)
         if (ranged) projectile(e.pos, p, e.def.glow || e.def.accent || 0xff8a5a, () => hurtPlayer(dmg, e, { magic }), { speed: 22, arrow: e.cls === 'archer' });
         else G.after(0.2, () => { if (dist2(e.pos, p.pos) < e.st.range + 1.5) hurtPlayer(dmg, e, { magic }); });
       }
     }
+    if (e.mirror) mirrorTick(e, dt, dP);
     if (e.boss && !(e.silence > 0)) bossAbilities(e, dt);
     else if (e.def.elite && !(e.silence > 0)) eliteAbilities(e, dt);
   } else if (e.returning) {
@@ -1704,6 +1848,9 @@ function bossAbilities(e, dt) {
   }
   if (e.abilT > 0) return;
   e.abilT = rand(5, 7);
+  if (e.key === 'corvane') return corvaneAbility(e);
+  if (e.key === 'malzor') return malzorAbility(e);
+  if (e.key === 'veylith') return veylithAbility(e);
   const ab = Math.random() < 0.5 ? 'slam' : 'target';
   if (ab === 'slam') {
     const c = e.pos.clone(), r = 7.5;
@@ -1720,6 +1867,197 @@ function bossAbilities(e, dt) {
   }
 }
 
+// Admiral Corvane (Drowned Bastion, Lv47): Tidal Surge (line), Anchor Drop (soaks: -15% DR), Undertow (<50%: drags you in, then crashes down)
+function corvaneAbility(e) {
+  const p = G.p, glow = e.def.glow || 0x6affe0;
+  const roll = Math.random(), low = e.hp < e.maxHp * 0.5;
+  if (low && roll < 0.34) { // Undertow: pull toward the admiral, then a big slam around him: run out
+    G.log(`<span style="color:#7affea">${e.name} drags the tide back to him!</span>`);
+    const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1, pull = Math.max(0, d - 3) * 0.8;
+    const nx = p.pos.x + dx / d * pull, nz = p.pos.z + dz / d * pull; if (world.walkable(nx, nz)) { p.pos.x = nx; p.pos.z = nz; }
+    const c = e.pos.clone(), r = 8.5; telegraph(c, r, 2.0);
+    G.after(2.0, () => { if (e.dead) return; ring(c, r, glow, 0.6, 1); burst(c, glow, 34, 10, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 3.0, e, { sure: true, magic: true }); });
+  } else if (roll < 0.6) { // Tidal Surge: a wave rolls out in a line toward you
+    G.log(`<span style="color:#7affea">${e.name} raises a wall of water…</span>`);
+    const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, d = Math.hypot(dx, dz) || 1;
+    const pts = [3, 7, 11, 15, 19].map((k) => e.pos.clone().set(e.pos.x + dx / d * k, e.pos.y, e.pos.z + dz / d * k));
+    pts.forEach((c) => telegraph(c, 2.6, 1.6));
+    G.after(1.6, () => { if (e.dead) return; pts.forEach((c, i) => G.after(i * 0.08, () => burst(c, glow, 14, 6, 0.3))); if (pts.some((c) => dist2(p.pos, c) < 2.6)) hurtPlayer(e.st.dmg * 2.4, e, { sure: true, magic: true }); });
+  } else { // Anchor Drop on your position: heavy hit + Soaked
+    const c = p.pos.clone(), r = 4.2; telegraph(c, r, 1.7);
+    G.after(1.7, () => { if (e.dead) return; burst(c, 0x8a9aa8, 26, 8, 0.3); pillar(c, glow, 5);
+      if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.6, e, { sure: true }); G.buffs = G.buffs.filter((b) => b.id !== 'soaked'); G.buffs.push({ id: 'soaked', name: 'Soaked', icon: '💧', until: now() + 8, dr: -0.15, debuff: true }); G.toast('Soaked! You take more damage for 8s'); } });
+  }
+}
+
+// Astrarch Veylith (Sunken Observatory, Lv55): Starfall (delayed circles around you), Orbit (rotating rings of telegraphs
+// around her: stand in the gaps), Gravity Well (<60%: pulls you into a well that implodes; Star-Bound: +12% damage taken, -10% damage dealt)
+function veylithAbility(e) {
+  const p = G.p, glow = e.def.glow || 0xb8c8ff, star = 0xfff0b0;
+  const roll = Math.random(), low = e.hp < e.maxHp * 0.6;
+  if (low && roll < 0.33) { // Gravity Well: a well opens between you and her, drags you toward its center, then collapses
+    G.log(`<span style="color:#b8c8ff">${e.name} bends the stars into a well!</span>`);
+    const wx = (p.pos.x + e.pos.x) / 2, wz = (p.pos.z + e.pos.z) / 2, c = p.pos.clone().set(wx, p.pos.y, wz), r = 6.5;
+    const dx = wx - p.pos.x, dz = wz - p.pos.z, d = Math.hypot(dx, dz) || 1, pull = Math.min(d, d * 0.6 + 1);
+    const nx = p.pos.x + dx / d * pull, nz = p.pos.z + dz / d * pull; if (world.walkable(nx, nz)) { p.pos.x = nx; p.pos.z = nz; }
+    telegraph(c, r, 2.2); ring(c, r, glow, 0.4, 0.6);
+    G.after(2.2, () => { if (e.dead) return; ring(c, r, glow, 0.6, 1); burst(c, glow, 36, 10, 0.3); pillar(c, glow, 7);
+      if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.8, e, { sure: true, magic: true }); G.buffs = G.buffs.filter((b) => b.id !== 'starbound'); G.buffs.push({ id: 'starbound', name: 'Star-Bound', icon: '🌌', until: now() + 8, dr: -0.12, dmg: -0.1, debuff: true }); G.renderBuffs?.(); G.toast('Star-Bound! You take more and deal less damage for 8s'); } });
+  } else if (roll < 0.62) { // Orbit: three waves of six circles circling her, each wave turned a little further
+    G.log(`<span style="color:#b8c8ff">${e.name} sets the orrery spinning…</span>`);
+    const a0 = Math.random() * Math.PI * 2, R0 = 7, cr = 2.8;
+    for (let w = 0; w < 3; w++) G.after(w * 0.7, () => {
+      if (e.dead) return;
+      const pts = []; for (let k = 0; k < 6; k++) { const a = a0 + w * Math.PI / 9 + k * Math.PI / 3; pts.push(e.pos.clone().set(e.pos.x + Math.cos(a) * R0, e.pos.y, e.pos.z + Math.sin(a) * R0)); }
+      pts.forEach((c) => telegraph(c, cr, 1.3));
+      G.after(1.3, () => { if (e.dead) return; pts.forEach((c) => burst(c, glow, 12, 6, 0.3)); if (pts.some((c) => dist2(p.pos, c) < cr)) hurtPlayer(e.st.dmg * 1.6, e, { sure: true, magic: true }); });
+    });
+  } else { // Starfall: stars rain down around you, one after another
+    const n = low ? 6 : 4;
+    G.log(`<span style="color:#fff0b0">${e.name} calls the stars down!</span>`);
+    for (let k = 0; k < n; k++) G.after(k * 0.3, () => {
+      if (e.dead) return;
+      const c = p.pos.clone(); if (k > 0) { c.x += rand(-4, 4); c.z += rand(-4, 4); }
+      const r = 3.2; telegraph(c, r, 1.5);
+      G.after(1.5, () => { if (e.dead) return; burst(c, star, 22, 8, 0.3); pillar(c, star, 8); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 1.9, e, { sure: true, magic: true }); });
+    });
+  }
+}
+
+// Emberking Malzor (Throne of Ash, Chapter 7 finale): Ashfall meteors, Stolen Sun (get close or burn), Throne Cross (stand between the arms),
+// Emberbrand (Scorched debuff + burn ticks). Under 30% HP: Ashen Crown enrage once (nova, +25% damage, abilities every 3-4.5s, extra meteors).
+function malzorAbility(e) {
+  const p = G.p, glow = e.def.glow || 0xff6a1a, gold = 0xffd86a;
+  const scorch = () => { G.buffs = G.buffs.filter((b) => b.id !== 'scorched'); G.buffs.push({ id: 'scorched', name: 'Scorched', icon: '🔥', until: now() + 8, dr: -0.2, debuff: true }); G.toast('Scorched! You take more damage for 8s'); };
+  const meteor = (c, r = 3.4, t = 1.8, mult = 2.2) => { telegraph(c, r, t, 0xff7a1a); G.after(t, () => { if (e.dead) return; burst(c, glow, 22, 8, 0.3); pillar(c, glow, 7); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * mult, e, { sure: true, magic: true }); }); };
+  if (!e.ashen && e.hp < e.maxHp * 0.3) { // phase change: Ashen Crown
+    e.ashen = true; e.st.dmg *= 1.25;
+    G.log(`<span style="color:#ffb84a">${e.name} crowns himself in ash! The stolen sun burns through him.</span>`); G.toast(`${e.name}: Ashen Crown!`);
+    const c = e.pos.clone(), r = 9; telegraph(c, r, 2.2, 0xffa83a); pillar(c, gold, 10);
+    G.after(2.2, () => { if (e.dead) return; ring(c, r, glow, 0.7, 1); burst(c, gold, 40, 11, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 3.2, e, { sure: true, magic: true }); });
+    e.abilT = rand(3, 4.5); return;
+  }
+  const roll = Math.random();
+  if (roll < 0.3) { // Ashfall: meteors on you and around you
+    G.log(`<span style="color:#ffb84a">${e.name} calls down Ashfall!</span>`);
+    meteor(p.pos.clone());
+    for (let i = 0; i < (e.ashen ? 5 : 3); i++) { const a = rand(0, Math.PI * 2), d = rand(3, 8), c = p.pos.clone(); c.x += Math.cos(a) * d; c.z += Math.sin(a) * d; meteor(c, 3, rand(1.8, 2.6)); }
+  } else if (roll < 0.55) { // Stolen Sun: a sun swells above the throne; only the shade at his feet is safe
+    G.log(`<span style="color:#ffd86a">${e.name} raises the Stolen Sun! Get close to him!</span>`);
+    const c = e.pos.clone(), safe = 7; telegraph(c, safe, 2.4, gold); pillar(c, gold, 12);
+    G.after(2.4, () => { if (e.dead) return; ring(c, 22, gold, 0.8, 0.8); burst(c, gold, 40, 14, 2); if (dist2(p.pos, e.pos) > safe) { hurtPlayer(e.st.dmg * 2.8, e, { sure: true, magic: true }); scorch(); } });
+  } else if (roll < 0.8) { // Throne Cross: four lines of fire radiate from him; stand between the arms
+    G.log(`<span style="color:#ffb84a">${e.name} brands the floor with the Throne Cross…</span>`);
+    const a0 = rand(0, Math.PI / 2), pts = [];
+    for (let k = 0; k < 4; k++) { const a = a0 + k * Math.PI / 2; for (const d of [3, 6.5, 10, 13.5, 17]) pts.push(e.pos.clone().set(e.pos.x + Math.cos(a) * d, e.pos.y, e.pos.z + Math.sin(a) * d)); }
+    pts.forEach((c) => telegraph(c, 2.2, 1.8, 0xff5a1a));
+    G.after(1.8, () => { if (e.dead) return; pts.forEach((c, i) => G.after((i % 5) * 0.07, () => burst(c, glow, 10, 6, 0.3))); if (pts.some((c) => dist2(p.pos, c) < 2.2)) hurtPlayer(e.st.dmg * 2.6, e, { sure: true, magic: true }); });
+  } else { // Emberbrand: a brand on your position; caught = Scorched and burning for 3s
+    const c = p.pos.clone(), r = 4.4; telegraph(c, r, 1.6, 0xff3a1a);
+    G.after(1.6, () => { if (e.dead) return; burst(c, glow, 26, 8, 0.3); ring(c, r, glow, 0.5, 1);
+      if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.0, e, { sure: true, magic: true }); scorch(); for (let i = 1; i <= 3; i++) G.after(i, () => { if (!e.dead && !p.dead) hurtPlayer(e.st.dmg * 0.35, e, { sure: true, magic: true }); }); } });
+  }
+  if (e.ashen) { e.abilT = rand(3, 4.5); if (roll >= 0.3) meteor(p.pos.clone(), 3, 1.9); }
+}
+
+// ================= QUEST ENCOUNTERS (Lv60 expansion): escort · defend · survive =================
+// objective formats (zone + spot; waves = [[mobKey, lvl, count], ...] groups per wave):
+//   {t:'escort', zone, from:[x,z], to:[x,z], path?:[[x,z],...], who:'Name', label, ambush:[{at:0.35, g:[[k,lv,n]]}, ...], look?}
+//   {t:'defend', zone, x, z, r, label, waves:[[[k,lv,n]], ...]}   (an object with HP at the spot; waves march on it)
+//   {t:'survive', zone, x, z, r, label, waves:[[[k,lv,n]], ...], every?:22}  (stay inside the ring until every wave is beaten)
+let ENC = null, encCd = 0;
+const ENC_T = new Set(['escort', 'defend', 'survive']);
+G.encounter = () => ENC && { type: ENC.o.t, id: ENC.id, wave: ENC.wave, waves: ENC.waves?.length || 0, hp: ENC.hp, maxHp: ENC.maxHp, prog: ENC.prog || 0 };
+const encSpot = (o) => (o.t === 'escort' ? { x: o.from[0], z: o.from[1] } : { x: o.x, z: o.z });
+function encSpawn(groups, cx, cz, ringR, mode) {
+  const out = [];
+  for (const [k, lv, n] of groups) for (let j = 0; j < n; j++) {
+    const a = Math.random() * Math.PI * 2; let x = cx + Math.cos(a) * ringR, z = cz + Math.sin(a) * ringR;
+    if (!world.walkable(x, z)) { x = cx + Math.cos(a) * ringR * 0.6; z = cz + Math.sin(a) * ringR * 0.6; }
+    const e = spawnMob(k, lv, { x, z, r: 1.2 }, { respawn: 1e9 }); e.summoned = true; e.enc = true; e.pos.set(x, groundY(x, z), z);
+    if (mode === 'march') { e.home = { x: cx, z: cz, r: 2.5 }; e.returning = true; } else aggroOn(e, false);
+    burst(e.pos, 0x8a6aff, 10, 4, 0.2); out.push(e);
+  }
+  return out;
+}
+function encProp(o, color) { // the escorted traveller / defended object
+  let mesh;
+  if (o.t === 'escort') mesh = buildHumanoid({ top: o.look?.robe ?? 0x6a5a3a, pants: 0x3a2a1a, hair: o.look?.hair ?? 0x3a2a1a, hood: o.look?.hood, robe: true, trim: o.look?.trim ?? 0xc8a040 });
+  else { mesh = new THREE.Group(); const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.9, 0), mat(color, { emissive: color, ei: 1.1 })); c.scale.set(0.8, 1.8, 0.8); c.position.y = 2.4; mesh.add(c);
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 1.2, 8), mat(0x6a6a72)); b.position.y = 0.6; mesh.add(b); mesh.userData.crystal = c; }
+  const sp = encSpot(o); mesh.position.set(sp.x, groundY(sp.x, sp.z), sp.z);
+  const plate = nameplate(o.t === 'escort' ? o.who || 'Traveller' : o.label || 'Ward', '#8fe8ff', o.t === 'escort' ? 'Escort' : 'Defend'); plate.position.y = o.t === 'escort' ? 3.2 : 4.6; mesh.add(plate);
+  scene.add(mesh); return mesh;
+}
+function encStart(id, i, o) {
+  const sp = encSpot(o);
+  ENC = { id, i, o, t: 0, wave: 0, mobs: [], hitT: 0, nextT: 0, sp, prog: 0 };
+  if (o.t === 'escort') {
+    ENC.path = [o.from, ...(o.path || []), o.to]; ENC.seg = 0; ENC.maxHp = ENC.hp = Math.round(G.st.maxHp * (o.hpMul || 1.6)); ENC.mesh = encProp(o); ENC.amb = (o.ambush || []).map((a) => ({ ...a, done: false }));
+    ENC.len = ENC.path.slice(1).reduce((n, q, k) => n + Math.hypot(q[0] - ENC.path[k][0], q[1] - ENC.path[k][1]), 0); ENC.walked = 0;
+    G.toast(`🛡️ Escort <b>${o.who || 'the traveller'}</b> to ${o.label || 'safety'}. Stay close!`);
+  } else {
+    ENC.waves = o.waves; ENC.maxHp = ENC.hp = o.t === 'defend' ? Math.round(G.st.maxHp * (o.hpMul || 2.2)) : 0;
+    if (o.t === 'defend') ENC.mesh = encProp(o, 0x6ad8ff);
+    { const R0 = o.r || 12, rm = new THREE.Mesh(new THREE.RingGeometry(R0 - 0.35, R0, 64), new THREE.MeshBasicMaterial({ color: o.t === 'defend' ? 0x6ad8ff : 0xff8a4a, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+      rm.rotation.x = -Math.PI / 2; rm.position.set(sp.x, groundY(sp.x, sp.z) + 0.15, sp.z); scene.add(rm); ENC.ring = rm; }
+    G.toast(o.t === 'defend' ? `🛡️ Defend <b>${o.label || 'the ward'}</b>: ${o.waves.length} waves are coming!` : `⚔️ Survive ${o.waves.length} waves. Don't leave the ring!`);
+    ENC.nextT = 3;
+  }
+  if (AP && AP.mode === 'hunt') stopAutoPlay('enc', null);
+  track('enc_start', { q: id, type: o.t, lvl: G.s.level });
+}
+function encEnd(win, why) {
+  const E = ENC; if (!E) return; ENC = null; encCd = now() + 8;
+  for (const m of E.mobs) if (!m.dead) { m.dead = true; m.deadT = 99; m.hp = 0; m.mesh.visible = false; }
+  if (E.mesh) { scene.remove(E.mesh); } if (E.ring) { scene.remove(E.ring); E.ring.geometry.dispose(); }
+  if (win) { const a = G.s.quests.active[E.id]; if (a) { a.p[E.i] = 1; G.toast(`${E.o.t === 'escort' ? 'Escort' : E.o.t === 'defend' ? 'Defense' : 'Survival'} complete!`); if (G.questReady(E.id)) G.log(`<span style="color:#6fd86a">✔ ${Q[E.id].name} ready to turn in</span>`); questChanged(); } pillar(G.p.pos, 0x8fe8ff, 6); }
+  else G.toast(`❌ ${why || 'Failed'}: return to ${E.o.label || 'the spot'} to try again.`);
+  track('enc_end', { q: E.id, type: E.o.t, win: !!win, why: why || null, t: Math.round(E.t) });
+}
+function encWaveSpawn(E) { const g = E.waves[E.wave]; E.mobs.push(...encSpawn(g, E.sp.x, E.sp.z, (E.o.r || 12) + (E.o.t === 'defend' ? 14 : 8), E.o.t === 'defend' ? 'march' : 'aggro')); E.wave++; G.toast(`Wave ${E.wave} / ${E.waves.length}`); }
+function encTick(dt) {
+  const s = G.s; if (!s) return;
+  if (!ENC) {
+    if (now() < encCd) return;
+    for (const [id] of Object.entries(s.quests.active)) {
+      const q = Q[id]; if (!q) continue; const i = q.obj.findIndex((o, k) => questObjProgress(id, k) < (o.n || 1)); if (i < 0) continue;
+      const o = q.obj[i]; if (!ENC_T.has(o.t) || o.zone !== s.zone || G.p.dead) continue;
+      const sp = encSpot(o); if (Math.hypot(G.p.pos.x - sp.x, G.p.pos.z - sp.z) < (o.t === 'escort' ? 6 : o.r || 12)) { encStart(id, i, o); break; }
+    }
+    return;
+  }
+  const E = ENC, o = E.o, p = G.p; E.t += dt; E.mobs = E.mobs.filter((m) => !m.dead || m.deadT < 3);
+  const alive = E.mobs.filter((m) => !m.dead);
+  if (p.dead) return encEnd(false, 'You fell');
+  if (!G.s.quests.active[E.id]) return encEnd(false, 'Quest abandoned');
+  if (o.t === 'escort') {
+    const m = E.mesh, tgt = E.path[E.seg + 1], dx = tgt[0] - m.position.x, dz = tgt[1] - m.position.z, L = Math.hypot(dx, dz);
+    const near = Math.hypot(p.pos.x - m.position.x, p.pos.z - m.position.z) < 14, fight = alive.some((x) => Math.hypot(x.pos.x - m.position.x, x.pos.z - m.position.z) < 9);
+    if (near && !fight && L > 0.3) { const st = Math.min(L, 3.0 * dt); m.position.x += dx / L * st; m.position.z += dz / L * st; m.position.y = groundY(m.position.x, m.position.z); m.rotation.y = Math.atan2(dx, dz); E.walked += st; animateProc(m, 'walk', E.t); }
+    else animateProc(m, 'idle', E.t);
+    if (L <= 0.3) { E.seg++; if (E.seg >= E.path.length - 1) return encEnd(true); }
+    E.prog = Math.min(1, E.walked / Math.max(1, E.len));
+    for (const a of E.amb) if (!a.done && E.prog >= a.at) { a.done = true; const ang = m.rotation.y; E.mobs.push(...encSpawn(a.g, m.position.x + Math.sin(ang) * 10, m.position.z + Math.cos(ang) * 10, 4, 'aggro')); G.toast('⚠️ Ambush!'); }
+    if (Math.hypot(p.pos.x - m.position.x, p.pos.z - m.position.z) > 60) return encEnd(false, `${o.who || 'The traveller'} was left behind`);
+  } else {
+    if (o.t === 'survive' && Math.hypot(p.pos.x - E.sp.x, p.pos.z - E.sp.z) > (o.r || 12) + 10) return encEnd(false, 'You fled the ring');
+    if (o.t === 'defend' && E.mesh) { const c = E.mesh.userData.crystal; c.rotation.y += dt; c.material.emissiveIntensity = 0.6 + 0.6 * (E.hp / E.maxHp); }
+    E.nextT -= dt;
+    const due = E.wave < E.waves.length && (E.nextT <= 0 && (!alive.length || (o.t === 'survive' && E.nextT <= -(o.every || 22))));
+    if (due) { encWaveSpawn(E); E.nextT = 4; }
+    if (E.wave >= E.waves.length && !alive.length && E.nextT <= 0) return encEnd(true);
+  }
+  // escort / ward take hits from encounter monsters standing next to them
+  if (E.mesh && (E.hitT -= dt) <= 0) {
+    E.hitT = 1.2; const mp = E.mesh.position;
+    for (const m of alive) if (Math.hypot(m.pos.x - mp.x, m.pos.z - mp.z) < 3.8 && (m.target !== 'player' || Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z) > 4)) {
+      const d = Math.round(m.st.dmg * 0.55); E.hp -= d; floater(new THREE.Vector3(mp.x, mp.y + 2.4, mp.z), String(d), 'hurt'); }
+    if (E.hp <= 0) return encEnd(false, o.t === 'escort' ? `${o.who || 'The traveller'} has fallen` : `${o.label || 'The ward'} was destroyed`);
+  }
+}
+G.encFail = () => encEnd(false, 'Stopped');
+G._enc = () => ENC; // tests
 
 // ================= TARGETING =================
 // Tab / mobile button: hostile targets within 30u, enemies attacking you first, then in front of the camera, then by distance.
@@ -1814,10 +2152,11 @@ G.questDest = (id) => {
   const i = q.obj.findIndex((o, k) => questObjProgress(id, k) < (o.n || 1));
   const o = q.obj[i < 0 ? 0 : i];
   if (o.t === 'talk') return npcDest(o.npc);
-  if (o.t === 'goto') return { zone: o.zone, x: o.x, z: o.z, stopR: Math.max(2, (o.r || 8) * 0.5), label: o.label || D.ZONES[o.zone].name };
+  if (o.t === 'goto' || o.t === 'mirror') return { zone: o.zone, x: o.x, z: o.z, stopR: Math.max(2, (o.r || 8) * 0.5), label: o.label || D.ZONES[o.zone].name };
   if (o.t === 'kill') return o.m === '*' ? mobDest(null, NPC_ZONE[q.giver]) : mobDest([o.m]);
   if (o.t === 'collect') return mobDest(o.from);
   if (o.t === 'boss') return bossDest(o.m);
+  if (ENC_T.has(o.t)) { const sp = ENC?.mesh && ENC.id === id ? { x: ENC.mesh.position.x, z: ENC.mesh.position.z } : encSpot(o); return { zone: o.zone, x: sp.x, z: sp.z, stopR: 3, label: o.label || D.ZONES[o.zone].name }; }
   if (o.t === 'rival') return { zone: 'warfront', x: 0, z: -15, stopR: 10, label: 'Rivals · The Warfront' };
   return null;
 };
@@ -2123,7 +2462,7 @@ function navMoveTo(g, dt, stopR = 0.6, opts = {}) {
   let wp = NM.path[NM.i];
   let ux = wp.x - P.x, uz = wp.z - P.z; let L = Math.hypot(ux, uz) || 1; ux /= L; uz /= L;
   if (NM.rec && NM.gt < NM.rec.until) { ux = NM.rec.x; uz = NM.rec.z; } else if (NM.rec) { NM.rec = null; NM.path = null; } // recovery move done: re-path
-  const spd = G.st.move * (G.mount ? 1.65 : 1), step = Math.min(spd * dt, L + 0.01, dg);
+  const spd = G.st.move * (G.mount ? G.mount.spd || 1.65 : 1), step = Math.min(spd * dt, L + 0.01, dg);
   let moved = tryMove(ux * step, uz * step);
   if (moved) p.yaw = Math.atan2(ux, uz); // never spin in place: only face where we actually move
   // stuck detection: < 0.3m progress over 1.5s while trying to move
@@ -2173,6 +2512,7 @@ Object.defineProperty(G, 'autoPlayMode', { get: () => AP?.mode || null, configur
 const potCount = (pre) => [1, 2, 3, 4].reduce((n, t) => n + (D.CONSUMABLES[pre + t].lvl <= G.s.level ? G.count('cons', pre + t) : 0), 0);
 function stopAutoPlay(reason, msg) {
   if (G.raid?.BOT?.apOwned) { G.raid.BOT.on = false; G.raid.BOT.apOwned = false; G.input.jx = G.input.jy = 0; }
+  if (G.colo?.BOT?.apOwned) { G.colo.BOT.on = false; G.colo.BOT.apOwned = false; G.input.jx = G.input.jy = 0; } // COLO HOOK
   if (!AP) return;
   const AP0 = AP; AP = null; G.p && (G.p.auto = false); if (AP0.mode === 'quest') G.cancelAutoWalk();
   G.toast(msg || 'Auto-play off');
@@ -2184,6 +2524,7 @@ G._apDebug = () => AP; // tests/debug
 G.toggleAutoPlay = (on, mode = G.settings.autoMode || 'quest') => {
   if (on == null) on = !AP;
   if (!on) { stopAutoPlay('toggle'); return false; }
+  if (G.mirror) { G.toast('The Mirror must be faced by your own hand'); return false; }
   if (AP && AP.mode === mode) return true;
   if (AP) stopAutoPlay('switch', ' ');
   const p = G.p; if (!p || p.dead || !G.s) return false;
@@ -2281,7 +2622,11 @@ function apUseSkills(t) {
 function updateAutoPlay(dt) {
   const p = G.p, st = G.st;
   const quest = AP.mode === 'quest';
-  if (p.dead) { if (G.raid?.BOT?.apOwned) G.raid.BOT.on = false; if (!quest) stopAutoPlay('death'); return false; }
+  if (p.dead) { if (G.raid?.BOT?.apOwned) G.raid.BOT.on = false; if (G.colo?.BOT?.apOwned) G.colo.BOT.on = false; if (!quest) stopAutoPlay('death'); return false; }
+  // COLO HOOK: during a Sunken Colosseum run the gauntlet autopilot takes over (dodges, golden circles, kill order)
+  const CS = G.s.zone === 'colosseum' && G.colo?.state?.();
+  if (CS && CS.active) { const B = G.colo.BOT; if (!B.on) { B.on = true; B.apOwned = true; B.autoRespawn = false; B.dodge = 1; B.react = 0.15; B.potPct = Math.max(0.35, (G.settings.autoHpPct || 40) / 100); G.toast('Auto-play: arena tactics on (dodge, golden circles, kill order)'); } return false; }
+  else if (G.colo?.BOT?.apOwned) { G.colo.BOT.on = false; G.colo.BOT.apOwned = false; G.input.jx = G.input.jy = 0; }
   // RAID: in the caldera with Vyrnax awake, auto-play hands control to the raid autopilot, which knows the fight:
   // dodges telegraphs and lava, soaks the Heart of Embers, breaks the pylons while he's in the sky, kills adds, back on him when he lands.
   const RS = G.s.zone === 'caldera' && G.raid?.state?.();
@@ -2342,7 +2687,7 @@ function eliteRoam(dt) {
   AP.ert = (AP.ert || 0) - dt; // re-evaluated every 2 s
   if (AP.ert > 0 && (!E || !E.dead)) return; AP.ert = 2;
   if (G.target && G.target.target === 'player' && !G.target.def?.elite) return; // finish the current fight first
-  const cands = G.ents.filter((e) => e.kind === 'mob' && e.def?.elite && !e.dead && !e.boss && e.lvl <= lv + 3 && !(AP.black?.get(e) > AP.gt));
+  const cands = G.ents.filter((e) => e.kind === 'mob' && e.def?.elite && !e.def.champion && !e.dead && !e.boss && e.lvl <= lv + 3 && !(AP.black?.get(e) > AP.gt));
   const best = cands.sort((a, b) => dist2(a.pos, p.pos) - dist2(b.pos, p.pos))[0];
   if (best) {
     if (AP.elite !== best) { AP.elite = best; AP.anchor = { x: best.pos.x, z: best.pos.z }; G.toast(`⚔️ Hunting elite: <b>${best.name}</b>`); }
@@ -2654,7 +2999,9 @@ function objTask(id) {
   if (o.t === 'talk') return npcTask(o.npc, `Talking to ${D.NPCS[o.npc].name}`, () => questEvent('talk', o.npc), id);
   if (o.t === 'goto' && gateSkip(o.zone)) return gateSkip(o.zone);
   if (o.t === 'goto') return { key, zone: o.zone, x: o.x, z: o.z, r: Math.max(2, (o.r || 8) * 0.5), step: `Exploring ${o.label || D.ZONES[o.zone].name}`, quest: id };
+  if (ENC_T.has(o.t)) { if (gateSkip(o.zone)) return gateSkip(o.zone); const sp = ENC?.mesh && ENC.id === id ? { x: ENC.mesh.position.x, z: ENC.mesh.position.z } : encSpot(o); return { key: key + (ENC ? ':' + Math.round(ENC.t / 3) : ''), zone: o.zone, x: sp.x, z: sp.z, r: 3, step: `${o.t === 'escort' ? 'Escorting' : o.t === 'defend' ? 'Defending' : 'Surviving'} · ${o.label || D.ZONES[o.zone].name}`, quest: id }; }
   if (o.t === 'rival') return { skip: 'pvp' };
+  if (o.t === 'mirror') return { skip: 'manual' }; // the Trial of the Mirror is never auto-played
   if (o.t === 'boss') {
     const d = bossDest(o.m); if (!d) return { skip: 'none' };
     const B = D.ZONES[d.zone].boss; if (lv < B.lvl - 1) return { skip: 'level', need: B.lvl - 1, zone: d.zone };
@@ -2864,6 +3211,7 @@ function openNpc(e) {
   G.walkTo = null;
   e.mesh.rotation.y = Math.atan2(G.p.pos.x - e.pos.x, G.p.pos.z - e.pos.z);
   questEvent('talk', e.id);
+  if (COLO.openNpc(e.id)) return; // COLO HOOK: Arena Steward (gauntlet, weekly modifiers, Arena Marks vendor)
   if (RAID.openNpc(e.id)) return; // RAID HOOK: mercenary captain / raid vendor panels
   UI.openNpc(e.id);
 }
@@ -2936,9 +3284,11 @@ function declutterPlates() {
 G.declutterPlates = declutterPlates;
 
 // RAID HOOK: internals raid.js / companions.js need (read-only use)
-RAID.init({ scene, camera, world: () => world, knobs: () => Net.knobs || {}, knob, track, now, groundY, MON, MODELS, buildHero, animate, heroPlateY, nameplate, heroLook: UI.heroLook, legend: (k) => Net.legend(k),
+const RAID_INT = { scene, camera, world: () => world, knobs: () => Net.knobs || {}, knob, track, now, groundY, MON, MODELS, buildHero, animate, heroPlateY, nameplate, heroLook: UI.heroLook, legend: (k) => Net.legend(k),
   hurtEnemy, hurtPlayer, spawnMob, aggroOn, dropAggro, tickDebuffs, applyEffects, addDebuff, mobPlate, tryMove,
-  floater, addFx, ring, telegraph, burst, hitFlash, slash, beam, pillar, projectile, after: (t, fn) => G.after(t, fn) });
+  floater, addFx, ring, telegraph, burst, hitFlash, slash, beam, pillar, projectile, after: (t, fn) => G.after(t, fn) };
+RAID.init(RAID_INT);
+COLO.init(RAID_INT); // COLO HOOK: same internals (after RAID.init: wraps loadZone/respawn/companion callbacks on top of raid.js)
 
 // ================= MAIN LOOP =================
 const clock = new THREE.Clock();
@@ -2963,7 +3313,7 @@ function tick() {
   for (let i = G.timers.length - 1; i >= 0; i--) { const tm = G.timers[i]; tm.t -= dt; if (tm.t <= 0) { G.timers.splice(i, 1); tm.fn(); } }
   // buffs
   const tn = now();
-  blessTick();
+  blessTick(); encTick(dt);
   if (G.buffs.length) { const before = G.buffs.length; G.buffs = G.buffs.filter((b) => b.until > tn); if (before !== G.buffs.length) UI.renderBuffs(); }
   // regen
   if (!p.dead) {
@@ -2985,12 +3335,12 @@ function tick() {
     if (L > 0.12) {
       const m = Math.min(1, L); ix /= L; iy /= L;
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-      const spd = st.move * (G.mount ? 1.65 : 1); const mx = (fx * -iy + rx * ix) * spd * m * dt, mz = (fz * -iy + rz * ix) * spd * m * dt;
+      const spd = st.move * (G.mount ? G.mount.spd || 1.65 : 1); const mx = (fx * -iy + rx * ix) * spd * m * dt, mz = (fz * -iy + rz * ix) * spd * m * dt;
       tryMove(mx, mz); p.yaw = Math.atan2(mx, mz); moving = true; G.walkTo = null; G.selNpc = null;
       if (G.queued != null) G.queued = null;
       G.cancelAutoWalk(); // any manual input cancels auto-walk
       // ...and auto-play (manual override). In the raid the autopilot steers with the joystick itself: only keys stop it there.
-      if (AP && (!G.raid?.BOT?.apOwned || K.w || K.s || K.a || K.d || K.arrowup || K.arrowdown || K.arrowleft || K.arrowright)) stopAutoPlay('manual');
+      if (AP && (!(G.raid?.BOT?.apOwned || G.colo?.BOT?.apOwned) || K.w || K.s || K.a || K.d || K.arrowup || K.arrowdown || K.arrowleft || K.arrowright)) stopAutoPlay('manual');
     } else if (AW) {
       moving = updateAutoWalk(dt);
     } else if (AP && updateAutoPlay(dt)) {
@@ -3034,6 +3384,7 @@ function tick() {
     updateEnemy(e, dt, t);
   }
   RAID.tick(dt, t); // RAID HOOK: spawn schedule, telegraphs, companions bookkeeping
+  COLO.tick(dt, t); // COLO HOOK: gauntlet flow, modifiers, telegraphs, HUD
   if ((G._dgT = (G._dgT || 0) + dt) > 5) { G._dgT = 0; checkDungeonReset(); }
   // remove dead summoned adds
   G.ents = G.ents.filter((e) => { if (e.summoned && e.dead && e.deadT > 3) { scene.remove(e.mesh); G.pick = G.pick.filter((x) => x.userData.ent !== e); return false; } return true; });
@@ -3072,7 +3423,7 @@ function tick() {
   hudT -= dt; if (hudT <= 0) { hudT = 0.1; UI.updateHud(); }
   miniT -= dt; if (miniT <= 0) { miniT = 0.2; UI.drawMini(); }
   bossT -= dt; if (bossT <= 0) { bossT = 1; updateBossSign(); }
-  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); if (Object.keys(G.s.quests.active).some((id) => Q[id]?.obj.some((o) => o.t === 'goto' && o.zone === G.s.zone))) questEvent('goto'); }
+  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); if (Object.keys(G.s.quests.active).some((id) => Q[id]?.obj.some((o) => o.t === 'goto' && o.zone === G.s.zone))) questEvent('goto'); mirrorCheck(); }
   saveT += dt; if (saveT > 20) { saveT = 0; G.saveNow(); }
   draw();
 }

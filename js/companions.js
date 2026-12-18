@@ -57,9 +57,10 @@ export function refreshLegend(key) {
 }
 export const ROLE_KEYS = Object.keys(ROLES);
 export const MAX_HIRES = 3;
-export const MERC_NPCS = ['mercenary', 'raidmerc']; // Thornwick + caldera camp
+export const MERC_NPCS = ['mercenary', 'raidmerc', 'colo_merc']; // Thornwick + caldera camp + colosseum antechamber
 export const hireCost = (role, lvl = G.s?.level || 1) => Math.round((20 + lvl * lvl * 0.6) * CFG.cost() * (ROLES[role]?.costMul?.() || 1));
-const offered = (k) => !ROLES[k].raidOnly || G.s?.zone === 'caldera'; // legends: only at the caldera camp
+export const legendZone = (z = G.s?.zone) => z === 'caldera' || !!D.ZONES[z]?.legends; // raid zones where legends fight (caldera + the Sunken Colosseum)
+const offered = (k) => !ROLES[k].raidOnly || legendZone(); // legends: only at raid camps
 
 // ---------- hazards (telegraphs registered by raid.js) ----------
 // {id, kind, inside(x,z)->bool, until (game secs), tank?:bool (tank-buster: Guardian stays), target?:unit}
@@ -75,10 +76,25 @@ export const units = () => [G.p, ...comps()].filter(Boolean);
 export const unitName = (u) => (u === G.p ? G.s.name : u.name);
 const st0 = (u) => (u === G.p ? G.st : u.st);
 
+// Bane mirrors the hiring hero's level (owner 12-17: until multiplayer is live; knob baneMirrorLevel=0 restores his real level).
+// His gear keeps its rarity, rolls and enhancement; item stats/armor/damage scale with the item-power curve (lvl*6+10), points with level.
+export const legendLevel = (sn) => (knob('baneMirrorLevel', 1) && G.s?.level ? G.s.level : sn?.level || 35);
+function mirrorLevel(sn, lvl) {
+  const from = sn.level || 35, f = (lvl * 6 + 10) / (from * 6 + 10), fp = (lvl - 1) / Math.max(1, from - 1);
+  for (const it of Object.values(sn.equip || {})) {
+    if (!it) continue; it.lvl = Math.max(1, Math.round((it.lvl || from) + lvl - from));
+    for (const k of Object.keys(it.stats || {})) it.stats[k] = Math.round(it.stats[k] * f);
+    for (const k of ['armor', 'dmg', 'block']) if (typeof it[k] === 'number' && k !== 'block') it[k] = Math.round(it[k] * f);
+    if (it.roll) for (const k of Object.keys(it.roll)) it.roll[k] = it.roll[k].map((v) => Math.round(v * f));
+  }
+  for (const k of Object.keys(sn.alloc || {})) sn.alloc[k] = Math.round(sn.alloc[k] * fp);
+  sn.level = lvl;
+}
 // ---------- stats: hero formula with set-quality gear (PvP bracket kit + green weapon, +gearPlus) ----------
 export function compStats(role, lvl) {
   if (ROLES[role]?.legend) { // exact hero: his own gear, points and skills (formulas/knobs of this build apply)
     const sn = JSON.parse(JSON.stringify(legendSnap(ROLES[role].legend))); for (const it of Object.values(sn.equip || {})) if (it) migrateEnh(it);
+    if (lvl && lvl !== sn.level) mirrorLevel(sn, lvl);
     const s = computeStats(sn);
     return { maxHp: s.maxHp, def: s.def, atk: s.atk, spell: s.spell, heal: s.heal, crit: s.crit, critDmg: s.critDmg, atkSpd: s.atkSpd, aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: ROLES[role].range, res: s.res };
   }
@@ -89,7 +105,7 @@ export function compStats(role, lvl) {
   if (R.wtype === 'sword_shield' && genShield) equip.offhand = genShield({ lvl, rarity: 'green' }); // loot v2: separate shield
   Object.values(equip).forEach((it) => { if (it) it.plus = plus; });
   const alloc = {}; for (const [k, v] of Object.entries(R.alloc)) alloc[k] = v * (lvl - 1);
-  const s = computeStats({ cls, level: lvl, equip, alloc, promo: lvl > D.PROMO_CAP_LVL ? 1 : 0, skills: {} });
+  const s = computeStats({ cls, level: lvl, equip, alloc, promo: D.promoForLevel(lvl), skills: {} });
   return { maxHp: Math.round(s.maxHp * R.hpMul * CFG.hp()), def: Math.round(s.def * R.defMul), atk: s.atk, spell: s.spell, heal: s.heal, crit: s.crit, critDmg: s.critDmg, atkSpd: s.atkSpd,
     aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: R.range };
 }
@@ -109,13 +125,13 @@ export function hire(role) {
   if (!R) return { ok: false, reason: 'Unknown role' };
   if (G.Z?.pvp) return { ok: false, reason: 'Companions do not fight in the Warfront' };
   if (!nearMerc()) return { ok: false, reason: 'Talk to a Mercenary Captain (Thornwick or the Cinder Caldera camp)' };
-  if (R.raidOnly && s.zone !== 'caldera') return { ok: false, reason: `${R.names[0]} can only be hired at the Cinder Caldera camp` };
+  if (R.raidOnly && !legendZone(s.zone)) return { ok: false, reason: `${R.names[0]} can only be hired at a raid camp (Cinder Caldera, Sunken Colosseum)` };
   if (mercs().some((m) => m.role === role)) return { ok: false, reason: `${R.name} already hired` };
   if (mercs().length >= MAX_HIRES) return { ok: false, reason: `Up to ${MAX_HIRES} companions` };
   const cost = hireCost(role);
   if (s.gold < cost) return { ok: false, reason: `Not enough gold (${cost}g)` };
   s.gold -= cost;
-  const m = { role, name: pick(R.names), until: Date.now() + CFG.contractMin() * 60000, raid: s.zone === 'caldera' };
+  const m = { role, name: pick(R.names), until: Date.now() + CFG.contractMin() * 60000, raid: legendZone(s.zone) };
   mercs().push(m); spawn(m);
   I.track?.('merc_hire', { role, cost, lvl: s.level, zone: s.zone });
   G.toast(`${R.icon} ${m.name} the ${R.name} joins you`); G.saveNow?.(); G.onCompanions?.();
@@ -148,8 +164,8 @@ export function spawn(m) {
   if (!I || !G.p || G.Z?.pvp) return null;
   if (comps().some((c) => c.role === m.role)) return null;
   const R = ROLES[m.role], seed = [...m.name].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) >>> 0;
-  if (R.raidOnly && G.s.zone !== 'caldera') return null; // legends only fight in the raid; they wait at the caldera camp
-  const sn = R.legend ? legendSnap(R.legend) : null, lvl = sn ? sn.level || 35 : G.s.level;
+  if (R.raidOnly && !legendZone()) return null; // legends only fight in the raids; they wait at the raid camp
+  const sn = R.legend ? legendSnap(R.legend) : null, lvl = sn ? legendLevel(sn) : G.s.level;
   if (R.legend) refreshLegend(R.legend);
   const st = compStats(m.role, lvl);
   const mesh = I.buildHero(sn && I.heroLook ? { ...I.heroLook(sn), promo: sn.promo || 0, wtype: sn.equip?.weapon?.wtype || R.wtype, outline: G.settings?.quality !== 'low' } : compLook(m.role, seed));
@@ -361,6 +377,7 @@ export function update(c, dt, t) {
   const animSt = { t: t + c.anim.t, moving: false, speed: 0, atk: c.anim.atk, bow: c.anim.bow, cast: c.anim.cast, dead: c.dead, hit: c.hitT ? Math.max(0, 1 - (now() - c.hitT) / 0.3) : 0 };
   if (c.dead) { c.deadT += dt; I.animate(c.mesh, animSt); return; }
   if (c.anim.atk > 0) { c.anim.atk += dt * 2.8; if (c.anim.atk >= 1) { c.anim.atk = 0; c.anim.cast = false; } }
+  if (c.stun > 0) { c.stun = Math.max(0, c.stun - dt); if (c.stun > 0) { I.animate(c.mesh, animSt); return; } } // knock-backs / nets / chains: stunned companions recover (they used to stay rooted forever)
   // keep up with the hero: teleport when far behind (zone in, mount, portals)
   const dh = d2(c.pos, p.pos);
   if (dh > (extra.inRaid ? 60 : 38) || (dh > 22 && G.mount)) { const a = p.yaw + Math.PI + (ROLE_KEYS.indexOf(c.role) - 1.5) * 0.7; c.pos.set(p.pos.x + Math.sin(a) * 2.5, 0, p.pos.z + Math.cos(a) * 2.5); I.burst(c.pos, R.glow, 6, 2); }

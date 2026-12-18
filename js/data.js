@@ -1,5 +1,16 @@
+import { installLv60, SKILLS60 } from './data60.js';
+import { installC7 } from './data_c7.js';
+import { installC6 } from './data_c6.js';
+import { installEnc } from './data_enc.js';
+import { installPromo2, SKILLS_P2, PROMO2, promo2Path } from './data_promo2.js';
+export { PROMO2, promo2Path, MIRROR_SPOT } from './data_promo2.js';
 // Embervale Online — game data. Everything tunable lives here.
-export const LEVEL_CAP = 35;
+// Level 60 expansion: the cap is a live setting (admin knob levelCap, 35-60). Content and tables run to CONTENT_MAX_LVL.
+// Released in steps (45 -> 52 -> 60); this default is the next release's cap.
+export const CONTENT_MAX_LVL = 60;
+export const LEVEL_CAP_DEFAULT = 45;
+export let LEVEL_CAP = LEVEL_CAP_DEFAULT;
+export function setLevelCap(n) { LEVEL_CAP = Math.max(35, Math.min(CONTENT_MAX_LVL, Math.round(+n || LEVEL_CAP_DEFAULT))); return LEVEL_CAP; }
 export const STATS = ['str', 'end', 'dex', 'int', 'spr'];
 export const STAT_NAMES = { str: 'Strength', end: 'Endurance', dex: 'Dexterity', int: 'Intelligence', spr: 'Spirit' };
 
@@ -12,7 +23,16 @@ export const PACE = {
   mobShare: 0.67,
 };
 const sig3 = (v) => { const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 2)); return Math.round(v / p) * p; };
-const XP_TABLE = [0]; for (let lv = 1; lv <= 60; lv++) XP_TABLE.push(sig3(PACE.minutes(lv) * 60 / PACE.killSec(lv) * mobXp(lv) / PACE.mobShare));
+// Lv35+ pacing (expansion plan): the old curve would make Lv35->60 ~247 h. From Lv35 the time per level instead stays near
+// the Lv34 time and decays by xpPace35 per level (knob, default 0.994) -> ~110 h for 35->60, and XP needed still rises every level.
+export const XP_PACE35_DEFAULT = 0.994;
+let XP_TABLE = [0];
+export const paceMinutes = (lv, pace35 = XP_PACE35_DEFAULT) => (lv >= 35 ? PACE.minutes(34) * Math.pow(pace35, lv - 34) : PACE.minutes(lv));
+export function buildXpTable(pace35 = XP_PACE35_DEFAULT) {
+  const T = [0]; for (let lv = 1; lv <= 60; lv++) T.push(sig3(paceMinutes(lv, pace35) * 60 / PACE.killSec(lv) * mobXp(lv) / PACE.mobShare));
+  XP_TABLE = T; return T;
+}
+buildXpTable();
 export const xpToNext = (lv) => XP_TABLE[Math.max(1, Math.min(60, lv))];
 // quest XP = weight x the XP needed for that level
 export const questXp = (lv, w) => sig3(xpToNext(lv) * w);
@@ -190,6 +210,8 @@ export const SKILL_TREES = {
   ],
 };
 // Compatibility alias (older code): rank-1 views with `lvl`.
+for (const [c, L] of Object.entries(SKILLS60)) SKILL_TREES[c].push(...L.map(K));
+for (const [c, L] of Object.entries(SKILLS_P2)) SKILL_TREES[c].push(...L.map(K)); // second promotion (tier 9, path skills)
 export const SKILLS = Object.fromEntries(Object.entries(SKILL_TREES).map(([c, L]) => [c, L.map((k) => ({ ...k, lvl: k.reqLvl, mp: k.r.mp ? k.r.mp[0] : 0, mult: k.r.mult ? k.r.mult[0] : undefined }))]));
 // Skills that existed before skill trees (kept as rank 1 when migrating old saves).
 export const LEGACY_SKILLS = { fighter: ['f_cleave', 'f_bash', 'f_cry', 'f_whirl'], cleric: ['c_smite', 'c_heal', 'c_sanct', 'c_judge'], archer: ['a_power', 'a_multi', 'a_roll', 'a_rain'], mage: ['m_bolt', 'm_nova', 'm_shield', 'm_meteor'] };
@@ -352,6 +374,7 @@ export function gearDefault(key) {
 }
 // reset gear tables to defaults, then apply any gear knobs in k ({key: number})
 export function applyGearKnobs(k) {
+  setLevelCap(k?.levelCap ?? LEVEL_CAP_DEFAULT); buildXpTable(k?.xpPace35 ?? XP_PACE35_DEFAULT); // expansion knobs
   GEAR_DEF ||= snapGear();
   Object.assign(GEAR_TUNE, GEAR_DEF.T);
   for (const r in WEAPON_RARITY) Object.assign(WEAPON_RARITY[r], GEAR_DEF.R[r], { n: GEAR_DEF.R[r].n.slice() });
@@ -386,19 +409,19 @@ export function applyGearKnobs(k) {
   GEAR_TUNE.rollLevels = Math.max(0, Math.round(GEAR_TUNE.rollLevels)); GEAR_TUNE.rollCapX = Math.max(1, GEAR_TUNE.rollCapX); GEAR_TUNE.rollSkew = Math.max(0.1, GEAR_TUNE.rollSkew);
 }
 export const SHIELD_NAMES = ['Buckler', 'Kite Shield', 'Heater Shield', 'Tower Shield', 'Aegis']; // by gear tier
-export const TIERS = [1, 8, 15, 22, 29]; // gear tiers by required level
+export const TIERS = [1, 8, 15, 22, 29, 36, 43, 50, 57]; // Lv60 expansion: tiers 36 / 43 / 50 / 57 // gear tiers by required level
 export const tierOf = (lv) => { let t = 0; TIERS.forEach((l, i) => { if (lv >= l) t = i; }); return t; };
 
 export const GEAR_NAMES = {
-  fighter: { mat: ['Rusted', 'Iron', 'Steel', 'Darksteel', 'Emberforged'], weapon: ['Blade', 'Broadsword', 'Waraxe'], helmet: 'Helm', top: 'Cuirass', pants: 'Greaves', boots: 'Sabatons' },
-  cleric: { mat: ["Acolyte's", 'Blessed', 'Hallowed', 'Radiant', 'Seraphic'], weapon: ['Mace', 'Flail', 'Warhammer'], helmet: 'Coif', top: 'Vestment', pants: 'Chausses', boots: 'Treads' },
-  archer: { mat: ['Hide', "Ranger's", 'Thornweave', 'Wyrmhide', 'Galewing'], weapon: ['Shortbow', 'Longbow', 'Recurve'], helmet: 'Hood', top: 'Jerkin', pants: 'Leggings', boots: 'Boots' },
-  mage: { mat: ["Novice's", "Apprentice's", 'Runed', 'Starwoven', 'Voidsilk'], weapon: ['Staff', 'Rod', 'Spire'], helmet: 'Hat', top: 'Robe', pants: 'Breeches', boots: 'Slippers' },
+  fighter: { mat: ['Rusted', 'Iron', 'Steel', 'Darksteel', 'Emberforged', 'Stormforged', 'Abyssal', 'Starsteel', 'Sunforged'], weapon: ['Blade', 'Broadsword', 'Waraxe'], helmet: 'Helm', top: 'Cuirass', pants: 'Greaves', boots: 'Sabatons' },
+  cleric: { mat: ["Acolyte's", 'Blessed', 'Hallowed', 'Radiant', 'Seraphic', 'Tidebound', 'Sanctified', 'Astral', 'Dawnlit'], weapon: ['Mace', 'Flail', 'Warhammer'], helmet: 'Coif', top: 'Vestment', pants: 'Chausses', boots: 'Treads' },
+  archer: { mat: ['Hide', "Ranger's", 'Thornweave', 'Wyrmhide', 'Galewing', 'Stormhide', 'Junglestalker', 'Skyweave', 'Sunfeather'], weapon: ['Shortbow', 'Longbow', 'Recurve'], helmet: 'Hood', top: 'Jerkin', pants: 'Leggings', boots: 'Boots' },
+  mage: { mat: ["Novice's", "Apprentice's", 'Runed', 'Starwoven', 'Voidsilk', 'Tidewoven', 'Jadecloth', 'Astralweave', 'Ashenweave'], weapon: ['Staff', 'Rod', 'Spire'], helmet: 'Hat', top: 'Robe', pants: 'Breeches', boots: 'Slippers' },
 };
 export const ACC_NAMES = {
-  necklace: ['Copper Pendant', 'Silver Locket', 'Amber Choker', 'Moonstone Torc', 'Starfire Amulet'],
-  earring: ['Bone Stud', 'Silver Hoop', 'Garnet Drop', 'Opal Earring', 'Sunshard Earring'],
-  ring: ['Copper Band', 'Silver Ring', 'Jade Signet', 'Sapphire Loop', 'Emberheart Ring'],
+  necklace: ['Copper Pendant', 'Silver Locket', 'Amber Choker', 'Moonstone Torc', 'Starfire Amulet', 'Stormglass Pendant', 'Jade Serpent Torc', 'Astral Locket', 'Sunspire Amulet'],
+  earring: ['Bone Stud', 'Silver Hoop', 'Garnet Drop', 'Opal Earring', 'Sunshard Earring', 'Tidepearl Drop', 'Jungle Fang Earring', 'Starmote Earring', 'Dawnfire Earring'],
+  ring: ['Copper Band', 'Silver Ring', 'Jade Signet', 'Sapphire Loop', 'Emberheart Ring', 'Stormcoil Ring', 'Vinegold Band', 'Comet Signet', 'Crown of Dawn Ring'],
 };
 // Green "of the X" suffixes: which stats roll
 export const SUFFIXES = [
@@ -729,7 +752,7 @@ export const xpLockFee = (lv) => 50 + lv * lv * 4; // gold to lock (unlock is fr
 export const XPLOCK_FEE = 50; // Lv1 fee (UI fallback; use G.xpLockCost())
 
 // ---------- WARFRONT BRACKETS (thresholds/titles live in net.js: Net.BRACKETS / HONOR_RANKS / rankTitle) ----------
-export const PVP_BRACKETS = [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }]; // fallback copy
+export const PVP_BRACKETS = [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }, { id: 5, min: 36, max: 47 }, { id: 6, min: 48, max: 60 }]; // fallback copy
 export const HONOR_MATCH = { maxSecs: 600, maxHonor: 150 }; // a Warfront "match" ends on leaving, death, 10 min or 150 honor
 
 // ---------- BRACKET GEAR (v0.10): PvP sets (honor), dungeon/elite sets (drops), jewelry sets. NO gems/sockets. ----------
@@ -740,6 +763,9 @@ export const PVP_GEAR = [
   { n: 2, lvl: 13, name: 'Skirmisher\'s Heraldry', jname: 'Duelist\'s Regalia', cost: 90, color: 0x3a8aff },
   { n: 3, lvl: 21, name: 'Vanguard Warplate', jname: 'Bloodsworn Jewels', cost: 180, color: 0xe8203a },
   { n: 4, lvl: 30, name: 'Warlord\'s Conquest', jname: 'Conqueror\'s Insignia', cost: 320, color: 0xf2c040 },
+  // Lv60 expansion brackets
+  { n: 5, lvl: 40, name: 'Stormguard Panoply', jname: 'Tideglass Charms', cost: 520, color: 0x3ac0ff },
+  { n: 6, lvl: 52, name: 'Sunspire Regalia', jname: 'Crown of Valor', cost: 800, color: 0xfff0a8 },
 ];
 // piece -> [cost factor, rank index]
 export const PVP_PIECES = { boots: [0.9, 0], ring: [0.8, 0], helmet: [1, 1], earring: [1, 1], pants: [1.2, 2], necklace: [1.3, 2], top: [1.5, 3] };
@@ -752,6 +778,9 @@ export const DROP_SETS = [
   { n: 2, key: 'dj2', name: 'Barrowstone Relics', lvl: 14, src: ['duskwood', 'barrow'] },
   { n: 3, key: 'dj3', name: 'Cinderstone Trinkets', lvl: 23, src: ['ashen', 'forge'] },
   { n: 4, key: 'dj4', name: 'Rimestone Heirlooms', lvl: 33, src: ['frostveil', 'sepulcher'] },
+  { n: 5, key: 'dj5', name: 'Abyssal Heirlooms', lvl: 42, src: ['stormbreak', 'thornwild', 'bastion'] },
+  { n: 6, key: 'dj6', name: 'Astral Relics', lvl: 51, src: ['glasswind', 'starfall', 'observatory'] },
+  { n: 7, key: 'dj7', name: 'Crowned Regalia', lvl: 58, src: ['voidscar', 'throne'] },
 ];
 export const ELITE_ARMOR_B1 = { key: 'de1', name: 'Greenmoor Warden', lvl: 8, color: 0x6a8a3a };
 export const JEWEL_SETS = {};
@@ -770,27 +799,40 @@ export const BOSS_UNIQUES = {
 };
 
 // ---------- CLASS PROMOTIONS ----------
-// promo 1 at Lv 26 (questline Lv 22-25; XP is capped at the end of Lv 25 until promoted). promo 2 planned for Lv 51 (locked).
-export const PROMO_CAP_LVL = 25;
+// promo 1 at Lv 26 (questline Lv 22-25; XP is capped at the end of Lv 25 until promoted).
+// promo 2 at Lv 51 (questline Lv 47-50 ending in the Trial of the Mirror; XP is capped at the end of Lv 50 until promoted);
+// the hero picks one of two paths (s.promoPath2). Path data, skills and quests: data_promo2.js.
+export const PROMO_CAP_LVLS = [25, 50]; // promotion n+1 is required to level past PROMO_CAP_LVLS[n]
+export const PROMO_CAP_LVL = PROMO_CAP_LVLS[0]; // (compat) first promotion cap
+// promotion count a hero/companion of this level would normally have (for NPC-built stats)
+export const promoForLevel = (lvl) => PROMO_CAP_LVLS.filter((c) => lvl > c).length;
+const P2 = (cls) => ({ key: 'ascended', name: PROMO2[cls].paths.map((p) => p.name).join(' / '), lvl: 51, questId: PROMO2[cls].questId, trainer: PROMO2[cls].trainer, paths: PROMO2[cls].paths, desc: 'The second promotion: choose one of two paths. The choice is permanent.' });
 export const PROMOTIONS = {
   fighter: [
     { key: 'gladiator', name: 'Gladiator', lvl: 26, questId: 'pf4', trainer: 'roderic', bonus: { str: 10, end: 10, dex: 4 }, buffs: { hpPct: 5 }, desc: 'Arena-hardened warrior. Choose a weapon style: sword & shield, greatsword or greataxe.' },
-    { key: 'knight', name: 'Knight', lvl: 51, questId: null, locked: true, desc: 'Coming soon: the second promotion (Lv 50 cap).' },
+    P2('fighter'),
   ],
   cleric: [
     { key: 'paladin', name: 'Paladin', lvl: 26, questId: 'pc4', trainer: 'lissa', bonus: { str: 8, end: 8, spr: 8 }, buffs: { hpPct: 4, mpPct: 4 }, desc: 'Holy warrior: heavier blows and stronger light.' },
-    { key: 'holyknight', name: 'Holyknight', lvl: 51, questId: null, locked: true, desc: 'Coming soon: the second promotion (Lv 50 cap).' },
+    P2('cleric'),
   ],
   archer: [
     { key: 'hawkeye', name: 'Hawkeye', lvl: 26, questId: 'pa4', trainer: 'sylwen', bonus: { str: 8, dex: 12, end: 4 }, buffs: { crit: 2 }, desc: 'Keen-eyed hunter: deadlier shots, traps that bite.' },
-    { key: 'sharpshooter', name: 'Sharpshooter', lvl: 51, questId: null, locked: true, desc: 'Coming soon: the second promotion (Lv 50 cap).' },
+    P2('archer'),
   ],
   mage: [
     { key: 'wizard', name: 'Wizard', lvl: 26, questId: 'pm4', trainer: 'odo', bonus: { int: 12, spr: 8, end: 4 }, buffs: { mpPct: 6 }, desc: 'Master of the elements: bigger spells, deeper mana.' },
-    { key: 'darkwizard', name: 'Dark Wizard', lvl: 51, questId: null, locked: true, desc: 'Coming soon: the second promotion (Lv 50 cap).' },
+    P2('mage'),
   ],
 };
-export const classTitle = (s) => (s && s.promo > 0 ? PROMOTIONS[s.cls]?.[s.promo - 1]?.name : null) || CLASSES[s?.cls]?.name || '';
+// the active promotion of a hero (path-resolved for promo 2: {key, name, bonus, buffs, desc}); null if not promoted
+export function promoDef(s) {
+  const n = s?.promo || 0; if (!n) return null;
+  const P = PROMOTIONS[s.cls]?.[n - 1]; if (!P) return null;
+  if (!P.paths) return P;
+  return P.paths.find((p) => p.key === s.promoPath2) || P.paths[0];
+}
+export const classTitle = (s) => promoDef(s)?.name || CLASSES[s?.cls]?.name || '';
 // Fighter weapon styles (item.wtype on fighter weapons; promotion lets the Gladiator pick one)
 export const WEAPON_TYPES = {
   sword_shield: { name: 'Sword & Shield', dmg: 0.75, desc: 'One-handed sword: equip a shield in the off-hand for armor and block chance.' },
@@ -816,7 +858,7 @@ function promoQuests() {
 // ---------- QUESTS ----------
 // obj: {t:'kill', m:key, n} | {t:'collect', i:itemKey, n, from:[keys], chance} | {t:'talk', npc} | {t:'boss', m:key} | {t:'rival', n}
 //      | {t:'goto', zone, x, z, r, label}   (explore / "go to X")
-// quest flags: main, repeat, pre, cls (class-only), promo (promotion questline); reward: {xp, gold, item, pots, honor, promote}
+// quest flags: main, repeat, pre, cls (class-only), promo (promotion questline: true = 1st, 2 = 2nd; promo2 flag on the 2nd); reward: {xp, gold, item, pots, honor, promote}
 export const QUESTS = {
   // ===== Main story — Chapter I "The Ember Wakes" =====
   m1: { main: true, name: 'A Stranger in Thornwick', giver: 'maren', lvl: 1, obj: [{ t: 'talk', npc: 'roderic' }], text: 'Captain Roderic needs every sword he can get. Go and introduce yourself.', done: 'You came. Good. Maren says you have a spark about you.', reward: { xp: qx(1, 0.35), gold: 20, pots: { hp1: 5, mp1: 5 } } },
@@ -836,7 +878,7 @@ export const QUESTS = {
   m7a: { main: true, name: 'Trolls at the Pass', giver: 'ylva', lvl: 29, pre: 'm7', obj: [{ t: 'kill', m: 'troll', n: 12 }, { t: 'goto', zone: 'frostveil', x: 60, z: 40, r: 12, label: 'the high pass' }], text: 'The trolls hold the pass to the Sepulcher. Clear it and stand on the high pass.', done: 'From there you saw the Sepulcher. It saw you too.', reward: { xp: qx(29, 0.45), gold: 1700 } },
   m7b: { main: true, name: 'The Rime Key', giver: 'ylva', lvl: 31, pre: 'm7a', obj: [{ t: 'collect', i: 'rimekey', n: 3, from: ['yeti'], chance: 0.3 }], text: 'The Snowmauls swallowed the pieces of the Sepulcher key. Get them back. However you must.', done: 'Sticky. But whole. Now the door will open for you.', reward: { xp: qx(31, 0.45), gold: 2000 } },
   m8: { main: true, name: 'The Undying', giver: 'ylva', lvl: 32, pre: 'm7b', obj: [{ t: 'boss', m: 'hollowfrost' }], text: 'Hollowfrost guards the third shard in the Frozen Sepulcher. End him. Again.', done: 'Three shards. Return to Maren. Embervale owes you more than it can pay.', reward: { xp: qx(33, 0.8), gold: 4000, item: { slot: 'earring', rarity: 'green' } } },
-  m9: { main: true, name: 'Embers Endure', giver: 'ylva', lvl: 33, pre: 'm8', obj: [{ t: 'talk', npc: 'maren' }], text: 'Bring the three shards home to Elder Maren.', done: 'Three of seven. Rest, hero. The rest of the story waits for us beyond the mountains. (Chapter 2 coming soon!)', reward: { xp: qx(34, 0.3), gold: 2500 } },
+  m9: { main: true, name: 'Embers Endure', giver: 'ylva', lvl: 33, pre: 'm8', obj: [{ t: 'talk', npc: 'maren' }], text: 'Bring the three shards home to Elder Maren.', done: 'Three of seven. Rest, hero. Then go north over Frostveil Pass. The Hierarch of Solspire has been waiting for you.', reward: { xp: qx(34, 0.3), gold: 2500 } },
 
   // ===== Thornwick =====
   r1: { name: 'Pest Control', giver: 'roderic', lvl: 1, obj: [{ t: 'kill', m: 'puffcap', n: 8 }], text: 'Puffcaps keep creeping toward the village. Stomp eight of them in Greenmoor.', done: 'Smells like mushrooms out there now. Better than smelling like Puffcap.', reward: { xp: qx(2, 0.3), gold: 25, item: { slot: 'boots', rarity: 'white' } } },
@@ -928,3 +970,16 @@ ZONE_MAP_POS['caldera'] = [0.6, 0.22];
 // Raid loot sets (piece-count bonuses through the existing JEWEL_SETS/bonus-set system)
 JEWEL_SETS.wyrmforged = { name: 'Wyrmforged', pieces: ['helmet', 'top', 'pants', 'boots'], size: 4, bonus: { 2: { hpPct: 8, dr: 3 }, 4: { dmgPct: 12, crit: 4 } }, raid: true, skill: 'Wyrmfire (4): critical hits erupt in wyrmfire around the target (every 6 s)' };
 JEWEL_SETS.hoard = { name: "Vyrnax's Hoard", pieces: ['necklace', 'earring', 'ring', 'ring'], size: 4, bonus: { 2: { crit: 5, critDmg: 16 }, 4: { dmgPct: 12, dr: 5 } }, raid: true };
+// ---------- Level 60 expansion content (Chapter 5+): zones/mobs/NPCs live in data60.js ----------
+installLv60({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
+installC6({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
+installPromo2({ ZONES, NPCS, QUESTS, QUEST_ITEMS, qx });
+installC7({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
+installEnc({ QUESTS, qx });
+// world map with the Lv60 lands: the original continent fills the left ~60%, the Sunward Reaches (Ch5-7) the east
+{ const NEW = { solspire: [0.71, 0.36], stormbreak: [0.73, 0.6], thornwild: [0.84, 0.72], bastion: [0.95, 0.86], glasswind: [0.84, 0.46], observatory: [0.95, 0.56], starfall: [0.9, 0.26], voidscar: [0.74, 0.12], ashthrone: [0.9, 0.06] };
+  for (const k of Object.keys(ZONE_MAP_POS)) if (!NEW[k]) ZONE_MAP_POS[k] = [+(0.04 + ZONE_MAP_POS[k][0] * 0.56).toFixed(3), ZONE_MAP_POS[k][1]];
+  Object.assign(ZONE_MAP_POS, NEW);
+  ['solspire', 'stormbreak', 'thornwild', 'glasswind', 'starfall', 'voidscar'].forEach((k, i) => { if (ZONES[k]) ZONES[k].mapCol = 5 + i; }); }
+// Lv36+ quest XP: questing carries ~37-39% of Lv36-55 (Lv25-34 is ~28%) and ~50% of Lv56-60 (53 quests in 4 levels); grinding/dungeons/champions do the rest
+for (const q of Object.values(QUESTS)) if (q.lvl >= 36 && q.reward?.xp) q.reward.xp = sig3(q.reward.xp * (q.lvl < 47 ? 0.62 : q.lvl < 56 ? 0.46 : 0.21));

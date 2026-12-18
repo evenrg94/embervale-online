@@ -1,5 +1,5 @@
 // Item generation, stat math, quest helpers. Pure functions (no 3D, no DOM).
-import { CLASSES, PROMOTIONS, WEAPON_TYPES, SKILL_TREES, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP, JEWEL_SETS, PVP_GEAR, PVP_PIECES, DROP_SETS, ELITE_ARMOR_B1, BOSS_UNIQUES, WEAPON_RARITY, ROLL_LEVELS, OFFHAND_CLASSES, TWO_HANDED, UNIQUE_WEAPONS, ULTRA_WEAPONS, ULTRA_LVL, SHIELD_NAMES, ULTRA_SHIELDS, RAID_SHIELDS, GEAR_TUNE, NAMED_TUNE, CLASS_ARMOR_MULT, ACC_RARITY, ACC_THEMES, BUILD_WEIGHTS } from './data.js';
+import { CLASSES, PROMOTIONS, promoDef, WEAPON_TYPES, SKILL_TREES, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP, JEWEL_SETS, PVP_GEAR, PVP_PIECES, DROP_SETS, ELITE_ARMOR_B1, BOSS_UNIQUES, WEAPON_RARITY, ROLL_LEVELS, OFFHAND_CLASSES, TWO_HANDED, UNIQUE_WEAPONS, ULTRA_WEAPONS, ULTRA_LVL, SHIELD_NAMES, ULTRA_SHIELDS, RAID_SHIELDS, GEAR_TUNE, NAMED_TUNE, CLASS_ARMOR_MULT, ACC_RARITY, ACC_THEMES, BUILD_WEIGHTS } from './data.js';
 
 export const state = {}; // shared runtime state (G)
 let uidN = Date.now() % 1e6;
@@ -128,7 +128,7 @@ export function genShield({ lvl = 1, rarity = 'white', unique, name, nkey } = {}
   const arm = (L) => shieldArmorAt(L, R);
   it.armor = arm(lvl); it.block = R.block;
   weaponStats(it, null, R, ['end', 'str', 'spr']);
-  it.name = name || `${['Wooden', 'Iron', 'Steel', 'Darksteel', 'Emberforged'][t]} ${SHIELD_NAMES[t]}`;
+  it.name = name || `${['Wooden', 'Iron', 'Steel', 'Darksteel', 'Emberforged', 'Stormforged', 'Abyssal', 'Starsteel', 'Sunforged'][t]} ${SHIELD_NAMES.at(Math.min(t, SHIELD_NAMES.length - 1))}`;
   if (unique) it.unique = true;
   return applyRolls(it, { armor: arm(lvl + GEAR_TUNE.rollLevels), block: R.block + 4 });
 }
@@ -455,7 +455,7 @@ function computeStatsBase(s) {
     if (n >= 3) for (const [k, v] of Object.entries(S.three)) buff[k] += v;
   });
   bonusSetInfo(s.equip).active.forEach(({ bonus }) => { for (const [k, v] of Object.entries(bonus)) if (k in buff) buff[k] += v; });
-  const P = s.promo > 0 ? PROMOTIONS[s.cls]?.[s.promo - 1] : null;
+  const P = promoDef(s); // path-resolved (promotion 2 paths replace promotion 1's bonuses)
   if (P?.buffs) for (const [k, v] of Object.entries(P.buffs)) buff[k] += v;
   const wtype = s.cls === 'fighter' ? (s.equip.weapon?.wtype || 'sword_shield') : null, W = wtype ? WEAPON_TYPES[wtype] : null;
   if (W?.crit) buff.crit += W.crit;
@@ -527,10 +527,10 @@ export function skillsFor(s, stats) {
 // Monster combat stats from level
 export function mobStats(def, lv, zoneKind) {
   const dung = zoneKind === 'dungeon';
-  const k = def.boss ? 28 : def.elite ? 8 : 1; // field elites: 8x HP (was 5x)
+  const k = def.boss ? 28 : def.champion ? 30 : def.elite ? 8 : 1; // field elites: 8x HP (was 5x); world champions ~ a dungeon boss, meant for groups
   return {
     maxHp: Math.round((40 + lv * 30) * k * (dung ? 1.6 : 1)),
-    dmg: Math.round((6 + lv * 4.4) * (def.boss ? 2.1 : def.elite ? 2.0 : 1) * (dung ? 1.25 : 1)),
+    dmg: Math.round((6 + lv * 4.4) * (def.boss ? 2.1 : def.champion ? 2.3 : def.elite ? 2.0 : 1) * (dung ? 1.25 : 1)),
     def: Math.round(lv * 2.5 * (dung ? 1.3 : 1)),
     speed: def.passive ? 3.2 : def.boss ? 4.2 : 4.8,
     atkCd: def.boss ? 2.0 : 1.8,
