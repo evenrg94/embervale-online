@@ -708,6 +708,13 @@ const STYLES = {
   ashen: { layers: ['ash', 'dirt:basalt', 'rock:dark', 'lava:cracks'], sky: { top: 0x2a1410, cloud: 0x6a4438, cloudShade: 0x2e1c18, clouds: 0.75, mount: 0x2a1c18, glow: 0xff6a2a }, fog: [40, 175], emit: [2.2, 0.7, 0.15] },
   frostveil: { layers: ['snow', 'snow:packed', 'rock:frost', 'ice'], sky: { top: 0x6aa6dc, cloud: 0xffffff, cloudShade: 0xc0d4ea, clouds: 0.5, mount: 0x9ab4cc, aurora: 0.55 }, fog: [50, 185] },
   caldera: { layers: ['ash', 'dirt:basalt', 'rock:dark', 'lava:cracks'], sky: { top: 0x1a0604, cloud: 0x5a2a20, cloudShade: 0x1e0c08, clouds: 0.85, mount: 0x1a0c08, glow: 0xff3a10 }, fog: [45, 160], emit: [2.4, 0.7, 0.15] },
+  // Lv60 expansion
+  solspire: { layers: ['grass:dry', 'cobble', 'rock:warm', 'grass:flowers'], road: 'cobble', sky: { top: 0x3a8ae8, cloud: 0xfff6e0, cloudShade: 0xe8d0a8, clouds: 0.45, mount: 0xc8a070, glow: 0xffd27a }, grass: [0x8aa040, 0xb8b850], fog: [70, 220] },
+  stormbreak: { layers: ['grass:dry', 'dirt:path', 'rock:gray', 'grass:lush'], sky: { top: 0x3a5a7a, cloud: 0xd8e0e8, cloudShade: 0x6a7a8a, clouds: 0.8, mount: 0x5a6a78 }, grass: [0x6a8a4a, 0x8aa858], fog: [50, 190] },
+  thornwild: { layers: ['grass:lush', 'dirt:leaves', 'rock:mossy', 'moss:dusk'], sky: { top: 0x2a7a5a, cloud: 0xe0f0d8, cloudShade: 0x7aa08a, clouds: 0.5, mount: 0x2a5a3a, glow: 0xb8ff8a }, grass: [0x2a7a2a, 0x4aa034], fog: [35, 160] },
+  glasswind: { layers: ['grass:dry', 'dirt:path', 'rock:warm', 'scorched'], sky: { top: 0x4a9ae0, cloud: 0xfff0d8, cloudShade: 0xd8b890, clouds: 0.25, mount: 0xd8a868, glow: 0xffe0a0 }, grass: [0xb8a050, 0xd8c070], fog: [55, 200] },
+  starfall: { layers: ['grass:dusk', 'dirt:path', 'rock:gray', 'moss:dusk'], sky: { top: 0x10163a, cloud: 0x6a6aa8, cloudShade: 0x2a2a5a, clouds: 0.3, mount: 0x2a3050, stars: 1, moon: 1, aurora: 0.4, glow: 0xb8c8ff }, grass: [0x3a5a7a, 0x5a7aa0], fog: [40, 180] },
+  voidscar: { layers: ['ash', 'dirt:basalt', 'rock:dark', 'lava:cracks'], sky: { top: 0x140a24, cloud: 0x4a2a6a, cloudShade: 0x1a0e2a, clouds: 0.8, mount: 0x1a1028, stars: 1, glow: 0xb84aff }, fog: [38, 165], emit: [1.2, 0.4, 2.2] },
   warfront: { layers: ['grass:dry', 'dirt:mud', 'rock:warm', 'scorched'], sky: { top: 0x6a5a6a, cloud: 0xd0a888, cloudShade: 0x8a6a5a, clouds: 0.65, mount: 0x6a5048, glow: 0xffa060 }, grass: [0x7a7a34, 0x9a8a40], fog: [55, 185] },
 };
 

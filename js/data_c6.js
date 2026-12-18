@@ -22,7 +22,7 @@ const ZONESC6 = {
     champion: ['ozmar', 53, 10, 5],
   },
   starfall: {
-    name: 'Starfall Highlands', kind: 'field', size: 300, lvl: '52–57', chapter: 6,
+    name: 'Starfall Highlands', kind: 'field', size: 300, lvl: '52–57', chapter: 6, dark: true,
     sky: 0x6a74b8, fog: 0x8a90c8, ground: [0x5a7a5a, 0x6e8a6a, 0x7a7488], seed: 101,
     spawn: [-118, -40],
     portals: [{ to: 'glasswind', x: -135, z: -50, label: 'Glasswind Wastes' }],
