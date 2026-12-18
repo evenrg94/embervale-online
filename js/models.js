@@ -2336,9 +2336,13 @@ const MOUNT_DEF = {
   emberhorse: { fur: 0x6a2e1e, back: 0x3a1a12, accent: 0xff7a2a, blanket: 0xb8202a, trim: 0xf2c040 },
   fluffbird: { fur: 0xffe27a, back: 0xffb84a, accent: 0xff5a8a, blanket: 0x3a8ad8, trim: 0xf2c040 },
   frostwolf: { fur: 0xe6eef8, back: 0x8aa0c0, accent: 0x6ad8ff, blanket: 0x2a3a6a, trim: 0xbfe8ff },
+  // Lv60 expansion mounts: recoloured bodies of the three base mounts
+  stormstrider: { base: 'frostwolf', fur: 0x3a5a78, back: 0x1e2e44, accent: 0x7ae8ff, blanket: 0x1a6a8a, trim: 0xd8f4ff },
+  sunmane: { base: 'emberhorse', fur: 0xf4ead0, back: 0xd8b46a, accent: 0xffd84a, blanket: 0xe8a020, trim: 0xfff2b0 },
+  ashwing: { base: 'fluffbird', fur: 0x3a2a3e, back: 0x1a1020, accent: 0xff5a2a, blanket: 0x6a1a2a, trim: 0xffb04a },
 };
 export function buildMount(kind = 'emberhorse', tier = 0) {
-  const D = MOUNT_DEF[kind] || MOUNT_DEF.emberhorse; kind = MOUNT_DEF[kind] ? kind : 'emberhorse'; tier = Math.max(0, Math.min(2, tier | 0));
+  const D = MOUNT_DEF[kind] || MOUNT_DEF.emberhorse; kind = MOUNT_DEF[kind] ? (D.base || kind) : 'emberhorse'; tier = Math.max(0, Math.min(2, tier | 0));
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const K = new Kit(), parts = { legs: [], lower: [], phase: [] };
   const A = (par, m, geo, p, r, s, no) => K.add(par, m, geo, p, r, s, no);

@@ -803,7 +803,7 @@ export function buildZone(key, Z, scene, opts = {}) {
     const smokes = []; // [x,y,z, scale]
     // structures first (they register obstacles that vegetation avoids)
     const tagNew = (k) => obstacles.forEach((o) => { o.kind ||= k; });
-    if (Z.kind === 'town') buildTown(group, heightAt, obstacles, animated, glows, flames, smokes, pond, low);
+    if (Z.kind === 'town') buildTown(group, heightAt, obstacles, animated, glows, flames, smokes, pond, low, Z.theme);
     tagNew('structure');
     var raidCtl = raidA ? buildCaldera(Z, raidA, group, heightAt, obstacles, animated, glows, flames, smokes, R) : null;
     if (raidA) Z.npcs.forEach((n, i) => { if (/vendor|merchant|quartermaster/i.test(n.id)) stall(group, n.x, n.z - 2.5, 0, heightAt, 0x8a2a1a, obstacles, 'smith', glows); else buildCamp(group, n.x, n.z, heightAt, obstacles, glows, flames, smokes, true, key); });
@@ -1463,7 +1463,24 @@ function banner(g, kind, x, y, z, ry, w = 0.9, h = 1.8) {
   g.add(mk(pg, clothMat(kind), x, y, z, 0, ry));
   g.add(mk(new THREE.CylinderGeometry(0.03, 0.03, w + 0.25, 5), mat(0x4a3a2a), x, y + h / 2 + 0.03, z, 0, ry, Math.PI / 2));
 }
-function buildTown(group, heightAt, obstacles, animated, glows, flames, smokes, pond, low) {
+// Solspire (Lv36+ capital on the sun-mesa): the Sun-Crystal hangs over the fountain inside a ring of white sun-pillars
+function solspireCrown(group, heightAt, obstacles, animated, glows, ember) {
+  ember.material = mat(0xffd84a, { emissive: 0xffb020, ei: 1.6 }); ember.scale.setScalar(2.4);
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.3, 0), mat(0xfff2b0, { emissive: 0xffc840, ei: 1.2 }));
+  crystal.scale.set(0.8, 1.9, 0.8); crystal.position.set(0, 8.5, 0); crystal.userData.dyn = true; group.add(crystal);
+  glows.push([0, 8.5, 0, 0xffd84a]);
+  const rings = [0, 1].map((i) => { const r = new THREE.Mesh(new THREE.TorusGeometry(2.4 + i * 0.7, 0.07, 6, 40), mat(0xffe08a, { emissive: 0xffb020, ei: 1.2, metal: true })); r.position.set(0, 8.5, 0); r.userData.dyn = true; group.add(r); return r; });
+  animated.push({ update: (t) => { crystal.rotation.y = t * 0.4; crystal.position.y = 8.5 + Math.sin(t * 0.9) * 0.3; rings[0].rotation.set(t * 0.5, t * 0.3, 0); rings[1].rotation.set(-t * 0.35, 0, t * 0.45); } });
+  const white = texMat('stone', 0xf2ece0), goldM = mat(0xe8b84a, { metal: true, rough: 0.3 });
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2 + Math.PI / 8, x = Math.cos(a) * 9.5, z = Math.sin(a) * 9.5, y = heightAt(x, z);
+    group.add(mk(new THREE.CylinderGeometry(0.42, 0.55, 6, 10), white, x, y + 3, z));
+    group.add(mk(new THREE.CylinderGeometry(0.75, 0.75, 0.35, 10), white, x, y + 0.17, z));
+    group.add(mk(new THREE.ConeGeometry(0.5, 0.9, 8), goldM, x, y + 6.45, z));
+    glows.push([x, y + 6.2, z, 0xffd27a]); obstacles.push({ x, z, r: 0.8 });
+  }
+}
+function buildTown(group, heightAt, obstacles, animated, glows, flames, smokes, pond, low, theme) {
   const stone = texMat('stone', 0xd8d0c8), wood = texMat('wood', 0x8a6040);
   // plaza curb + compass inlay (the cobbles are painted into the terrain)
   const curb = new THREE.RingGeometry(26, 27.2, 64, 1); curb.rotateX(-Math.PI / 2); planarUV(curb, 0.5);
@@ -1490,6 +1507,7 @@ function buildTown(group, heightAt, obstacles, animated, glows, flames, smokes, 
   animated.push({ update: (t) => { ember.rotation.y = t; ember.position.y = 3.35 + Math.sin(t * 2) * 0.15; } });
   glows.push([0, 3.35, 0, 0xff7a2a]);
   obstacles.push({ x: 0, z: 0, r: 3.8 });
+  if (theme === 'solspire') solspireCrown(group, heightAt, obstacles, animated, glows, ember);
   // houses ring (same footprint/obstacles as the original layout)
   const spots = [[-30, -24, 0.6], [-34, 8, 1.4], [-28, 30, 2.3], [30, -26, -0.6], [31, 27, -2.3], [12, -34, 0], [-12, 36, 3.14], [20, 36, -2.6], [-40, -6, 1.57], [40, -8, -1.57], [-14, -34, 0.2]];
   const hs = spots.map(([x, z, r], i) => { const w = 7 + (i % 3), d = 6 + (i % 2) * 2; const rot = Math.atan2(-x, -z); return [x, z, w, d, rot, i]; });

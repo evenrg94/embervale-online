@@ -665,9 +665,10 @@ G.enhanceItem = (uidv, opts = {}) => {
 };
 
 // ================= MOUNTS =================
-const MOUNTS = [{ lvl: 5, kind: 'emberhorse', name: 'Emberhorse' }, { lvl: 15, kind: 'fluffbird', name: 'Fluffbird' }, { lvl: 25, kind: 'frostwolf', name: 'Frostwolf' }];
+const MOUNTS = [{ lvl: 5, kind: 'emberhorse', name: 'Emberhorse' }, { lvl: 15, kind: 'fluffbird', name: 'Fluffbird' }, { lvl: 25, kind: 'frostwolf', name: 'Frostwolf' },
+  { lvl: 40, kind: 'stormstrider', name: 'Stormstrider', spd: 1.8, q: 'sc9' }, { lvl: 50, kind: 'sunmane', name: 'Sunmane', spd: 1.9 }, { lvl: 60, kind: 'ashwing', name: 'Ashwing', spd: 2.0 }];
 G.mount = null;
-G.bestMount = () => MOUNTS.filter((m) => G.s.level >= m.lvl).pop() || null;
+G.bestMount = () => MOUNTS.filter((m) => G.s.level >= m.lvl && (!m.q || G.s.quests?.done?.[m.q])).pop() || null;
 G.dismount = () => {
   if (!G.mount) return;
   scene.remove(G.mount.root); G.mount = null;
@@ -680,7 +681,7 @@ G.toggleMount = () => {
   const m = G.bestMount(); if (!m) { G.toast('You can ride a mount from level 5.'); return; }
   const root = MODELS.buildMount(m.kind, Math.min(2, Math.floor(G.s.level / 12)));
   root.position.copy(G.p.pos); root.rotation.y = G.p.mesh.rotation.y; scene.add(root);
-  G.mount = { root, kind: m.kind };
+  G.mount = { root, kind: m.kind, spd: m.spd || 1.65 };
   G.p.auto = false; burst(G.p.pos, 0xffd27a, 14, 4, 0.6);
   document.getElementById('btnMount')?.classList.add('on');
 };
@@ -2161,7 +2162,7 @@ function navMoveTo(g, dt, stopR = 0.6, opts = {}) {
   let wp = NM.path[NM.i];
   let ux = wp.x - P.x, uz = wp.z - P.z; let L = Math.hypot(ux, uz) || 1; ux /= L; uz /= L;
   if (NM.rec && NM.gt < NM.rec.until) { ux = NM.rec.x; uz = NM.rec.z; } else if (NM.rec) { NM.rec = null; NM.path = null; } // recovery move done: re-path
-  const spd = G.st.move * (G.mount ? 1.65 : 1), step = Math.min(spd * dt, L + 0.01, dg);
+  const spd = G.st.move * (G.mount ? G.mount.spd || 1.65 : 1), step = Math.min(spd * dt, L + 0.01, dg);
   let moved = tryMove(ux * step, uz * step);
   if (moved) p.yaw = Math.atan2(ux, uz); // never spin in place: only face where we actually move
   // stuck detection: < 0.3m progress over 1.5s while trying to move
@@ -3023,7 +3024,7 @@ function tick() {
     if (L > 0.12) {
       const m = Math.min(1, L); ix /= L; iy /= L;
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-      const spd = st.move * (G.mount ? 1.65 : 1); const mx = (fx * -iy + rx * ix) * spd * m * dt, mz = (fz * -iy + rz * ix) * spd * m * dt;
+      const spd = st.move * (G.mount ? G.mount.spd || 1.65 : 1); const mx = (fx * -iy + rx * ix) * spd * m * dt, mz = (fz * -iy + rz * ix) * spd * m * dt;
       tryMove(mx, mz); p.yaw = Math.atan2(mx, mz); moving = true; G.walkTo = null; G.selNpc = null;
       if (G.queued != null) G.queued = null;
       G.cancelAutoWalk(); // any manual input cancels auto-walk
