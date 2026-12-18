@@ -665,8 +665,8 @@ body{min-height:100vh;min-height:100dvh}
 #apPill span{overflow:hidden;text-overflow:ellipsis}
 #apPill small{font-size:9px;opacity:.75;flex:none}
 body.appill #toasts{top:calc(108px + var(--sa-t))}
-@media (orientation:portrait) and (max-width:600px){#apPill{top:calc(212px + var(--sa-t));font-size:11px} body.appill #toasts{top:calc(242px + var(--sa-t))}}
-@media (max-height:430px) and (orientation:landscape){#apPill{top:calc(62px + var(--sa-t));max-width:46vw} body.appill #toasts{top:calc(92px + var(--sa-t))}}
+@media (orientation:portrait) and (max-width:600px){#apPill{top:var(--apTop,calc(212px + var(--sa-t)));font-size:11px} body.appill #toasts{top:calc(var(--apTop,calc(212px + var(--sa-t))) + 32px)}}
+@media (max-height:430px) and (orientation:landscape){#apPill{top:calc(62px + var(--sa-t));left:44%;max-width:30vw} body.appill #toasts{top:calc(92px + var(--sa-t))}}
 
 /* bag pages, upgrade marks, locks, bulk sell, auto-quest prompt */
 .bagtabs{display:flex;gap:4px;margin-bottom:6px}
