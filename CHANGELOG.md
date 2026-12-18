@@ -2,6 +2,12 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-18 — v0.19.1: Phone layout fixes
+- **World map on phones (portrait):** zones, dungeons and raids no longer pile on top of each other. Every place has its own spot with a readable name, and the map scrolls.
+- **Auto-play banner on phones:** it now sits just below the menu buttons instead of covering the settings button, and no longer says "Hunting — Hunting".
+- **Landscape:** the auto-play banner no longer overlaps the menu, and the map's dungeon row fits better.
+- **World champions** announce themselves once when they appear, instead of every time you enter their zone.
+
 ## 2026-12-17 — v0.19.0: The Shattered Coast (Level cap 45)
 - **Level cap raised to 45** and **Chapter 5 begins**: after the Burnt Grove, Elder Maren sends you north over **Frostveil Pass** (Lv 36) to **Solspire**, the city on the sun-mesa, where Hierarch Auren guards the dimming Sun-Crystal.
 - **Two new zones**: **Stormbreak Coast** (Lv 36–41: shipwrecks, a ruined lighthouse, tidekin raiders) and **Thornwild Jungle** (Lv 41–47: overgrown temples, jade panthers, mask cultists), each with a camp, a mercenary captain and three named elites.

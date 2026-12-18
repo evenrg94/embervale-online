@@ -29,6 +29,13 @@ const pct = (v) => (Math.round(v * 10) / 10) + '%';
 
 // ================= HUD =================
 let last = {};
+// portrait phones: the auto-play pill sits just below the menu buttons (which wrap into 2-3 rows), never over them
+function placeApPill() {
+  const mb = document.getElementById('menubar'), root = document.documentElement;
+  if (!mb || innerHeight <= innerWidth) { root.style.removeProperty('--apTop'); return; }
+  root.style.setProperty('--apTop', Math.round(mb.getBoundingClientRect().bottom + 8) + 'px');
+}
+addEventListener('resize', () => setTimeout(placeApPill, 50));
 export function initHud() {
   const s = G.s, C = D.CLASSES[s.cls];
   $('meName').textContent = s.name;
@@ -254,9 +261,9 @@ function refreshAuto() {
   if (on) {
     const st = G.autoPlayState?.() || {};
     if (q) { const Q = D.QUESTS[st.quest] || null, qn = Q ? Q.name : (st.quest || ''); txt = `🤖 Questing${qn ? ': ' + qn : ''}${st.step ? ' — ' + st.step : ''}`; }
-    else txt = `🤖 Hunting${st.retreating ? ' — retreating' : st.step ? ' — ' + st.step : ` within ${st.radius || G.settings.autoRadius || 30}m`}`;
+    else txt = st.step && /^hunting\b/i.test(st.step) && !st.retreating ? `🤖 ${st.step}` : `🤖 Hunting${st.retreating ? ' — retreating' : st.step ? ' — ' + st.step : ` within ${st.radius || G.settings.autoRadius || 30}m`}`;
   }
-  if (last.apTxt !== txt) { last.apTxt = txt; pill.innerHTML = txt ? `<span>${esc(txt)}</span><small>tap to stop</small>` : ''; pill.classList.toggle('hidden', !txt); pill.classList.toggle('q', q); document.body.classList.toggle('appill', !!txt); }
+  if (last.apTxt !== txt) { last.apTxt = txt; pill.innerHTML = txt ? `<span>${esc(txt)}</span><small>tap to stop</small>` : ''; pill.classList.toggle('hidden', !txt); pill.classList.toggle('q', q); document.body.classList.toggle('appill', !!txt); placeApPill(); }
 }
 // called by game.js (G.onStatsChanged) whenever level / points / allocation / skills change
 function statsChanged() { last = {}; if (panelKind === 'char' || panelKind === 'skills') renderPanel(); renderSkillBar(); }
