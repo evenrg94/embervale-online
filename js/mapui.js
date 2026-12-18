@@ -271,24 +271,28 @@ function worldGraph() {
   // layout: main chain by BFS depth along x; dungeons/pvp hang below/above their parent
   const pos = {}, depth = { town: 0 }, q = ['town'];
   while (q.length) { const k = q.shift(); adj[k].forEach((n) => { if (depth[n] == null) { depth[n] = depth[k] + (D.ZONES[n].kind === 'field' || D.ZONES[n].kind === 'town' ? 1 : 0); q.push(n); } }); }
-  const cols = {};
   keys.forEach((k) => { const Z = D.ZONES[k], d = depth[k] ?? 0; if (Z.kind === 'town' || Z.kind === 'field') pos[k] = [Z.mapCol ?? d, 0]; }); // mapCol: fixed slot in story order (Lv60 lands)
-  keys.forEach((k) => { const Z = D.ZONES[k]; if (pos[k]) return; const par = [...adj[k]].find((n) => pos[n]) || 'town'; const [px] = pos[par] || [0, 0]; const off = Z.kind === 'pvp' ? -1 : 1; cols[par + off] = (cols[par + off] || 0) + 1; pos[k] = [px + (cols[par + off] - 1) * 0.35, off]; });
+  // side zones (dungeons/raids right, pvp left): each lane keeps its nodes at least SIDE_GAP steps apart so they never stack
+  const SIDE_GAP = 0.9, lastRow = { '-1': -9, '1': -9 };
+  keys.filter((k) => !pos[k]).map((k) => { const Z = D.ZONES[k], par = [...adj[k]].find((n) => pos[n]) || 'town'; return { k, off: Z.kind === 'pvp' ? -1 : 1, row: (pos[par] || [0])[0] }; })
+    .sort((a, b) => a.row - b.row).forEach(({ k, off, row }) => { const r = Math.max(row, lastRow[off] + SIDE_GAP); lastRow[off] = r; pos[k] = [r, off]; });
   return { pos, edges: [...edges].map((e) => e.split('|')) };
 }
 export function worldMapHtml() {
   const { pos, edges } = worldGraph(), s = G.s;
   const xs = Object.values(pos).map((p) => p[0]), maxX = Math.max(...xs, 1);
   const tall = innerHeight > innerWidth * 1.1;
-  const P = (k) => tall ? [50 + pos[k][1] * 30, 8 + pos[k][0] / maxX * 84] : [7 + pos[k][0] / maxX * 86, 44 + pos[k][1] * 26];
+  // portrait: fixed 108 px per step (node + 2-line label + level line) and the map scrolls; landscape: spread across the width
+  const STEP = 108, PAD = 58, H = PAD * 2 + maxX * STEP;
+  const P = (k) => tall ? [50 + pos[k][1] * 31, (PAD + pos[k][0] * STEP) / H * 100] : [7 + pos[k][0] / maxX * 86, 38 + pos[k][1] * (pos[k][1] > 0 ? 28 : 24)];
   const svg = edges.map(([a, b]) => { const [x1, y1] = P(a), [x2, y2] = P(b), known = s.discovered.includes(a) && s.discovered.includes(b); return `<path d="M${x1} ${y1} Q${(x1 + x2) / 2 + (x1 === x2 ? 6 : 0)} ${(y1 + y2) / 2 + (y1 === y2 ? 6 : 0)} ${x2} ${y2}" class="${known ? 'k' : ''}"/>`; }).join('');
   const nodes = Object.entries(D.ZONES).map(([k, Z]) => {
     const [x, y] = P(k), known = s.discovered.includes(k), here = s.zone === k;
     return `<button class="wnode wk-${Z.kind} ${known ? '' : 'unk'} ${here ? 'here' : ''}" style="left:${x}%;top:${y}%" data-wz="${k}"><span class="wi">${Z.colosseum ? '🏛️' : Z.kind === 'raid' ? '🐉' : known ? `<img src="${KIND_ICON[Z.kind]?.() || ''}" alt="">` : '?'}</span><b>${known ? esc(Z.name) : '???'}</b><small>Lv ${Z.lvl}${Z.kind === 'dungeon' ? ' · Dungeon' : Z.kind === 'pvp' ? ' · PvP' : Z.kind === 'raid' ? ' · Raid' : Z.kind === 'town' ? ' · Town' : ''}</small>${reqText(k, 0, true)}${known || G.s.level >= 25 ? rcdHtml(k) : ''}${here ? '<i class="youhere">You</i>' : ''}</button>`;
   }).join('');
   const wide = !tall && maxX > 7 ? Math.round((maxX + 1) / 8 * 100) : 100; // Lv60 lands: scroll sideways instead of cramming 11 columns
-  const tallH = tall && maxX > 7 ? `height:${Math.round((maxX + 1) / 8 * 100)}%;` : '';
-  return `<div style="overflow:auto;-webkit-overflow-scrolling:touch;${tallH ? 'max-height:70vh' : ''}" class="wscroll"><div class="worldmap" style="${wide > 100 ? `width:${wide}%;` : ''}${tallH ? `min-height:${(maxX + 1) * 62}px` : ''}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="wroads">${svg}</svg>${nodes}<div class="mapcard hidden" id="wcard"></div></div></div>
+  const tallH = tall ? `height:${H}px;min-height:${H}px;flex:none;` : '';
+  return `<div style="overflow:auto;-webkit-overflow-scrolling:touch;${tall ? 'max-height:calc(100vh - 230px);border-radius:10px' : ''}" class="wscroll"><div class="worldmap" style="${wide > 100 ? `width:${wide}%;` : ''}${tallH}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="wroads">${svg}</svg>${nodes}<div class="mapcard hidden" id="wcard"></div></div></div>
     <p class="soft" style="font-size:12px;margin:6px 2px 0">Tap a place to travel there on foot. Odo the Wayfinder in Thornwick can send you to places you have visited.</p>`;
 }
 export function mountWorldMap(onClose) {
