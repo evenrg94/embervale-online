@@ -633,7 +633,7 @@ function headGeo(R, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI, ws = 28, hs 
 }
 
 // ---------- tier helpers ----------
-const WEAPON_COLS = [0x9a9a9a, 0xb0b8c0, 0xd0d8e0, 0x6a6a8a, 0xff8a4a];
+const WEAPON_COLS = [0x9a9a9a, 0xb0b8c0, 0xd0d8e0, 0x6a6a8a, 0xff8a4a, 0x5f9ec8, 0x4fb88a, 0x9a7ae0, 0xffd86a]; // tier colours (ui.js heroLook), 5-8 = Lv36-57
 const CLASS_OF = { fighter: 'fighter', cleric: 'cleric', archer: 'archer', mage: 'mage' };
 function armorTier(look, style) { // 0 starter .. 3 top blue set
   if (look.tier != null) return Math.max(0, Math.min(3, look.tier | 0));
@@ -652,14 +652,16 @@ const ULTRA_TYPE_OF = { ultra_dawnbreaker: ['greatsword', 'sword', 'greataxe'], 
 const bossOf = (spec) => (typeof spec.unique === 'string' ? spec.unique : spec.boss) || null;
 function weaponStyle(type, spec) {
   if (!spec) return null;
-  if (spec.rarity === 'orange' || spec.raid) return 'raid';
-  if (spec.model && ULTRA_TYPE_OF[spec.model]?.includes(type)) return spec.model;
-  if (spec.rarity === 'blue' && (spec.ultra || spec.model || !spec.set)) { const L = ULTRA_BY_TYPE[type]; if (L) return L[(spec.variant ?? 0) % L.length]; }
-  const b = spec.unique && bossOf(spec); if (b && ['grimmoss', 'vulkra', 'hollowfrost'].includes(b)) return 'u_' + b;
+  if (spec.colo || /^colo/.test(spec.nkey || '') || (spec.rarity === 'orange' && !/^raid/.test(spec.model || '') && (spec.lvl || 0) > 40)) return 'colo'; // Sunken Colosseum legendaries (Lv60)
+  if (spec.rarity === 'orange' || spec.raid) return 'raid'; // Vyrnax legendaries (Lv35)
+  if (spec.model && ULTRA_TYPE_OF[spec.model]?.includes(type)) return spec.model; // named blue ultras keep their own model
+  if (spec.rarity === 'blue') return spec.ultra && !spec.model ? ULTRA_BY_TYPE[type]?.[(spec.variant ?? 0) % ULTRA_BY_TYPE[type].length] || 'blue' : 'blue'; // Shardlight family
+  const b = spec.unique && bossOf(spec); if (b && UNIQUE_BOSSES.includes(b)) return 'u_' + b;
   if (spec.rarity === 'green') return 'green';
   return null;
 }
-const STYLE_GLOW = { raid: 0xff7a2a, u_grimmoss: 0x9aff5a, u_vulkra: 0xffa040, u_hollowfrost: 0x8ae8ff };
+const UNIQUE_BOSSES = ['grimmoss', 'vulkra', 'hollowfrost', 'corvane', 'veylith', 'malzor'];
+const STYLE_GLOW = { raid: 0xff7a2a, colo: 0xffc84a, blue: 0x8ad8ff, u_corvane: 0x7af0e0, u_veylith: 0xc8a8ff, u_malzor: 0xff6a2a, u_grimmoss: 0x9aff5a, u_vulkra: 0xffa040, u_hollowfrost: 0x8ae8ff };
 const styleGlow = (st) => !st || st === 'green' ? null : STYLE_GLOW[st] ?? 0x8ad8ff;
 // painted obsidian with glowing ember veins (colour + matching emissive map)
 function veinPaint(x, w, h, base, glow, onColor) {
@@ -713,6 +715,229 @@ function wyrmHead(A, mSkull, mHorn, mEye, p, s = 1, rot = [0, 0, 0], jaw = false
 }
 // straight segment between two points in the x/y plane (zig-zag limbs, spars)
 function segXY(A, m, a, b, r, z = 0) { const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); A(m, C.cyl(r, r, L, 7), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, z], [0, 0, -Math.atan2(dx, dy)]); A(m, C.sph(r * 1.25, 8, 6), [b[0], b[1], z]); }
+// ---------- Lv36-57 gear tiers (5 Stormforged, 6 Abyssal, 7 Starsteel, 8 Sunforged) ----------
+// Each tier keeps the tier-3/4 ornaments and adds its own motif: 5 storm = lightning zig-zags, 6 abyss = curling hooks + barbs,
+// 7 star = four-point stars + crystal, 8 sun = flame tongues + sun disc. Metal colour comes from the tier, not look.weaponColor.
+const TIER_PAL = {
+  5: { metal: 0x8ab0d8, gold: 0xdfe6f2, wood: 0x2a3a5a, rune: 0x9adcff, gem: 0x3ac0ff },
+  6: { metal: 0x46528a, gold: 0xc8a048, wood: 0x1e2a3a, rune: 0x3ae0f0, gem: 0x3ae0e8 },
+  7: { metal: 0xd4ccf4, gold: 0xffd25a, wood: 0x3a2a5a, rune: 0xc8a8ff, gem: 0xb08aff },
+  8: { metal: 0xf6ead0, gold: 0xffb828, wood: 0x5a2a1a, rune: 0xffd27a, gem: 0xff5a3a },
+};
+const tierG = (t) => (t <= 4 ? t : 4 + (t - 4) * 0.5); // size growth slows past tier 4 (grander through ornament, not length)
+const wflameGeo = () => shapeGeo('wflame', (q) => { q.moveTo(-0.035, 0); q.quadraticCurveTo(-0.06, 0.12, 0.0, 0.24); q.quadraticCurveTo(-0.01, 0.12, 0.035, 0.05); q.quadraticCurveTo(0.03, 0.02, 0.035, 0); q.closePath(); }, 0.025, 0.008, 6);
+const wleafGeo = () => shapeGeo('wleaf', (q) => { q.moveTo(0, 0); q.quadraticCurveTo(0.05, 0.06, 0, 0.16); q.quadraticCurveTo(-0.05, 0.06, 0, 0); }, 0.014, 0.005, 5);
+// blade outline per motif (x = width, y = 0 at the guard). W = half width at the base, L = edge length, tip above L.
+function hiBlade(key, L, W, t, tip = 0.17) {
+  return shapeGeo(`hb${key}${t}${L.toFixed(3)}${W.toFixed(3)}`, (q) => {
+    let R; // right edge, bottom -> top; the left edge mirrors it (abyss adds a barb hook on the left)
+    if (t === 5) R = [[W, 0], [W * 1.15, L * 0.28], [W * 0.72, L * 0.36], [W * 1.3, L * 0.48], [W * 0.8, L * 0.56], [W * 1.12, L * 0.72], [W * 0.88, L]];
+    else if (t === 6) R = [[W, 0], [W * 0.88, L * 0.3], [W * 1.3, L * 0.62], [W * 1.25, L * 0.8], [W * 0.75, L * 0.97]];
+    else if (t === 7) R = [[W * 0.8, 0], [W * 0.9, L * 0.45], [W * 1.55, L * 0.7], [W * 0.75, L * 0.86]];
+    else { R = [[W * 1.3, 0]]; for (let i = 1; i <= 8; i++) { const s = i / 8; R.push([W * (1.15 - s * 0.3) + Math.sin(s * Math.PI * 4) * W * 0.22, L * s * 0.98]); } }
+    const tipY = L + (t === 7 ? tip * 1.6 : tip);
+    q.moveTo(-R[0][0], 0); for (const [x, y] of R) q.lineTo(x, y); q.lineTo(0, tipY);
+    for (let i = R.length - 1; i >= 0; i--) {
+      const [x, y] = R[i]; q.lineTo(-x, y);
+      if (t === 6 && i === 3) { q.lineTo(-W * 1.95, L * 0.6); q.lineTo(-W * 1.15, L * 0.68); } // back barb hook
+    }
+    q.closePath();
+  }, 0.024, 0.014, 4);
+}
+// guard / hilt motif pieces for swords + greatswords (S = scale, y = guard height, gw = guard half width)
+function hiGuard(A, M, t, y, S, gw, L) {
+  const g = M.gold;
+  if (t === 5) for (const k of [-1, 1]) { const P = [[k * gw * 0.7, y + 0.02], [k * gw * 1.05, y + 0.1 * S], [k * gw * 0.85, y + 0.13 * S], [k * gw * 1.25, y + 0.3 * S]]; for (let i = 0; i < 3; i++) segXY(A, g, P[i], P[i + 1], 0.028 * S); }
+  else if (t === 6) {
+    for (const k of [-1, 1]) A(g, strandGeo([[0, 0, 0], [k * 0.1, -0.02, 0], [k * 0.17, -0.1, 0], [k * 0.13, -0.18, 0], [k * 0.07, -0.13, 0]], 0.032, 0.008, 1, 6, 10), [k * gw * 0.75, y + 0.02, 0], [0, 0, 0], S);
+    for (let i = 0; i < 3; i++) for (const k of [-1, 1]) A(M.metal, C.cone(0.022 * S, 0.1 * S, 4), [k * 0.06 * S, y + 0.25 * S + i * L * 0.2, 0], [0, 0, k * 2.3], [1, 1, 0.5]);
+  } else if (t === 7) {
+    A(g, star4Geo(), [0, y + 0.02, 0.03], [0, 0, 0], 1.25 * S);
+    for (const k of [-1, 1]) A(g, star4Geo(), [k * gw, y + 0.05, 0], [0, 0, 0], 0.6 * S);
+    A(M.gem, C.oct(0.045 * S), [0, y + 0.36 * S, 0], [0, 0.6, 0], [0.8, 2.4, 0.8]); // crystal set in the blade
+  } else if (t === 8) {
+    for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.42; A(g, wflameGeo(), [Math.sin(a) * 0.06 * S, y + 0.02, -0.005], [0, 0, -a * 1.5], [2.4 * S, (1.7 - Math.abs(i - 2) * 0.2) * S, 1.2]); }
+    A(g, C.cyl(0.07 * S, 0.07 * S, 0.06, 16), [0, y + 0.03, 0], [Math.PI / 2, 0, 0]); A(M.gem, C.sph(0.04 * S, 10, 8), [0, y + 0.03, 0.03], [0, 0, 0], [1, 1, 0.6]);
+  }
+}
+const wboltGeo = () => shapeGeo('wbolt', (q) => { q.moveTo(0, 0); q.lineTo(0.05, 0.02); q.lineTo(0.08, 0.09); q.lineTo(0.06, 0.1); q.lineTo(0.13, 0.2); q.lineTo(0.05, 0.12); q.lineTo(0.07, 0.11); q.lineTo(0.02, 0.04); q.closePath(); }, 0.02, 0.006, 2);
+// motif crown around a round head (mace head, staff orb): c = centre, R = head radius
+function hiHead(A, M, t, c, R) {
+  const [x, y, z] = c;
+  if (t === 5) for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; A(M.gold, wboltGeo(), [x + Math.cos(a) * R * 0.7, y - 0.02, z + Math.sin(a) * R * 0.7], [0, -a, 0], 1.5 * R / 0.14); }
+  else if (t === 6) for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; A(M.gold, strandGeo([[0, 0, 0], [0.08, 0.04, 0], [0.12, 0.12, 0], [0.08, 0.17, 0], [0.04, 0.13, 0]], 0.026, 0.006, 1, 5, 8), [x + Math.cos(a) * R * 0.8, y - R * 0.4, z + Math.sin(a) * R * 0.8], [0, -a, 0], R / 0.14); }
+  else if (t === 7) { for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; A(M.gold, C.cone(0.022, R * 1.1, 4), [x + Math.cos(a) * R * 1.3, y, z + Math.sin(a) * R * 1.3], [0, -a, -Math.PI / 2]); } A(M.edge, C.tor(R * 1.55, 0.01, 4, 28), [x, y, z], [1.1, 0.4, 0], 1, true); A(M.edge, C.tor(R * 1.55, 0.01, 4, 28), [x, y, z], [-1.1, 0.4, 0], 1, true); }
+  else if (t === 8) { A(M.gold, C.cyl(R * 1.5, R * 1.5, 0.03, 20), [x, y, z - R * 0.5], [Math.PI / 2, 0, 0]); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; A(M.gold, C.cone(0.035, R * (i % 2 ? 0.7 : 1.1), 4), [x + Math.cos(a) * R * (i % 2 ? 1.8 : 2.0), y + Math.sin(a) * R * (i % 2 ? 1.8 : 2.0), z - R * 0.5], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } A(M.gold, wflameGeo(), [x, y + R * 0.9, z], [0, 0, 0], [1.4, 1.2, 1]); }
+}
+// greataxe bit per motif (right side; mirrored by the caller). x = out from the haft.
+function hiAxeBit(bw, t) {
+  return shapeGeo(`hax${t}${bw.toFixed(3)}`, (q) => {
+    q.moveTo(0, 0.08);
+    if (t === 5) { q.lineTo(bw * 0.55, 0.14); q.lineTo(bw * 0.95, 0.36); q.lineTo(bw * 0.88, 0.16); q.lineTo(bw * 1.1, 0.08); q.lineTo(bw * 0.96, -0.04); q.lineTo(bw * 1.12, -0.16); q.lineTo(bw * 0.95, -0.36); q.lineTo(bw * 0.55, -0.14); }
+    else if (t === 6) { q.quadraticCurveTo(bw * 0.6, 0.12, bw * 0.9, 0.4); q.quadraticCurveTo(bw * 1.25, 0.05, bw * 1.0, -0.32); q.quadraticCurveTo(bw * 0.8, -0.5, bw * 0.55, -0.42); q.quadraticCurveTo(bw * 0.78, -0.32, bw * 0.7, -0.22); q.quadraticCurveTo(bw * 0.45, -0.1, 0, -0.08); }
+    else if (t === 7) { q.lineTo(bw * 0.5, 0.1); q.lineTo(bw * 0.78, 0.42); q.lineTo(bw * 1.08, 0.2); q.lineTo(bw * 1.16, -0.02); q.lineTo(bw * 1.02, -0.26); q.lineTo(bw * 0.66, -0.4); q.lineTo(bw * 0.5, -0.1); }
+    else { q.quadraticCurveTo(bw * 0.5, 0.2, bw * 0.8, 0.46); q.quadraticCurveTo(bw * 1.3, 0.1, bw * 1.1, -0.3); q.quadraticCurveTo(bw * 0.95, -0.5, bw * 0.7, -0.48); q.quadraticCurveTo(bw * 0.9, -0.2, bw * 0.5, -0.12); }
+    q.lineTo(0, -0.08); q.closePath();
+  }, 0.03, 0.012, 8);
+}
+// bow limb-tip and grip motif pieces (bow lies in x/y, grip at [-0.06, 0.45])
+function hiBow(A, M, t, reach, cur) {
+  const tipX = -0.06 + cur * 0.6;
+  for (const s of [-1, 1]) {
+    const tip = [tipX, 0.45 + s * (reach + 0.04), 0];
+    if (t === 5) A(M.gold, wboltGeo(), [tip[0] - 0.02, tip[1] - s * 0.02, 0], [0, 0, s > 0 ? 0.6 : Math.PI - 0.6], 1.1);
+    else if (t === 6) { A(M.gold, strandGeo([[0, 0, 0], [-0.08, s * 0.03, 0], [-0.13, s * 0.1, 0], [-0.1, s * 0.16, 0], [-0.05, s * 0.13, 0]], 0.022, 0.006, 1, 5, 8), tip); for (let i = 0; i < 3; i++) A(M.metal, C.cone(0.018, 0.08, 4), [-0.2 + i * 0.02, 0.45 + s * (0.22 + i * 0.12), 0], [0, 0, Math.PI / 2], [1, 1, 0.5]); }
+    else if (t === 7) A(M.gold, star4Geo(), tip, [0, 0, 0], 0.8);
+    else if (t === 8) A(M.gold, wflameGeo(), tip, [0, 0, s > 0 ? -0.5 : Math.PI + 0.5], [1.3, 1.1, 1]);
+  }
+  if (t === 7) A(M.gold, crescentGeo('bowmoon', 0.16, 0.12, 0.04, 3.2), [-0.16, 0.45, 0], [0, 0, Math.PI]);
+  if (t === 8) { A(M.gold, C.cyl(0.11, 0.11, 0.03, 16), [-0.14, 0.45, 0], [Math.PI / 2, 0, 0]); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; A(M.gold, C.cone(0.025, 0.08, 4), [-0.14 + Math.cos(a) * 0.15, 0.45 + Math.sin(a) * 0.15, 0], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } A(M.gem, C.sph(0.045, 10, 8), [-0.14, 0.45, 0.02]); }
+}
+// pommel motif (all one/two-hand blades and hafts)
+function hiPommel(A, M, t, p) {
+  if (t === 5) A(M.gem, C.ico(0.04, 0), p);
+  else if (t === 6) A(M.gold, C.cone(0.035, 0.12, 6), [p[0], p[1] - 0.05, p[2]], [Math.PI, 0, 0]);
+  else if (t === 7) A(M.gold, star4Geo(), p, [0, 0, 0], 0.7);
+  else if (t === 8) A(M.gold, wflameGeo(), [p[0], p[1] + 0.02, p[2]], [0, 0, Math.PI], [1.2, 0.8, 1]);
+}
+
+// ================= STYLE FAMILIES (owner direction 2026-12-18) =================
+// white = plain tier base; green + unique = base silhouette + accent/trophies; BLUE = "Shardlight" family (below);
+// ORANGE = legendary: every named legendary is its own hand-designed relic (Vyrnax set in specialWeapon 'raid', Colosseum set 'colo').
+// X = { pv([x,y,z]) -> { p, A } : a pivot (separately animated part), spin(p, axis, speed), bob(p, amp, speed) }
+const kiteGeo = (key, w, h, mid = 0.45) => shapeGeo(key, (q) => { q.moveTo(0, 0); q.lineTo(w, h * mid); q.lineTo(0, h); q.lineTo(-w, h * mid); q.closePath(); }, 0.03, 0.01, 2);
+// BLUE "Shardlight": blades and heads split into floating crystal shards held together by a glowing energy spine,
+// a spinning rune ring, orbiting shard satellites. Cool silver / sky / deep blue. Grows with tier (more shards, bigger ring).
+function shardlight(type, tier, A, M, X) {
+  const T = Math.max(3, tier), k = 1 + (T - 3) * 0.06, more = T >= 5;
+  const crys = mat(0xcfeeff, { emissive: 0x5ab4ff, ei: 0.9 }), crysD = mat(0x6ab8ff, { emissive: 0x2a6ad8, ei: 1.0 }), energy = mat(0xeefcff, { emissive: 0x8ad8ff, ei: 2.0 });
+  const silver = pmetal(0xe8eef8), deep = mat(0x2a3a7a, { metal: true, metalness: 0.5, rough: 0.3 }), rune = mat(0xbfe8ff, { emissive: 0x5ab4ff, ei: 1.6 });
+  const ring = (c, r, tilt = 0.35, v = 1.2) => { const R = X.pv(c); R.A(rune, C.tor(r, 0.012, 4, 36), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; R.A(rune, C.box(0.05, 0.025, 0.012), [Math.cos(a) * r, 0, Math.sin(a) * r], [0, -a, 0], 1, true); } R.p.rotation.x = tilt; X.spin(R.p, 'y', v); return R; };
+  const orbit = (c, r, n, s, v = 0.9) => { const O = X.pv(c); for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; O.A(i % 2 ? crysD : crys, C.oct(s), [Math.cos(a) * r, Math.sin(i * 1.7) * 0.04, Math.sin(a) * r], [0, a, 0], [0.7, 1.8, 0.7], true); } X.spin(O.p, 'y', v); };
+  const grip = (len) => { A(deep, C.cyl(0.036, 0.04, len, 10), [0, 0.08 - (len - 0.22) / 2, 0]); for (let i = 0; i < 3; i++) A(silver, C.tor(0.04, 0.008, 4, 12), [0, 0.12 - i * len / 3, 0], [Math.PI / 2, 0, 0]); A(crys, C.oct(0.05), [0, -0.06 - (len - 0.22), 0], [0, 0, 0], [1, 1.5, 1]); };
+  if (type === 'sword' || type === 'greatsword') {
+    const S = (type === 'greatsword' ? 1.35 : 1) * k, n = type === 'greatsword' ? 4 : 3, L = 1.05 * S, W = 0.11 * S;
+    grip(type === 'greatsword' ? 0.42 : 0.22);
+    for (const s of [-1, 1]) { A(crysD, kiteGeo('slfin', 1, 1, 0.3), [s * 0.08 * S, 0.2, 0], [0, 0, -s * 1.0], [0.05 * S, 0.3 * S, 1]); A(crys, kiteGeo('slfin', 1, 1, 0.3), [s * 0.12 * S, 0.17, 0], [0, 0, -s * 1.9], [0.04 * S, 0.22 * S, 1]); } // crystal fin guard
+    A(silver, C.rbox(0.2 * S, 0.06, 0.08, 0.02), [0, 0.2, 0]); A(energy, C.oct(0.06 * S), [0, 0.21, 0.03], [0, 0, 0], [1, 1.3, 0.6]);
+    let y = 0.3; for (let i = 0; i < n; i++) { const h = (L / n) * (i === n - 1 ? 1.5 : 1.05), w = W * (1 - i * 0.12); A(i % 2 ? crysD : crys, kiteGeo(`slseg${i === n - 1}`, 1, 1, i === n - 1 ? 0.2 : 0.5), [0, y, 0], [0, 0, 0], [w, h, 1]); if (more) for (const s of [-1, 1]) A(crysD, C.oct(0.025 * S), [s * w * 1.25, y + h * 0.5, 0], [0, 0, 0], [0.6, 2.2, 0.6]); y += h + 0.05 * S; }
+    A(energy, C.box(0.018, y - 0.32, 0.05), [0, 0.3 + (y - 0.3) / 2, 0], [0, 0, 0], 1, true); // energy spine through the gaps
+    ring([0, 0.21, 0], 0.17 * S, 0.5); if (more) orbit([0, 0.3 + L * 0.55, 0], 0.16 * S, 3, 0.03 * S);
+    return { y0: 0.3, len: y - 0.3, r: 0.12, halo: [0, 0.3 + (y - 0.3) * 0.5, 0, 0.75 * S] };
+  }
+  if (type === 'greataxe') {
+    const H = 1.1 * k;
+    A(deep, strandGeo([[0, -0.42, 0], [0.01, 0.4, 0], [0, H + 0.12, 0]], 0.04, 0.034, 1, 8, 4)); grip(0.3); A(silver, C.cyl(0.06, 0.06, 0.22, 10), [0, H, 0]);
+    for (const s of [-1, 1]) { A(s > 0 ? crys : crysD, crescentGeo('slaxe2', 0.4 * k, 0.3 * k, 0.16 * k, 2.4), [s * 0.1, H, 0], [0, s > 0 ? 0 : Math.PI, 0]); A(energy, C.tor(0.12, 0.008, 4, 12, Math.PI), [s * 0.05, H, 0], [0, 0, s > 0 ? -Math.PI / 2 : Math.PI / 2], 1, true); }
+    A(crys, C.oct(0.06), [0, H + 0.28, 0], [0, 0, 0], [0.8, 3.2, 0.8]); A(energy, C.oct(0.05), [0, H, 0.05], [0, 0, 0], [1, 1.3, 0.6]);
+    ring([0, H, 0], 0.22 * k, 0.4); if (more) orbit([0, H + 0.05, 0], 0.5 * k, 4, 0.03);
+    return { y0: H - 0.2, len: 0.45, r: 0.3, halo: [0, H, 0, 0.8] };
+  }
+  if (type === 'mace') {
+    const hy = 0.92;
+    A(deep, C.cyl(0.036, 0.044, 0.86, 10), [0, 0.35, 0]); A(silver, C.cyl(0.048, 0.048, 0.18, 10), [0, 0.04, 0]); A(crys, C.oct(0.05), [0, -0.08, 0], [0, 0, 0], [1, 1.4, 1]);
+    A(silver, C.cone(0.09, 0.12, 6), [0, 0.76, 0], [Math.PI, 0, 0]); A(energy, C.oct(0.11 * k), [0, hy, 0], [0, 0.4, 0], [1, 1.5, 1]);
+    const O = X.pv([0, hy, 0]); const nS = more ? 8 : 6; for (let i = 0; i < nS; i++) { const a = i / nS * Math.PI * 2; O.A(i % 2 ? crysD : crys, C.oct(0.05 * k), [Math.cos(a) * 0.17 * k, (i % 2 ? 0.05 : -0.05), Math.sin(a) * 0.17 * k], [0, -a, Math.PI / 2], [0.8, 2.6, 0.8]); } X.spin(O.p, 'y', 1.0);
+    ring([0, hy, 0], 0.27 * k, 1.1, -0.8);
+    return { y0: hy - 0.15, len: 0.3, r: 0.22, halo: [0, hy, 0, 0.8] };
+  }
+  if (type === 'bow') {
+    for (const s of [-1, 1]) { const P = [[-0.08, 0.45 + s * 0.16], [-0.16, 0.45 + s * 0.34], [-0.13, 0.45 + s * 0.54], [-0.02, 0.45 + s * 0.72]]; P.forEach(([x, y], i) => A(i % 2 ? crysD : crys, C.oct(0.05 * k), [x, y, 0], [0, 0, s * (0.3 - i * 0.35)], [0.7, 2.6 - i * 0.3, 0.7])); A(energy, strandGeo([[-0.06, 0.45, 0], ...P.map(([x, y]) => [x + 0.01, y, 0])], 0.01, 0.006, 1, 4, 10), [0, 0, 0], [0, 0, 0], 1, true); }
+    A(deep, C.cyl(0.05, 0.05, 0.22, 10), [-0.06, 0.45, 0]); A(energy, C.oct(0.05), [-0.12, 0.45, 0], [0, 0, 0], [1, 1.6, 1]);
+    A(mat(0xeefcff, { emissive: 0x8ad8ff, ei: 1.8 }), C.cyl(0.006, 0.006, 1.5, 4), [0.0, 0.45, 0], [0, 0, 0], 1, true);
+    ring([-0.08, 0.45, 0], 0.14, Math.PI / 2, 1.4); if (more) orbit([-0.08, 0.45, 0], 0.3, 3, 0.025, -0.7);
+    return { y0: -0.3, len: 1.5, r: 0.12, halo: [-0.12, 0.45, 0, 0.55] };
+  }
+  if (type === 'staff') {
+    const hy = 1.75 * (1 + (k - 1) * 0.5);
+    A(deep, strandGeo([[0, -0.12, 0], [0.01, 0.7, 0], [0, 1.45, 0]], 0.042, 0.034, 1, 7, 4)); A(crys, C.cone(0.045, 0.1, 6), [0, -0.16, 0], [Math.PI, 0, 0]);
+    for (const s of [-1, 1]) A(silver, strandGeo([[0, 0, 0], [s * 0.1, 0.1, 0], [s * 0.12, 0.26, 0], [s * 0.05, 0.36, 0]], 0.03, 0.008, 1, 5, 8), [0, 1.42, 0]);
+    A(energy, C.oct(0.07 * k), [0, hy, 0], [0, 0.3, 0], [1, 2.6, 1]); A(crys, C.oct(0.1 * k), [0, hy, 0], [0, 0, 0], [0.5, 1.2, 0.5]);
+    ring([0, hy, 0], 0.2 * k, 0.6, 1.0); ring([0, hy, 0], 0.24 * k, -0.9, -0.7); orbit([0, hy, 0], 0.32 * k, more ? 4 : 3, 0.03);
+    return { y0: hy - 0.2, len: 0.4, r: 0.25, halo: [0, hy, 0, 0.85] };
+  }
+  return null;
+}
+// ORANGE legendaries of the Sunken Colosseum (Lv60): sunlit-gold arena relics with sea-glass and living water.
+function coloWeapon(type, A, M, X) {
+  const gold = mat(0xffc83a, { metal: true, metalness: 0.5, rough: 0.3 }), bronze = mat(0xc8843a, { metal: true, metalness: 0.45, rough: 0.4 }), marble = pmetal(0xf4efe4);
+  const glass = mat(0x9afcec, { emissive: 0x2ad8c8, ei: 1.4 }), foam = mat(0xffffff, { emissive: 0xbff8ff, ei: 0.7 }), water = mat(0x6ad8ff, { emissive: 0x1a9ae8, ei: 1.4, opacity: 0.7 }), sun = mat(0xfff0b0, { emissive: 0xffc84a, ei: 1.8 });
+  const leaves = (c, r, n, span = Math.PI * 1.1, s = 1) => { for (let i = 0; i < n; i++) { const a = -span / 2 + span * i / (n - 1); for (const k of [-1, 1]) A(gold, wleafGeo(), [c[0] + k * Math.sin(a) * r, c[1] - Math.cos(a) * r * 0.4, c[2]], [0, 0, k * (a + 0.9)], s); } };
+  const trident = (p, s = 1, down = false) => { const R = down ? Math.PI : 0; A(gold, C.cyl(0.02 * s, 0.02 * s, 0.1 * s, 6), [p[0], p[1] + (down ? -0.05 : 0.05) * s, p[2]]); for (const k of [-1, 0, 1]) A(gold, C.cone(0.022 * s, (k ? 0.12 : 0.16) * s, 5), [p[0] + k * 0.045 * s, p[1] + (down ? -1 : 1) * (0.14 + (k ? 0 : 0.02)) * s, p[2]], [R, 0, 0]); A(gold, C.tor(0.045 * s, 0.01 * s, 4, 10, Math.PI), [p[0], p[1] + (down ? -0.08 : 0.08) * s, p[2]], [0, 0, down ? 0 : Math.PI]); };
+  const grip = (len) => { A(mat(0x5a2a18), C.cyl(0.036, 0.04, len, 10), [0, 0.08 - (len - 0.22) / 2, 0]); for (let i = 0; i < 4; i++) A(gold, C.tor(0.04, 0.008, 4, 12), [0, 0.15 - i * len / 4, 0], [Math.PI / 2, 0, 0]); };
+  const drops = (c, r, n = 3, v = 1.6) => { const O = X.pv(c); for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; O.A(water, C.sph(0.035, 8, 6), [Math.cos(a) * r, Math.sin(a * 2) * 0.03, Math.sin(a) * r], [0, 0, 0], [1, 1.3, 1], true); } X.spin(O.p, 'y', v); };
+  if (type === 'sword') { // TIDEBREAKER: a breaking wave frozen into a blade; the crest curls back over a hollow where a sea-glass pearl spins
+    const L = 1.05, W = 0.075;
+    A(marble, shapeGeo('tidebl', (q) => { q.moveTo(W, 0); q.quadraticCurveTo(W * 1.3, L * 0.5, W * 0.4, L * 0.98); q.lineTo(0.02, L + 0.2); q.quadraticCurveTo(-W * 1.0, L * 0.92, -W * 2.2, L * 0.86); q.quadraticCurveTo(-W * 3.6, L * 0.82, -W * 3.4, L * 0.64); q.quadraticCurveTo(-W * 3.1, L * 0.5, -W * 2.2, L * 0.54); q.quadraticCurveTo(-W * 2.6, L * 0.62, -W * 2.0, L * 0.66); q.quadraticCurveTo(-W * 1.2, L * 0.6, -W * 1.4, L * 0.4); q.quadraticCurveTo(-W * 1.5, L * 0.2, -W, 0); q.closePath();
+      const h = new THREE.Path(); h.absellipse(-W * 0.35, L * 0.42, W * 0.5, L * 0.1, 0, Math.PI * 2, true); q.holes.push(h); }, 0.035, 0.012, 8), [0, 0.24, 0]);
+    A(glass, shapeGeo('tideedge', (q) => { q.moveTo(W, 0); q.quadraticCurveTo(W * 1.3, L * 0.5, W * 0.4, L * 0.98); q.lineTo(0.02, L + 0.2); q.lineTo(W * 0.2, L * 0.98); q.quadraticCurveTo(W * 1.0, L * 0.5, W * 0.7, 0); q.closePath(); }, 0.04, 0.004, 8), [0, 0.24, 0]);
+    for (let i = 0; i < 6; i++) { const t = i / 5; A(foam, C.sph(0.02 + (i % 2) * 0.008, 6, 5), [-W * (2.2 + Math.sin(t * Math.PI) * 1.3), 0.24 + L * (0.86 - t * 0.3), 0.02], [0, 0, 0], 1, true); }
+    const pearl = X.pv([-W * 0.35, 0.24 + L * 0.42, 0]); pearl.A(glass, C.sph(0.05, 12, 10)); X.spin(pearl.p, 'y', 2.0);
+    leaves([0, 0.2, 0], 0.11, 4, Math.PI * 0.9, 0.9); A(gold, C.rbox(0.16, 0.05, 0.08, 0.02), [0, 0.2, 0]); A(sun, C.sph(0.035, 10, 8), [0, 0.21, 0.04], [0, 0, 0], [1, 1, 0.6]);
+    grip(0.22); trident([0, -0.06, 0], 0.8, true); drops([-W * 0.35, 0.24 + L * 0.42, 0], 0.14, 3);
+    return { y0: 0.3, len: L, r: 0.12, halo: [-0.05, 0.24 + L * 0.5, 0, 0.75] };
+  }
+  if (type === 'greatsword') { // TIDEBREAKER GREATBLADE: twin parallel blades with a column of living water between; a champion's medallion spins behind the guard
+    const L = 1.6, W = 0.07, gap = 0.09;
+    for (const s of [-1, 1]) A(marble, shapeGeo('tgbl', (q) => { q.moveTo(0, 0); q.lineTo(W * 2, 0); q.quadraticCurveTo(W * 2.4, L * 0.6, W * 1.2, L); q.lineTo(0, L + 0.25); q.closePath(); }, 0.035, 0.012, 6), [s * gap, 0.26, 0], [0, s > 0 ? 0 : Math.PI, 0]);
+    for (const s of [-1, 1]) A(glass, C.box(0.012, L * 0.9, 0.04), [s * (gap + W * 2.1), 0.26 + L * 0.42, 0], [0, 0, -s * 0.04], 1, true);
+    A(water, C.box(gap * 1.6, L * 0.95, 0.025), [0, 0.26 + L * 0.47, 0], [0, 0, 0], 1, true);
+    const B = X.pv([0, 0.26 + L * 0.5, 0]); for (let i = 0; i < 5; i++) B.A(foam, C.sph(0.022, 6, 5), [0, (i - 2) * L * 0.18, 0], [0, 0, 0], 1, true); X.bob(B.p, L * 0.09, 1.6); // bubbles rising in the water column
+    A(gold, shapeGeo('tggd', (q) => { q.moveTo(-0.34, 0.02); q.quadraticCurveTo(-0.2, -0.06, 0, -0.04); q.quadraticCurveTo(0.2, -0.06, 0.34, 0.02); q.quadraticCurveTo(0.42, 0.14, 0.3, 0.12); q.quadraticCurveTo(0.12, 0.06, 0, 0.08); q.quadraticCurveTo(-0.12, 0.06, -0.3, 0.12); q.quadraticCurveTo(-0.42, 0.14, -0.34, 0.02); }, 0.09, 0.016, 6), [0, 0.2, 0]);
+    leaves([0, 0.24, 0.0], 0.26, 5, Math.PI * 1.0, 1.1);
+    const M_ = X.pv([0, 0.3, -0.06]); M_.A(gold, C.cyl(0.2, 0.2, 0.025, 24), [0, 0, 0], [Math.PI / 2, 0, 0]); M_.A(sun, C.cyl(0.12, 0.12, 0.03, 18), [0, 0, 0], [Math.PI / 2, 0, 0]); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; M_.A(gold, C.cone(0.04, 0.12, 4), [Math.cos(a) * 0.25, Math.sin(a) * 0.25, 0], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } M_.p.scale.setScalar(1.25); X.spin(M_.p, 'z', 0.8);
+    grip(0.44); trident([0, -0.32, 0], 1, true);
+    return { y0: 0.4, len: L, r: 0.14, halo: [0, 0.26, -0.07, 0.8] };
+  }
+  if (type === 'greataxe') { // TIDEBREAKER CLEAVER: a toothed whirlpool ring blade around a spinning vortex; a trident on the back
+    const H = 1.12;
+    A(bronze, strandGeo([[0, -0.42, 0], [0.01, 0.4, 0], [0, H + 0.2, 0]], 0.042, 0.036, 1, 8, 4)); grip(0.32); A(gold, C.cone(0.05, 0.12, 8), [0, -0.48, 0], [Math.PI, 0, 0]);
+    for (let i = 0; i < 6; i++) A(gold, C.tor(0.046, 0.01, 4, 10), [0, 0.2 + i * 0.14, 0], [Math.PI / 2, 0, 0]);
+    const cx = 0.34, R = 0.3;
+    A(marble, C.tor(R, 0.07, 6, 32), [cx, H - 0.05, 0], [0, 0, 0], [1, 1, 0.35]); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; if (Math.cos(a) < -0.7) continue; A(i % 2 ? glass : marble, C.cone(0.05, 0.14, 4), [cx + Math.cos(a) * (R + 0.08), H - 0.05 + Math.sin(a) * (R + 0.08), 0], [0, 0, a - Math.PI / 2 - 0.35], [1, 1, 0.35]); }
+    A(gold, C.box(0.3, 0.06, 0.05), [0.12, H - 0.05, 0]);
+    const V = X.pv([cx, H - 0.05, 0]); for (let k = 0; k < 2; k++) { const pts = []; for (let i = 0; i <= 10; i++) { const t = i / 10, a = t * Math.PI * 2.5 + k * Math.PI; pts.push([Math.cos(a) * (0.03 + t * 0.2), Math.sin(a) * (0.03 + t * 0.2), 0]); } V.A(k ? water : glass, strandGeo(pts, 0.012, 0.03, 0.5, 4, 20), [0, 0, 0], [0, 0, 0], 1, true); } V.A(sun, C.sph(0.05, 10, 8)); X.spin(V.p, 'z', -3.0);
+    trident([-0.1, H - 0.05, 0], 1.1); A(gold, C.box(0.12, 0.04, 0.04), [-0.05, H - 0.05, 0]); // back spike = trident pointing out
+    A(gold, C.cone(0.04, 0.22, 6), [0, H + 0.3, 0]);
+    return { y0: H - 0.3, len: 0.5, r: 0.36, halo: [cx, H - 0.05, 0, 0.9] };
+  }
+  if (type === 'mace') { // STEWARD'S SALTMACE: the head is a champion's crested helm with a glowing visor; salt crystals orbit it
+    const hy = 0.95;
+    A(bronze, C.cyl(0.036, 0.044, 0.86, 10), [0, 0.35, 0]); for (let i = 0; i < 4; i++) A(gold, C.tor(0.046, 0.01, 4, 10), [0, 0.2 + i * 0.12, 0], [Math.PI / 2, 0, 0]); A(mat(0x5a2a18), C.cyl(0.048, 0.048, 0.18, 10), [0, 0.04, 0]); trident([0, -0.08, 0], 0.7, true);
+    A(gold, C.sph(0.16, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), [0, hy, 0]); A(gold, C.cyl(0.16, 0.13, 0.16, 16, true), [0, hy - 0.08, 0]);
+    A(mat(0x241818), C.box(0.2, 0.035, 0.05), [0, hy - 0.02, 0.135]); A(sun, C.box(0.17, 0.018, 0.05), [0, hy - 0.02, 0.145], [0, 0, 0], 1, true); A(sun, C.box(0.03, 0.1, 0.05), [0, hy - 0.08, 0.14], [0, 0, 0], 1, true); // T-visor
+    for (let i = 0; i < 9; i++) { const a = -1.3 + i * 0.325; A(i % 2 ? glass : mat(0xd83a2a), wflameGeo(), [Math.sin(a) * 0.17, hy + Math.cos(a) * 0.17, 0], [0, Math.PI / 2, -a], [1.2, 1.4, 1]); } // transverse crest
+    for (const s of [-1, 1]) A(gold, wingGeo('smw', 0.5), [s * 0.15, hy - 0.08, 0], [0, s > 0 ? 0 : Math.PI, -0.3]);
+    const O = X.pv([0, hy, 0]); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; O.A(i % 2 ? glass : foam, C.oct(0.04), [Math.cos(a) * 0.3, Math.sin(i * 2.1) * 0.06, Math.sin(a) * 0.3], [0.3, a, 0], [0.8, 1.6, 0.8], true); } X.spin(O.p, 'y', 1.1);
+    return { y0: hy - 0.15, len: 0.35, r: 0.22, halo: [0, hy, 0.05, 0.85] };
+  }
+  if (type === 'bow') { // RIPTIDE RECURVE: two rearing waves that curl into spirals at the tips, foam fins on the back, a whirl at the grip
+    for (const s of [-1, 1]) {
+      const pts = [[-0.06, 0.45, 0], [-0.18, 0.45 + s * 0.3, 0], [-0.14, 0.45 + s * 0.6, 0], [0.0, 0.45 + s * 0.78, 0], [0.1, 0.45 + s * 0.72, 0], [0.06, 0.45 + s * 0.64, 0], [0.0, 0.45 + s * 0.68, 0]];
+      A(marble, strandGeo(pts, 0.05, 0.012, 0.7, 6, 18)); A(glass, strandGeo(pts.slice(0, 4).map(([x, y]) => [x + 0.03, y, 0.0]), 0.012, 0.006, 1, 4, 10), [0, 0, 0.02], [0, 0, 0], 1, true);
+      for (let i = 0; i < 4; i++) A(foam, wflameGeo(), [-0.2 + i * 0.012, 0.45 + s * (0.2 + i * 0.12), 0], [0, 0, s > 0 ? 1.9 + i * 0.1 : Math.PI - 1.9 - i * 0.1], [0.8, 0.7, 1]);
+    }
+    A(mat(0x5a2a18), C.cyl(0.05, 0.05, 0.22, 10), [-0.06, 0.45, 0]); trident([-0.02, 0.45, 0], 0.6); A(sun, C.sph(0.045, 10, 8), [-0.12, 0.45, 0]);
+    A(sun, C.cyl(0.007, 0.007, 1.42, 4), [0.0, 0.45, 0], [0, 0, 0], 1, true);
+    const W_ = X.pv([-0.1, 0.45, 0]); W_.A(water, C.tor(0.13, 0.02, 5, 24, Math.PI * 1.6), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true); W_.A(glass, C.tor(0.17, 0.01, 4, 24, Math.PI * 1.2), [0, 0, 0], [Math.PI / 2, 0, 1], 1, true); X.spin(W_.p, 'y', 2.4);
+    return { y0: -0.3, len: 1.5, r: 0.14, halo: [-0.12, 0.45, 0, 0.6] };
+  }
+  if (type === 'staff') { // DROWNED CROWN STAFF: a sunken king's crown hovers over the staff, chained to it, cradling a glowing pearl
+    A(bronze, strandGeo([[0, -0.12, 0], [0.03, 0.6, 0.01], [-0.02, 1.2, 0], [0, 1.5, 0]], 0.044, 0.034, 1, 7, 8)); A(gold, C.cone(0.045, 0.1, 8), [0, -0.16, 0], [Math.PI, 0, 0]);
+    for (let i = 0; i < 6; i++) A(mat(0xe8e0d0), C.sph(0.022, 6, 5), [Math.sin(i * 2.3) * 0.04, 0.3 + i * 0.18, Math.cos(i * 2.3) * 0.04], [0, 0, 0], [1, 0.7, 1]); // barnacles
+    for (const s of [-1, 1]) A(gold, strandGeo([[0, 0, 0], [s * 0.1, 0.08, 0], [s * 0.14, 0.2, 0]], 0.03, 0.01, 1, 5, 6), [0, 1.48, 0]);
+    const cy = 1.95, Cr = X.pv([0, cy, 0]); Cr.p.scale.setScalar(1.4);
+    Cr.A(gold, C.cyl(0.17, 0.15, 0.08, 18, true), [0, 0, 0]); Cr.A(gold, C.tor(0.17, 0.018, 4, 22), [0, 0.04, 0], [Math.PI / 2, 0, 0]); Cr.A(gold, C.tor(0.15, 0.015, 4, 22), [0, -0.04, 0], [Math.PI / 2, 0, 0]);
+    for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; Cr.A(gold, C.cone(0.035, i % 2 ? 0.14 : 0.2, 4), [Math.cos(a) * 0.165, 0.12 + (i % 2 ? 0 : 0.03), Math.sin(a) * 0.165]); Cr.A(i % 2 ? glass : sun, C.oct(0.022), [Math.cos(a) * 0.172, 0.0, Math.sin(a) * 0.172], [0, 0, 0], 1, true); }
+    X.spin(Cr.p, 'y', 0.6);
+    A(glass, C.sph(0.12, 14, 10), [0, cy, 0]);
+    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + 0.4; for (let i = 0; i < 4; i++) { const t = (i + 0.5) / 4; A(gold, C.tor(0.014, 0.004, 4, 8), [Math.cos(a) * 0.15 * (1 - t * 0.7), 1.86 - t * 0.3, Math.sin(a) * 0.15 * (1 - t * 0.7)], [i % 2 ? Math.PI / 2 : 0, a, 0], 1, true); } }
+    drops([0, cy, 0], 0.27, 4, -1.2);
+    return { y0: cy - 0.2, len: 0.4, r: 0.24, halo: [0, cy, 0, 0.9] };
+  }
+  return null;
+}
+
 // returns fx (glow anchor) or null if the style does not apply to this weapon type
 function specialWeapon(style, type, tier, A, M) {
   const { gold, leather } = M, two = type === 'greatsword' || type === 'greataxe';
@@ -850,6 +1075,9 @@ function specialWeapon(style, type, tier, A, M) {
 function uniqueMats(style, M) {
   if (style === 'u_grimmoss') return { ...M, metal: pmetal(0xe8dcc0), edge: mat(0xf4ecd8, { emissive: 0x6aff3a, ei: 0.35 }), wood: mat(0x3a4a2a), gold: mat(0x8a7a5a, { metal: true, metalness: 0.3, rough: 0.55 }), gem: mat(0x9aff5a, { emissive: 0x5aff2a, ei: 1.0 }) };
   if (style === 'u_vulkra') return { ...M, metal: crackMat(), edge: mat(0xffa040, { metal: true, emissive: 0xff5a1a, ei: 0.8 }), wood: mat(0x3a3036), gold: mat(0xb87a3a, { metal: true, metalness: 0.45, rough: 0.4 }), gem: mat(0xffb547, { emissive: 0xff8a2a, ei: 1.0 }) };
+  if (style === 'u_corvane') return { ...M, metal: pmetal(0x7a94a8), edge: mat(0xf4f8f4, { emissive: 0x7af0e0, ei: 0.6 }), wood: mat(0x3a3028), gold: mat(0xb89a5a, { metal: true, metalness: 0.4, rough: 0.5 }), gem: mat(0x9afcf0, { emissive: 0x3ad8d0, ei: 1.0 }) }; // drowned pewter, pearl edge, ghost-lantern aqua
+  if (style === 'u_veylith') return { ...M, metal: pmetal(0xdcd8fa), edge: mat(0xffffff, { emissive: 0xb89aff, ei: 0.8 }), wood: mat(0x2a2450), gold: mat(0xe8d8a0, { metal: true, metalness: 0.5, rough: 0.3 }), gem: mat(0xd8c8ff, { emissive: 0x9a7aff, ei: 1.0 }) }; // star-glass, violet light
+  if (style === 'u_malzor') return { ...M, metal: pmetal(0x9a9090), edge: mat(0xffe0b0, { emissive: 0xff4a1a, ei: 0.8 }), wood: mat(0x2a1a1a), gold: mat(0xffc83a, { metal: true, metalness: 0.5, rough: 0.3 }), gem: mat(0xff5a2a, { emissive: 0xff3a1a, ei: 1.0 }) }; // ash-grey iron, king's gold, red-gold ember
   if (style === 'u_hollowfrost') return { ...M, metal: pmetal(0xd8f4ff), edge: mat(0xffffff, { emissive: 0x8ae8ff, ei: 0.7 }), wood: mat(0x8aa8c0), gold: mat(0xe8f4ff, { metal: true, metalness: 0.4, rough: 0.35 }), gem: mat(0x8ae8ff, { emissive: 0x4ac8ff, ei: 1.0 }) };
   return M;
 }
@@ -865,6 +1093,19 @@ function uniqueTrophies(style, type, A, fx) {
     const iron = mat(0xb87a3a, { metal: true, metalness: 0.45, rough: 0.4 }); // bronze forge rings
     for (let i = 0; i < 2; i++) { A(iron, C.tor(0.085, 0.03, 5, 14), [bx, top + i * 0.14, 0], [Math.PI / 2, 0, 0]); for (let k = 0; k < 4; k++) A(mat(0xc8a060, { metal: true }), C.oct(0.014), [bx + Math.cos(k * 1.57) * 0.09, top + i * 0.14, Math.sin(k * 1.57) * 0.09], [0, 0, 0], 1, true); }
     A(mat(0xffb547, { emissive: 0xff8a2a, ei: 1.0 }), C.oct(0.045), [bx + 0.13, top + 0.08, 0], [0, 0, 0], [1, 1.5, 1]);
+  } else if (style === 'u_corvane') { // barnacle clusters, a small anchor fluke at the pommel, a hanging chain
+    const bar = mat(0xe8e0d0), ir = mat(0x5a6470, { metal: true, metalness: 0.4, rough: 0.5 });
+    for (let i = 0; i < 5; i++) A(bar, C.sph(0.022 + (i % 2) * 0.008, 6, 5), [bx + (i % 2 ? 0.05 : -0.05), top - 0.05 + i * 0.07, 0.02], [0, 0, 0], [1, 0.7, 1]);
+    A(ir, C.tor(0.06, 0.016, 4, 14, Math.PI), [pm[0], pm[1] - 0.09, 0], [0, 0, Math.PI]); for (const k of [-1, 1]) A(ir, C.cone(0.022, 0.06, 4), [pm[0] + k * 0.06, pm[1] - 0.07, 0], [0, 0, -k * 0.6]); A(ir, C.cyl(0.012, 0.012, 0.08, 5), [pm[0], pm[1] - 0.07, 0]);
+    for (let i = 0; i < 3; i++) A(ir, C.tor(0.016, 0.005, 4, 8), [bx + 0.08, top - 0.04 - i * 0.04, 0], [0, i % 2 ? Math.PI / 2 : 0, 0], 1, true);
+  } else if (style === 'u_veylith') { // a tilted astrolabe ring round the blade/head, two star points, a lens disc
+    const gl = mat(0xe8d8a0, { metal: true, metalness: 0.5, rough: 0.3 }), st = mat(0xf4f0ff, { emissive: 0xb89aff, ei: 0.9 });
+    A(gl, C.tor(0.13, 0.01, 4, 26), [bx, top, 0], [1.2, 0.3, 0]); A(st, star4Geo(), [bx + 0.12, top + 0.1, 0], [0, 0, 0], 0.5, true); A(st, star4Geo(), [bx - 0.1, top - 0.08, 0], [0, 0, 0.4], 0.35, true);
+    A(mat(0xd8e8ff, { emissive: 0x9a7aff, ei: 0.5, opacity: 0.7 }), C.cyl(0.045, 0.045, 0.01, 14), [pm[0], pm[1] - 0.06, 0.02], [Math.PI / 2, 0, 0]);
+  } else if (style === 'u_malzor') { // an ash crown (ring of points) round the blade base / head neck, a sun sigil at the pommel
+    const gl = mat(0xffc83a, { metal: true, metalness: 0.5, rough: 0.3 });
+    A(gl, C.tor(0.075, 0.016, 4, 16), [bx, top - 0.06, 0], [Math.PI / 2, 0, 0]); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; A(gl, C.cone(0.02, 0.09, 4), [bx + Math.cos(a) * 0.075, top - 0.01, Math.sin(a) * 0.075]); }
+    A(gl, C.cyl(0.05, 0.05, 0.02, 12), [pm[0], pm[1] - 0.06, 0], [Math.PI / 2, 0, 0]); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; A(gl, C.cone(0.014, 0.04, 4), [pm[0] + Math.cos(a) * 0.065, pm[1] - 0.06 + Math.sin(a) * 0.065, 0], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); }
   } else if (style === 'u_hollowfrost') { // ice shards off the spine/head + a rime band
     const ice = mat(0xd8f8ff, { emissive: 0x6ad8ff, ei: 0.6 });
     for (let i = 0; i < 4; i++) { const y = fx.y0 + fx.len * (0.15 + i * 0.22), k = i % 2 ? 1 : -1, len = 0.16 + (i % 3) * 0.05; A(ice, C.oct(0.035), [bx + k * 0.07, y, 0], [0, 0, -k * 0.9], [0.7, len / 0.07, 0.7]); }
@@ -908,11 +1149,33 @@ export function buildShieldModel(spec, cls = 'fighter', trimC = 0xf2c040) {
   if (h) { const hs = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: h[4], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 })); hs.position.set(h[0], h[1], h[2]); hs.scale.setScalar(h[3]); g.add(hs); }
   return g;
 }
+// ---------- glTF heroes: the same procedural weapons/shields, built standalone and framed for the rig sockets ----------
+// Socket frame (assetpipe/gear/weapons.py): +Y grip -> blade, +Z = edge (bow: string side), origin = the grip in the palm.
+// Returns [{ obj, socket }]; the caller parents obj to the socket bone with an identity transform (after the body merge, so the
+// weapon keeps its own materials, halo and animated parts). Covers every type x tier x rarity, uniques, blue Shardlight and legendaries.
+const GLB_WFRAME = { // scale + grip height (procedural units) per type
+  sword: [0.62, 0.08], greatsword: [0.72, -0.1], greataxe: [0.74, -0.16], mace: [0.66, 0.05], staff: [0.95, 0.75], bow: [0.92, 0.45], blade: [0.62, 0.05] };
+export function glbWeaponParts(look = {}) {
+  const out = [];
+  if (!look.weapon) return out;
+  const wkind = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe' || look.gear?.weapon?.wtype === 'greatsword' || look.gear?.weapon?.wtype === 'greataxe') ? (look.wtype && look.wtype !== 'sword_shield' ? look.wtype : look.gear.weapon.wtype) : look.weapon;
+  const spec = look.gear?.weapon || null, w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, undefined, spec);
+  const [s, gy] = GLB_WFRAME[wkind] || GLB_WFRAME.sword, r = new THREE.Group(); r.name = 'procWeapon';
+  if (wkind === 'bow') { w.rotation.y = -Math.PI / 2; w.position.set(0, -gy * s, -0.06 * s); }
+  else { w.rotation.y = Math.PI / 2; w.position.y = -gy * s; }
+  w.scale.setScalar(s); r.add(w); r.userData.weapon = w;
+  out.push({ obj: r, socket: wkind === 'bow' ? 'sock_handL' : 'sock_handR', kind: 'weapon' });
+  const style = look.style || 'fighter', two = wkind === 'greatsword' || wkind === 'greataxe';
+  const off = look.gear ? ((style === 'fighter' || style === 'cleric') && !two ? look.gear.offhand : null) : null;
+  if (off) { const sh = buildShieldModel(off, style, look.trim ?? 0xf2c040), q = new THREE.Group(); q.name = 'procShield'; sh.rotation.y = Math.PI / 2; sh.scale.setScalar(0.62); sh.position.set(0.05, 0, 0); q.add(sh); out.push({ obj: q, socket: 'sock_shield', fallback: 'sock_handL', kind: 'shield' }); }
+  return out;
+}
 function buildShield(K, parent, spec, ctx) { LP++; try { return buildShield0(K, parent, spec, ctx); } finally { LP--; } }
 function buildShield0(K, parent, spec, ctx) {
   const { trimC, darkLeather, style } = ctx, A = (m, geo, p, r, s, no) => K.add(parent, m, geo, p, r, s, no);
-  const t = Math.max(0, Math.min(4, spec.tier ?? 1)), rar = spec.rarity || 'white', boss = spec.unique ? bossOf(spec) : null;
-  const model = spec.model || (rar === 'orange' ? (style === 'cleric' ? 'raid_emberwarden' : 'raid_scaleguard') : rar === 'blue' && !spec.set ? 'ultra_moonward' : null);
+  const t = Math.max(0, Math.min(8, spec.tier ?? 1)), rar = spec.rarity || 'white', boss = spec.unique ? bossOf(spec) : null;
+  const colo = rar === 'orange' && !/^raid/.test(spec.model || '') && (spec.colo || /^colo/.test(spec.nkey || '') || (spec.lvl || 0) > 40);
+  const model = colo ? (style === 'cleric' ? 'colo_tideguard' : 'colo_gate') : spec.model || (rar === 'orange' ? (style === 'cleric' ? 'raid_emberwarden' : 'raid_scaleguard') : rar === 'blue' && !spec.set ? 'ultra_moonward' : null);
   const iron = mat(0x6a6a74, { metal: true, metalness: 0.35, rough: 0.5 }), brass = mat(0xb08850, { metal: true, metalness: 0.4, rough: 0.45 }), gld = mat(0xffc83a, { metal: true, metalness: 0.45, rough: 0.4 });
   const back = (shape, bow) => { A(mat(0x5a3a22), bentShield(shape, 0.03, 0.0, bow), [0, 0, -0.05], [0, 0, 0], [0.93, 0.93, 1]); for (const y of [0.14, -0.12]) A(darkLeather, C.cyl(0.018, 0.018, 0.4, 6), [0, y, -0.08], [0, 0, Math.PI / 2]); A(darkLeather, C.cap(0.025, 0.1, 6), [0, 0.01, -0.105]); };
   const rimGlow = (shape, bow, m, s = 1.06) => A(m, bentShield(shape, 0.02, 0.0, bow), [0, 0, -0.012], [0, 0, 0], [s, s, 1]); // glowing rim: slightly larger plate behind the face
@@ -936,6 +1199,30 @@ function buildShield0(K, parent, spec, ctx) {
     wyrmHead(A, gld, mat(0x3a2a22, { metal: true }), mat(0xffd040, { emissive: 0xffa020, ei: 2 }), [0, 0.42, 0.05], 1.2, [0, 0, 0], true);
     const em = mat(0xffb547, { emissive: 0xff5a1a, ei: 1.9 }); A(em, C.cyl(0.11, 0.11, 0.04, 18), [0, 0, 0.07], [Math.PI / 2, 0, 0]); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; A(em, C.cone(0.035, 0.14, 4), [Math.cos(a) * 0.17, Math.sin(a) * 0.17, 0.07], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); }
     halo = [0, 0, 0.1, 0.6, 0xff7a2a];
+  } else if (model === 'colo_gate') { // Bulwark of the Sunken Gate: an arena portcullis in gold over living water, laurel crown, trident finial
+    shape = 'tower'; A(mat(0x6ad8ff, { emissive: 0x1a9ae8, ei: 1.1 }), bentShield(shape, 0.05, 0.02, bow)); rimGlow(shape, bow, gld, 1.07);
+    for (let i = -3; i <= 3; i++) A(gld, C.cyl(0.018, 0.018, 0.86, 6), [i * 0.085, 0.04, 0.06]); for (const y of [0.3, 0.0, -0.3]) A(gld, C.cyl(0.016, 0.016, 0.64, 6), [0, y, 0.07], [0, 0, Math.PI / 2]);
+    for (let i = -3; i <= 3; i++) A(gld, C.cone(0.03, 0.08, 4), [i * 0.085, -0.42 + Math.abs(i) * 0.012, 0.06], [Math.PI, 0, 0]);
+    for (let i = 0; i < 6; i++) for (const k of [-1, 1]) A(gld, wleafGeo(), [k * (0.06 + i * 0.05), 0.52 - i * 0.012, 0.04], [0, 0, k * (1.2 + i * 0.12)], 1.1);
+    A(gld, C.cone(0.03, 0.16, 5), [0, 0.66, 0.03]); A(mat(0xfff0b0, { emissive: 0xffc84a, ei: 1.8 }), C.sph(0.06, 12, 10), [0, 0.04, 0.1]); halo = [0, 0.04, 0.12, 0.7, 0xffc84a];
+  } else if (model === 'colo_tideguard') { // Champion's Tideguard: marble round shield, a gold wave rim that curls round, a sun core
+    shape = 'aegis'; bow = 0.16; A(pmetal(0xf4efe4), bentShield(shape, 0.06, 0.03, bow));
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; A(gld, strandGeo([[0, 0, 0], [0.06, 0.02, 0], [0.09, 0.07, 0], [0.06, 0.1, 0], [0.035, 0.075, 0]], 0.025, 0.006, 1, 5, 8), [Math.cos(a) * 0.38, Math.sin(a) * 0.38, 0.02], [0, 0, a]); }
+    A(mat(0x9afcec, { emissive: 0x2ad8c8, ei: 1.3 }), C.tor(0.27, 0.02, 4, 30), [0, 0, 0.05]); const sn = mat(0xfff0b0, { emissive: 0xffc84a, ei: 1.8 }); A(sn, C.cyl(0.11, 0.11, 0.04, 18), [0, 0, 0.07], [Math.PI / 2, 0, 0]); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + 0.2; A(sn, C.cone(0.03, 0.12, 4), [Math.cos(a) * 0.17, Math.sin(a) * 0.17, 0.07], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); }
+    halo = [0, 0, 0.1, 0.65, 0xffc84a];
+  } else if (boss === 'corvane') { // Bastion Hull-Plate: ship-hull planks, iron bands, a porthole of ghost-light, barnacles
+    shape = 'tower'; A(tmat(shieldFaceTex('wood', 0x5a4a3a, null, 0)), bentShield(shape, 0.06, 0.03, bow)); const ir = mat(0x5a6470, { metal: true, metalness: 0.4, rough: 0.5 }); rimGlow(shape, bow, ir, 1.05);
+    for (const y of [0.32, -0.28]) A(ir, C.box(0.66, 0.05, 0.025), [0, y, 0.055]); A(mat(0xb89a5a, { metal: true }), C.tor(0.12, 0.03, 5, 20), [0, 0.02, 0.06]); A(mat(0x9afcf0, { emissive: 0x3ad8d0, ei: 1.0 }), C.cyl(0.1, 0.1, 0.02, 18), [0, 0.02, 0.055], [Math.PI / 2, 0, 0]);
+    for (let i = 0; i < 9; i++) A(mat(0xe8e0d0), C.sph(0.025 + (i % 3) * 0.008, 6, 5), [-0.26 + (i % 3) * 0.04, -0.35 + Math.floor(i / 3) * 0.05, 0.06], [0, 0, 0], [1, 0.7, 1]); halo = [0, 0.02, 0.08, 0.45, 0x7af0e0];
+  } else if (boss === 'veylith') { // Eclipse-Lens Aegis: a dark eclipse disc with a glowing corona and star points
+    shape = 'aegis'; bow = 0.16; A(pmetal(0xdcd8fa), bentShield(shape, 0.06, 0.03, bow)); const gl = mat(0xe8d8a0, { metal: true, metalness: 0.5, rough: 0.3 });
+    A(gl, C.tor(0.4, 0.024, 5, 30)); A(mat(0xf4f0ff, { emissive: 0xb89aff, ei: 1.0 }), C.tor(0.2, 0.025, 5, 26), [0, 0, 0.06]); A(mat(0x1a1430), C.cyl(0.17, 0.17, 0.04, 22), [0, 0, 0.065], [Math.PI / 2, 0, 0]);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; A(mat(0xf4f0ff, { emissive: 0xb89aff, ei: 0.9 }), star4Geo(), [Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0.05], [0, 0, 0], 0.45); } halo = [0, 0, 0.08, 0.5, 0xc8a8ff];
+  } else if (boss === 'malzor') { // Bulwark of the Ember Throne: ash-iron heater, a king's crown along the top, a red-gold sun sigil
+    shape = 'heater'; A(pmetal(0x8a8282), bentShield(shape, 0.06, 0.03, bow)); rimGlow(shape, bow, gld, 1.05);
+    for (let i = 0; i < 7; i++) A(gld, C.cone(0.035, i % 2 ? 0.1 : 0.17, 4), [-0.27 + i * 0.09, 0.44 + (i % 2 ? 0 : 0.03), 0.0]);
+    A(gld, C.cyl(0.12, 0.12, 0.03, 18), [0, 0.0, 0.06], [Math.PI / 2, 0, 0]); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; A(gld, C.cone(0.025, 0.08, 4), [Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0.06], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); }
+    A(mat(0xff5a2a, { emissive: 0xff3a1a, ei: 1.0 }), C.sph(0.06, 10, 8), [0, 0, 0.09], [0, 0, 0], [1, 1, 0.6]); halo = [0, 0, 0.1, 0.45, 0xff6a2a];
   } else if (boss === 'grimmoss') { // Barrow-Lid Aegis: bone rim, stone-lid face with a skull relief, moss
     shape = 'round'; bow = 0.14; A(tmat(paint('barrowlid', 64, 64, (x, w, h) => { x.fillStyle = '#7a7a70'; x.fillRect(0, 0, w, h); const r = rng(9); for (let i = 0; i < 40; i++) { x.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.1)'; x.fillRect(r() * w, r() * h, 6, 3); } x.strokeStyle = 'rgba(30,30,20,0.5)'; x.beginPath(); x.moveTo(0, h * 0.4); x.lineTo(w * 0.4, h * 0.55); x.lineTo(w, h * 0.45); x.stroke(); })), bentShield(shape, 0.06, 0.03, bow));
     const bone = mat(0xeee4cc); A(bone, C.tor(0.34, 0.03, 5, 28)); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; A(bone, C.cone(0.03, 0.12, 5), [Math.cos(a) * 0.4, Math.sin(a) * 0.4, -0.01], [0, 0, a - Math.PI / 2]); } A(bone, C.sph(0.1, 12, 10), [0, 0.02, 0.06], [0, 0, 0], [1, 1.05, 0.6]); for (const k of [-1, 1]) A(mat(0x1a1a10), C.sph(0.025, 6, 5), [k * 0.04, 0.04, 0.115], [0, 0, 0], 1, true);
@@ -950,15 +1237,21 @@ function buildShield0(K, parent, spec, ctx) {
     const fi = mat(0x5a6a7a, { metal: true, metalness: 0.4, rough: 0.45 }); for (let i = -2; i <= 2; i++) A(fi, C.cyl(0.012, 0.012, 0.7 - Math.abs(i) * 0.12, 5), [i * 0.1, -0.02, 0.06]); for (const y of [0.18, -0.12]) A(fi, C.cyl(0.012, 0.012, 0.52, 5), [0, y, 0.065], [0, 0, Math.PI / 2]);
     const ice = mat(0xd8f8ff, { emissive: 0x6ad8ff, ei: 0.6 }); for (const [x, y, a] of [[-0.3, 0.38, 0.6], [0.3, 0.38, -0.6], [0, -0.46, Math.PI]]) A(ice, C.oct(0.04), [x, y, 0], [0, 0, a], [0.7, 2.6, 0.7]); halo = [0, 0.05, 0.08, 0.45, 0x8ae8ff];
   } else { // white tier shapes: Buckler -> Kite -> Heater -> Tower -> Aegis; green adds an emblem + green enamel
-    shape = ['round', 'kite', 'heater', 'tower', 'aegis'].at(Math.min(t, 4)); bow = shape === 'round' || shape === 'aegis' ? 0.15 : 0.11;
+    shape = ['round', 'kite', 'heater', 'tower', 'aegis', 'kite', 'tower', 'round', 'aegis'][t]; bow = shape === 'round' || shape === 'aegis' ? 0.15 : 0.11;
     const green = rar === 'green' || rar === 'blue', emblem = green ? (style === 'cleric' ? 'sun' : 'swords') : null;
-    const kind = t <= 1 ? 'wood' : 'steel', base = t <= 1 ? 0x8a6038 : t === 2 ? 0x9aa4b0 : t === 3 ? 0x4a4e5a : 0xb84a2a;
+    const TP = TIER_PAL[t], kind = t <= 1 ? 'wood' : 'steel', base = TP ? TP.metal : t <= 1 ? 0x8a6038 : t === 2 ? 0x9aa4b0 : t === 3 ? 0x4a4e5a : 0xb84a2a;
     A(tmat(shieldFaceTex(kind, base, emblem, green ? 0xe8e0c8 : trimC), kind === 'wood' ? {} : { metal: true, metalness: 0.3, rough: 0.5 }), bentShield(shape, 0.06, 0.03, bow));
-    const rim = t === 4 ? gld : t >= 2 ? iron : t === 1 ? iron : brass;
+    const rim = TP ? mat(TP.gold, { metal: true, metalness: 0.45, rough: 0.35 }) : t === 4 ? gld : t >= 2 ? iron : t === 1 ? iron : brass;
     if (shape === 'round' || shape === 'aegis') A(rim, C.tor(shape === 'aegis' ? 0.4 : 0.34, 0.024, 5, 30)); else rimGlow(shape, bow, rim, 1.05);
     boss_(green ? mat(0x3ad87a, { metal: true, metalness: 0.3, rough: 0.35 }) : t === 4 ? gld : iron, shape === 'aegis' ? 0.1 : 0.08);
     if (t >= 1 && (shape === 'round' || shape === 'aegis')) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; A(rim, C.sph(0.018, 6, 5), [Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0.05]); }
     if (t === 4) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + 0.39; A(gld, C.cone(0.03, 0.1, 4), [Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0.06], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); }
+    if (TP) { const M_ = { gold: rim, edge: mat(TP.rune, { emissive: TP.rune, ei: 0.8 }), gem: mat(TP.gem, { emissive: TP.gem, ei: 1.0 }), metal: rim }; // Lv36+ shield motifs
+      if (t === 5) for (const k of [-1, 1]) A(rim, wboltGeo(), [k * 0.05, -0.2, 0.06], [0, 0, 0], [k * 1.6, 1.9, 1.4]);
+      else if (t === 6) for (const k of [-1, 1]) for (const y of [0.42, -0.3]) A(rim, strandGeo([[0, 0, 0], [k * 0.08, 0.02, 0], [k * 0.12, -0.05, 0], [k * 0.08, -0.1, 0]], 0.028, 0.008, 1, 5, 8), [k * 0.3, y, 0.02]);
+      else if (t === 7) { A(rim, star4Geo(), [0, 0, 0.06], [0, 0, 0], 2.2); A(M_.edge, C.tor(0.24, 0.012, 4, 28), [0, 0, 0.05], [0, 0, 0], 1, true); }
+      else if (t === 8) { for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; A(rim, C.cone(0.04, i % 2 ? 0.1 : 0.16, 4), [Math.cos(a) * 0.45, Math.sin(a) * 0.45, -0.01], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } A(rim, wflameGeo(), [0, 0.42, 0.0], [0, 0, 0], [2.2, 1.6, 1.2]); }
+      A(M_.gem, C.oct(0.04), [0, 0, 0.11], [0, 0, 0], [1, 1.3, 0.6]); }
     if (green) { const en = mat(0x3ad87a, { metal: true, metalness: 0.25, rough: 0.35 }); if (shape === 'round' || shape === 'aegis') A(en, C.tor(shape === 'aegis' ? 0.37 : 0.31, 0.02, 5, 30), [0, 0, 0.045]); else rimGlow(shape, bow, en, 1.09); } // green enamel rim
   }
   back(shape, bow);
@@ -971,27 +1264,34 @@ export function buildWeapon(type, color = 0xb0b8c0, glow, tier, KK, spec) { LP++
 function buildWeapon0(type, color, glow, tier, KK, spec) {
   const g = new THREE.Group(), K = KK || new Kit();
   const wstyle = weaponStyle(type, spec);
-  tier = wstyle === 'raid' ? 4 : wstyle?.startsWith('ultra_') ? Math.max(3, tier ?? 3) : tier ?? weaponTier(color, glow);
+  tier = wstyle === 'raid' ? 4 : wstyle === 'colo' ? 8 : wstyle?.startsWith('ultra_') ? Math.max(3, tier ?? 3) : tier ?? (spec?.tier != null ? spec.tier : weaponTier(color, glow));
+  tier = Math.max(0, Math.min(8, tier | 0));
+  const TP = TIER_PAL[tier];
+  if (TP) color = TP.metal; // Lv36+ tiers: the metal colour belongs to the tier
+  const tg = tierG(tier);
   let metal = glow ? mat(color, { metal: true, emissive: glow, ei: 0.55 }) : mat(color, { metal: true });
-  let edge = mat(lighten(color, 0.45), { metal: true, rough: 0.2, ...(glow ? { emissive: glow, ei: 0.9 } : {}) });
-  let gold = mat(tier >= 3 ? 0xffd25a : 0xd4a440, { metal: true, rough: 0.25 });
-  let wood = mat(tier >= 2 ? 0x4a2a1a : 0x6d4c2f), leather = mat(0x4a2e1c);
-  const gemC = glow || [0x4ac8ff, 0x4ac8ff, 0x3ad87a, 0xb04aff, 0xff5a3a, 0x3ac0ff, 0x2ad88a, 0xa07aff, 0xffd84a].at(Math.min(tier, 8));
-  let gem = mat(gemC, { emissive: gemC, ei: glow ? 1.6 : 0.7 });
+  let edge = mat(lighten(color, 0.45), { metal: true, rough: 0.2, ...(glow ? { emissive: glow, ei: 0.9 } : TP ? { emissive: TP.rune, ei: 0.7 } : {}) });
+  let gold = mat(TP ? TP.gold : tier >= 3 ? 0xffd25a : 0xd4a440, { metal: true, rough: 0.25 });
+  let wood = mat(TP ? TP.wood : tier >= 2 ? 0x4a2a1a : 0x6d4c2f), leather = mat(tier >= 6 ? 0x2a1a24 : 0x4a2e1c);
+  const gemC = glow || TP?.gem || [0x4ac8ff, 0x4ac8ff, 0x3ad87a, 0xb04aff, 0xff5a3a].at(Math.min(tier, 4));
+  let gem = mat(gemC, { emissive: gemC, ei: glow ? 1.6 : TP ? 1.0 : 0.7 });
   const A = (m, geo, p, r, s, no) => K.add(g, m, geo, p, r, s, no);
   let fx = { y0: 0.25, len: 1.0, r: 0.1 };
   if (wstyle === 'green') { metal = mat(mix(color, 0x3ad87a, 0.1), { metal: true }); edge = mat(lighten(mix(color, 0x3ad87a, 0.1), 0.45), { metal: true, rough: 0.2 }); }
-  const sfx = wstyle && (wstyle === 'raid' || wstyle.startsWith('ultra_')) ? specialWeapon(wstyle, type, tier, A, { metal, edge, gold, wood, leather, gem }) : null;
+  const spins = []; // animated sub-parts (pivots): spinning rings, orbiting shards, bobbing bubbles
+  const X = { pv: (p) => { const o = pivot(p[0], p[1], p[2]); g.add(o); return { p: o, A: (m, geo, pp, r, s, no) => K.add(o, m, geo, pp, r, s, no) }; }, spin: (o, ax, v) => spins.push({ o, ax, v, k: 0 }), bob: (o, a, v) => spins.push({ o, a, v, k: 1, y: o.position.y }) };
+  const M0 = { metal, edge, gold, wood, leather, gem };
+  const sfx = wstyle === 'blue' ? shardlight(type, tier, A, M0, X) : wstyle === 'colo' ? coloWeapon(type, A, M0, X) : wstyle && (wstyle === 'raid' || wstyle.startsWith('ultra_')) ? specialWeapon(wstyle, type, tier, A, M0) : null;
   if (wstyle?.startsWith('u_')) ({ metal, edge, gold, wood, gem } = uniqueMats(wstyle, { metal, edge, gold, wood, leather, gem }));
   if (sfx) fx = sfx;
   else if (type === 'sword') {
-    const L = 0.95 + tier * 0.06, W = 0.055 + tier * 0.006;
-    const bl = shapeGeo(`sw${tier}`, (s) => { s.moveTo(-W, 0); s.lineTo(W, 0); if (tier >= 3) { s.lineTo(W * 1.25, L * 0.55); s.lineTo(W * 0.85, L * 0.75); } s.lineTo(W * 0.9, L); s.lineTo(0, L + 0.17); s.lineTo(-W * 0.9, L); if (tier >= 3) { s.lineTo(-W * 0.85, L * 0.75); s.lineTo(-W * 1.25, L * 0.55); } s.closePath(); }, 0.02, 0.014);
+    const L = 0.95 + tg * 0.06, W = 0.055 + tg * 0.006;
+    const bl = tier >= 5 ? hiBlade('sw', L, W, tier) : shapeGeo(`sw${tier}`, (s) => { s.moveTo(-W, 0); s.lineTo(W, 0); if (tier >= 3) { s.lineTo(W * 1.25, L * 0.55); s.lineTo(W * 0.85, L * 0.75); } s.lineTo(W * 0.9, L); s.lineTo(0, L + 0.17); s.lineTo(-W * 0.9, L); if (tier >= 3) { s.lineTo(-W * 0.85, L * 0.75); s.lineTo(-W * 1.25, L * 0.55); } s.closePath(); }, 0.02, 0.014);
     A(metal, bl, [0, 0.24, 0]);
     A(edge, C.box(0.016, L * 0.82, 0.05), [0, 0.24 + L * 0.44, 0]); // fuller / rune line
     if (tier >= 2) A(gem, C.oct(0.035), [0, 0.32, 0.025], [0, 0, 0], [1, 1.4, 0.5]);
     // crossguard
-    const gw = 0.2 + tier * 0.03;
+    const gw = 0.2 + tg * 0.03;
     const guard = shapeGeo(`gd${tier}`, (s) => { s.moveTo(-gw, 0.02); s.quadraticCurveTo(-gw * 0.6, -0.03, 0, -0.03); s.quadraticCurveTo(gw * 0.6, -0.03, gw, 0.02); s.quadraticCurveTo(gw + 0.03, (tier >= 2 ? 0.12 : 0.06), gw * 0.85, (tier >= 2 ? 0.1 : 0.05)); s.quadraticCurveTo(gw * 0.5, 0.04, 0, 0.05); s.quadraticCurveTo(-gw * 0.5, 0.04, -gw * 0.85, (tier >= 2 ? 0.1 : 0.05)); s.quadraticCurveTo(-gw - 0.03, (tier >= 2 ? 0.12 : 0.06), -gw, 0.02); }, 0.07, 0.015);
     A(gold, guard, [0, 0.2, 0]);
     A(gem, C.sph(0.035, 10, 8), [0, 0.22, 0.045], [0, 0, 0], [1, 1, 0.6]);
@@ -999,6 +1299,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     for (let i = 0; i < 4; i++) A(gold, C.tor(0.036, 0.007, 4, 12), [0, 0.0 + i * 0.055, 0], [Math.PI / 2, 0, 0]);
     A(gold, C.sph(0.05, 12, 10), [0, -0.06, 0]);
     if (tier >= 1) A(gem, C.sph(0.025, 8, 6), [0, -0.06, 0.04]);
+    if (tier >= 5) { hiGuard(A, { gold, metal, gem }, tier, 0.2, 1, gw, L); hiPommel(A, { gold, gem }, tier, [0, -0.12, 0]); }
     fx = { y0: 0.3, len: L, r: 0.07 };
   } else if (type === 'mace') {
     A(wood, C.cyl(0.032, 0.042, 0.85, 10), [0, 0.35, 0]);
@@ -1011,10 +1312,11 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     for (let i = 0; i < nf; i++) { const a = i / nf * Math.PI * 2; const fl = shapeGeo(`fl${tier}`, (s) => { s.moveTo(0, -0.14); s.quadraticCurveTo(0.1 + tier * 0.012, -0.05, 0.08 + tier * 0.015, 0.06); s.lineTo(0.02, 0.16); s.lineTo(0, 0.16); s.closePath(); }, 0.03, 0.008); A(tier >= 3 ? gold : metal, fl, [Math.cos(a) * 0.08, 0.88, Math.sin(a) * 0.08], [0, -a, 0]); }
     A(gold, C.cone(0.05, 0.16, 8), [0, 1.07, 0]);
     if (tier >= 2) { A(gem, C.oct(0.05), [0, 1.18, 0], [0, 0, 0], [1, 1.5, 1]); A(gold, C.tor(0.2, 0.012, 4, 24), [0, 0.88, 0], [Math.PI / 2, 0, 0]); }
+    if (tier >= 5) hiHead(A, { gold, edge, gem }, tier, [0, 0.88, 0], 0.15);
     if (tier >= 3) for (const s of [-1, 1]) { const wg = shapeGeo('mw', (sh) => { sh.moveTo(0, 0); sh.quadraticCurveTo(0.1, 0.12, 0.26, 0.18); sh.quadraticCurveTo(0.18, 0.08, 0.22, 0.04); sh.quadraticCurveTo(0.12, 0.02, 0.18, -0.06); sh.quadraticCurveTo(0.08, -0.04, 0, 0); }, 0.015, 0.006); A(gold, wg, [s * 0.14, 0.92, 0], [0, s < 0 ? Math.PI : 0, 0]); }
     fx = { y0: 0.75, len: 0.4, r: 0.22 };
   } else if (type === 'bow') {
-    const reach = 0.62 + tier * 0.03, cur = 0.12 + tier * 0.02;
+    const reach = 0.62 + tg * 0.03, cur = 0.12 + tg * 0.02;
     const limb = (s) => strandGeo([[0, 0, 0], [-0.1, s * 0.25, 0], [-0.12, s * reach * 0.75, 0], [-0.04 + cur * 0.4, s * reach, 0], [cur * 0.6, s * (reach + 0.04), 0]], 0.04, 0.016, 0.7, 6, 12);
     // bow lies in the x/y plane with grip at origin; x>0 toward the string
     A(wood, limb(1), [-0.06, 0.45, 0]); A(wood, limb(-1), [-0.06, 0.45, 0]);
@@ -1023,7 +1325,8 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     if (tier >= 2) for (const s of [-1, 1]) { const bl = shapeGeo('bb', (sh) => { sh.moveTo(0, 0); sh.quadraticCurveTo(-0.08, 0.1, -0.05, 0.24); sh.quadraticCurveTo(-0.02, 0.12, 0.03, 0.02); sh.closePath(); }, 0.015, 0.006); A(tier >= 3 ? gold : metal, bl, [-0.17, 0.45 + s * 0.25, 0], [0, 0, s > 0 ? 0 : Math.PI], [1, 1, 1]); }
     if (tier >= 1) A(gem, C.oct(0.04), [-0.1, 0.45, 0], [0, 0, 0], [1, 1.4, 1]);
     const sx = -0.06 + cur * 0.6, sl = (reach + 0.04) * 2;
-    A(mat(0xf2ecd8), C.cyl(0.005, 0.005, sl, 4), [sx, 0.45, 0], [0, 0, 0], 1, true);
+    A(tier >= 5 ? edge : mat(0xf2ecd8), C.cyl(0.005, 0.005, sl, 4), [sx, 0.45, 0], [0, 0, 0], 1, true);
+    if (tier >= 5) hiBow(A, { gold, metal, edge, gem }, tier, reach, cur);
     fx = { y0: -0.1, len: 1.1, r: 0.08 };
   } else if (type === 'staff') {
     const sh = strandGeo([[0, -0.1, 0], [0.012, 0.4, 0.01], [-0.01, 0.9, -0.01], [0, 1.45, 0]], 0.045, 0.03, 1, 7, 10, tier >= 2 ? 10 : 0);
@@ -1031,39 +1334,44 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     A(gold, C.cone(0.045, 0.1, 8), [0, -0.14, 0], [Math.PI, 0, 0]);
     for (let i = 0; i < 2 + Math.min(tier, 2); i++) A(gold, C.tor(0.045, 0.01, 4, 12), [0, 0.15 + i * 0.32, 0], [Math.PI / 2, 0, 0]);
     // head: curled prongs cradling an orb
-    const np = tier >= 2 ? 4 : 3, oy = 1.62 + tier * 0.02;
+    const np = tier >= 2 ? 4 : 3, oy = 1.62 + tg * 0.02;
     for (let i = 0; i < np; i++) { const a = i / np * Math.PI * 2; const pr = strandGeo([[0, 0, 0], [0.08, 0.1, 0], [0.13, 0.22, 0], [0.08, 0.34, 0], [0.03, 0.36, 0]], 0.028, 0.008, 1, 5, 8); A(tier >= 3 ? gold : wood, pr, [0, 1.42, 0], [0, a, 0]); }
     A(gold, C.cyl(0.05, 0.035, 0.08, 10), [0, 1.42, 0]);
     const orbC = glow || color;
     if (wstyle === 'u_grimmoss') { const bone = mat(0xeee4cc); A(bone, C.sph(0.11, 12, 10), [0, oy, 0], [0, 0, 0], [1, 1.05, 1.1]); A(bone, C.cyl(0.07, 0.06, 0.07, 8), [0, oy - 0.09, 0.03]); for (const k of [-1, 1]) A(mat(0x5aff2a, { emissive: 0x5aff2a, ei: 1.0 }), C.sph(0.03, 6, 5), [k * 0.045, oy + 0.01, 0.09], [0, 0, 0], 1, true); }
     else if (wstyle === 'u_vulkra') { const br = mat(0xb87a3a, { metal: true, metalness: 0.4, rough: 0.45 }); A(mat(0x5a5058, { metal: true, metalness: 0.3, rough: 0.6 }), lathe([[0.04, -0.06], [0.12, -0.02], [0.14, 0.06], [0.12, 0.07]], 12), [0, oy - 0.04, 0]); A(br, C.tor(0.135, 0.018, 4, 14), [0, oy + 0.03, 0], [Math.PI / 2, 0, 0]); A(mat(0xffb547, { emissive: 0xff7a2a, ei: 1.0 }), C.cyl(0.11, 0.11, 0.02, 12), [0, oy + 0.05, 0]); }
     else if (wstyle === 'u_hollowfrost') { A(mat(0xd8f8ff, { emissive: 0x6ad8ff, ei: 0.8 }), C.oct(0.07), [0, oy + 0.06, 0], [0, 0.4, 0], [0.9, 2.8, 0.9]); }
-    else A(mat(orbC, { emissive: orbC, ei: 1.6, rough: 0.15 }), C.ico(0.1 + tier * 0.01, 2), [0, oy, 0]);
+    else if (wstyle === 'u_corvane') { for (const k of [-1, 0, 1]) A(gold, C.cone(0.03, k ? 0.2 : 0.26, 5), [k * 0.09, oy + 0.08 + (k ? 0 : 0.03), 0]); A(gold, C.tor(0.09, 0.016, 4, 12, Math.PI), [0, oy - 0.02, 0], [0, 0, Math.PI]); A(gold, lathe([[0.01, 0.08], [0.05, 0.06], [0.07, -0.02], [0.08, -0.06]], 12), [0, oy - 0.18, 0]); A(mat(0x9afcf0, { emissive: 0x3ad8d0, ei: 1.0 }), C.sph(0.03, 8, 6), [0, oy - 0.25, 0]); } // Trident of the Deep Bell
+    else if (wstyle === 'u_veylith') { A(gold, C.tor(0.13, 0.014, 4, 26), [0, oy, 0], [Math.PI / 2 - 0.2, 0, 0]); A(mat(0xd8e8ff, { emissive: 0x9a7aff, ei: 0.6, opacity: 0.75 }), C.cyl(0.12, 0.12, 0.015, 20), [0, oy, 0], [Math.PI / 2 - 0.2, 0, 0]); A(mat(0xf4f0ff, { emissive: 0xb89aff, ei: 1.0 }), star4Geo(), [0, oy, 0.03], [0, 0, 0], 0.8); } // star lens
+    else if (wstyle === 'u_malzor') { A(gold, C.cyl(0.11, 0.09, 0.07, 10, true), [0, oy - 0.06, 0]); for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; A(gold, C.cone(0.025, i % 2 ? 0.1 : 0.15, 4), [Math.cos(a) * 0.1, oy + 0.03, Math.sin(a) * 0.1]); } A(mat(0xffd0a0, { emissive: 0xff4a1a, ei: 1.0 }), C.ico(0.08, 1), [0, oy + 0.02, 0]); } // crown cradling a stolen sun
+    else { A(mat(TP ? TP.gem : orbC, { emissive: TP ? TP.rune : orbC, ei: 1.6, rough: 0.15 }), C.ico(0.1 + tg * 0.01, 2), [0, oy, 0]); if (tier >= 5) hiHead(A, { gold, edge, gem }, tier, [0, oy, 0], 0.13); }
     if (tier >= 2) { A(gold, C.tor(0.17, 0.01, 4, 24), [0, oy, 0], [Math.PI / 2, 0.4, 0]); }
     if (tier >= 3) for (const s of [-1, 1]) { const wg = shapeGeo('sw2', (q) => { q.moveTo(0, 0); q.quadraticCurveTo(0.12, 0.08, 0.3, 0.22); q.quadraticCurveTo(0.2, 0.1, 0.26, 0.06); q.quadraticCurveTo(0.14, 0.04, 0.2, -0.04); q.quadraticCurveTo(0.08, -0.02, 0, 0); }, 0.015, 0.006); A(gold, wg, [s * 0.05, 1.36, 0], [0, s < 0 ? Math.PI : 0, 0]); }
     fx = { y0: oy - 0.15, len: 0.3, r: 0.18 };
   } else if (type === 'greatsword') { // two-handed: long grip, ricasso, wide guard
-    const L = 1.4 + tier * 0.08, W = 0.085 + tier * 0.008, y0 = 0.2;
-    const bl = shapeGeo(`gs${tier}`, (q) => { q.moveTo(-W * 0.7, 0); q.lineTo(W * 0.7, 0); q.lineTo(W * 0.7, 0.14); q.lineTo(W, 0.2); if (tier >= 2) { q.lineTo(W * 1.15, L * 0.45); q.lineTo(W * 0.9, L * 0.55); } q.lineTo(W * 0.95, L); q.lineTo(0, L + 0.22); q.lineTo(-W * 0.95, L); if (tier >= 2) { q.lineTo(-W * 0.9, L * 0.55); q.lineTo(-W * 1.15, L * 0.45); } q.lineTo(-W, 0.2); q.lineTo(-W * 0.7, 0.14); q.closePath(); }, 0.024, 0.016);
+    const L = 1.4 + tg * 0.08, W = 0.085 + tg * 0.008, y0 = 0.2;
+    const bl = tier >= 5 ? hiBlade('gs', L, W, tier, 0.22) : shapeGeo(`gs${tier}`, (q) => { q.moveTo(-W * 0.7, 0); q.lineTo(W * 0.7, 0); q.lineTo(W * 0.7, 0.14); q.lineTo(W, 0.2); if (tier >= 2) { q.lineTo(W * 1.15, L * 0.45); q.lineTo(W * 0.9, L * 0.55); } q.lineTo(W * 0.95, L); q.lineTo(0, L + 0.22); q.lineTo(-W * 0.95, L); if (tier >= 2) { q.lineTo(-W * 0.9, L * 0.55); q.lineTo(-W * 1.15, L * 0.45); } q.lineTo(-W, 0.2); q.lineTo(-W * 0.7, 0.14); q.closePath(); }, 0.024, 0.016);
     A(metal, bl, [0, y0, 0]);
     A(edge, C.box(0.02, L * 0.78, 0.055), [0, y0 + 0.2 + L * 0.39, 0]);
     if (tier >= 1) A(gem, C.oct(0.04), [0, y0 + 0.09, 0.024], [0, 0, 0], [1, 1.5, 0.5]);
-    const gw = 0.26 + tier * 0.04;
+    const gw = 0.26 + tg * 0.04;
     A(gold, shapeGeo(`gg${tier}`, (q) => { q.moveTo(-gw, 0.0); q.quadraticCurveTo(-gw * 0.5, -0.05, 0, -0.04); q.quadraticCurveTo(gw * 0.5, -0.05, gw, 0.0); q.quadraticCurveTo(gw + 0.05, tier >= 2 ? 0.16 : 0.08, gw * 0.8, tier >= 2 ? 0.12 : 0.06); q.quadraticCurveTo(gw * 0.4, 0.04, 0, 0.06); q.quadraticCurveTo(-gw * 0.4, 0.04, -gw * 0.8, tier >= 2 ? 0.12 : 0.06); q.quadraticCurveTo(-gw - 0.05, tier >= 2 ? 0.16 : 0.08, -gw, 0.0); }, 0.08, 0.016), [0, y0 - 0.02, 0]);
     A(leather, C.cyl(0.034, 0.038, 0.42, 10), [0, -0.06, 0]);
     for (let i = 0; i < 6; i++) A(gold, C.tor(0.037, 0.006, 4, 10), [0, -0.24 + i * 0.07, 0], [Math.PI / 2, 0, 0]);
     A(gold, C.sph(0.06, 12, 10), [0, -0.3, 0], [0, 0, 0], [1, 1.2, 1]); if (tier >= 2) A(gem, C.sph(0.03, 8, 6), [0, -0.3, 0.05]);
+    if (tier >= 5) { hiGuard(A, { gold, metal, gem }, tier, y0 - 0.02, 1.3, gw, L); hiPommel(A, { gold, gem }, tier, [0, -0.38, 0]); }
     fx = { y0: y0 + 0.2, len: L, r: 0.09 };
   } else if (type === 'greataxe') { // two-handed double-bit axe
-    const H = 1.05 + tier * 0.04, bw = 0.3 + tier * 0.03;
+    const H = 1.05 + tg * 0.04, bw = 0.3 + tg * 0.03;
     A(wood, strandGeo([[0, -0.4, 0], [0.01, 0.2, 0], [0, H + 0.15, 0]], 0.04, 0.034, 1, 8, 4), [0, 0, 0]);
     for (const y of [-0.2, -0.05, 0.3, H - 0.2]) A(gold, C.tor(0.045, 0.01, 4, 12), [0, y, 0], [Math.PI / 2, 0, 0]);
     A(leather, C.cyl(0.046, 0.046, 0.3, 10), [0, -0.12, 0]); A(gold, C.cone(0.05, 0.12, 8), [0, -0.46, 0], [Math.PI, 0, 0]);
-    const bit = shapeGeo(`ax${tier}`, (q) => { q.moveTo(0, 0.07); q.quadraticCurveTo(bw * 0.5, 0.1, bw * 0.85, 0.24 + tier * 0.02); q.quadraticCurveTo(bw * 1.05, 0.0, bw * 0.85, -0.24 - tier * 0.02); q.quadraticCurveTo(bw * 0.5, -0.1, 0, -0.07); q.closePath(); }, 0.03, 0.012, 12);
-    for (const s of [-1, 1]) { A(metal, bit, [s * 0.03, H, 0], [0, s > 0 ? 0 : Math.PI, 0]); A(edge, shapeGeo(`axe${tier}`, (q) => { q.moveTo(bw * 0.8, 0.24 + tier * 0.02); q.quadraticCurveTo(bw * 1.05, 0.0, bw * 0.8, -0.24 - tier * 0.02); q.lineTo(bw * 0.86, -0.2); q.quadraticCurveTo(bw * 0.98, 0, bw * 0.86, 0.2); q.closePath(); }, 0.034, 0.004, 12), [s * 0.03, H, 0], [0, s > 0 ? 0 : Math.PI, 0]); }
+    const bit = tier >= 5 ? hiAxeBit(bw, tier) : shapeGeo(`ax${tier}`, (q) => { q.moveTo(0, 0.07); q.quadraticCurveTo(bw * 0.5, 0.1, bw * 0.85, 0.24 + tier * 0.02); q.quadraticCurveTo(bw * 1.05, 0.0, bw * 0.85, -0.24 - tier * 0.02); q.quadraticCurveTo(bw * 0.5, -0.1, 0, -0.07); q.closePath(); }, 0.03, 0.012, 12);
+    for (const s of [-1, 1]) { A(metal, bit, [s * 0.03, H, 0], [0, s > 0 ? 0 : Math.PI, 0]); if (tier < 5) A(edge, shapeGeo(`axe${tier}`, (q) => { q.moveTo(bw * 0.8, 0.24 + tier * 0.02); q.quadraticCurveTo(bw * 1.05, 0.0, bw * 0.8, -0.24 - tier * 0.02); q.lineTo(bw * 0.86, -0.2); q.quadraticCurveTo(bw * 0.98, 0, bw * 0.86, 0.2); q.closePath(); }, 0.034, 0.004, 12), [s * 0.03, H, 0], [0, s > 0 ? 0 : Math.PI, 0]); }
     A(gold, C.cyl(0.06, 0.06, 0.2, 10), [0, H, 0]); A(metal, C.cone(0.04, 0.22 + tier * 0.04, 8), [0, H + 0.2, 0]);
     if (tier >= 1) A(gem, C.oct(0.045), [0, H, 0.05], [0, 0, 0], [1, 1.3, 0.6]);
     if (tier >= 3) for (const s of [-1, 1]) A(gold, C.cone(0.025, 0.14, 6), [s * 0.08, H + 0.12, 0], [0, 0, -s * 0.6]);
+    if (tier >= 5) { hiHead(A, { gold, edge, gem }, tier, [0, H + 0.02, 0.0], 0.08); hiPommel(A, { gold, gem }, tier, [0, -0.5, 0]); }
     fx = { y0: H - 0.25, len: 0.5, r: bw * 0.8 };
   } else if (type === 'blade') {
     A(metal, C.box(0.08, 0.8, 0.025), [0, 0.5, 0]);
@@ -1074,6 +1382,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   if (wstyle === 'green') greenAccent(type, A);
   if (!KK) K.bake();
   g.userData.fx = fx; g.userData.style = sfx || wstyle?.startsWith('u_') ? wstyle : wstyle === 'green' ? 'green' : null; g.userData.tier = tier; g.userData.detail = KK ? [] : K.detail;
+  if (!sfx && (wstyle === 'blue' || wstyle === 'colo')) g.userData.style = null; // type without a family model: plain base
   const sg = styleGlow(g.userData.style);
   if (sg) { // every glow area gets a halo sprite so it reads without bloom (WEAPON-ART: unique 0.6/0.45, blue/orange stronger)
     const h = fx.halo || [type === 'bow' ? -0.1 : 0, fx.y0 + fx.len * 0.5, 0, 0.6], uq = wstyle.startsWith('u_');
@@ -1082,6 +1391,16 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   } else if (glow && (type === 'staff' || type === 'greataxe' || tier >= 2)) { // soft halo on the business end
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
     halo.position.set(type === 'bow' ? -0.1 : 0, fx.y0 + fx.len * (type === 'staff' ? 0.5 : 0.55), 0); halo.scale.setScalar(type === 'staff' ? 0.7 : 0.45); g.add(halo); g.userData.halo = halo;
+  }
+  // animation: spinning/orbiting pivots + a breathing halo for legendaries (1.5 s pulse, WEAPON-ART vein pulse). Driven by the halo's
+  // onBeforeRender so it runs wherever the weapon is shown (procedural hero, glTF hero socket, gallery, previews); animate() also calls tick.
+  const st = g.userData.style, halo = g.userData.halo, pulse = st === 'raid' || st === 'colo', veins = st === 'raid' && !KK ? veinMat(0x241818, 0xff5a1a) : null;
+  if (spins.length || pulse) {
+    const op = halo?.material.opacity ?? 0, sc = halo?.scale.x ?? 1; let last = -1;
+    g.userData.tick = (t) => { if (t === last) return; last = t;
+      for (const s of spins) { if (s.k) s.o.position.y = s.y + Math.sin(t * s.v) * s.a; else s.o.rotation[s.ax] = t * s.v; }
+      if (pulse && halo) { const k = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 / 1.5); halo.material.opacity = op * (0.7 + 0.45 * k); halo.scale.setScalar(sc * (0.92 + 0.14 * k)); if (veins) veins.emissiveIntensity = 1.2 + 0.8 * k; } };
+    if (halo) halo.onBeforeRender = () => g.userData.tick(Math.round(performance.now() / 16) * 0.016);
   }
   return g;
 }
@@ -2055,7 +2374,7 @@ export function buildHumanoid(look) {
   if (look.weapon) {
     const wspec = look.gear?.weapon || null;
     const w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, look.monster ? undefined : K, wspec);
-    const wst = w.userData.style, autoGlow = !look.weaponGlow && (wst === 'raid' ? 0xff7a2a : wst?.startsWith('ultra_') ? 0x8ad8ff : null);
+    const wst = w.userData.style, autoGlow = !look.weaponGlow && (wst === 'raid' ? 0xff7a2a : wst === 'colo' ? 0xffc84a : wst?.startsWith('ultra_') || wst === 'blue' ? 0x8ad8ff : null);
     if (look.weapon === 'bow') { w.rotation.set(0, Math.PI / 2, 0); parts.foreL.add(w); w.position.set(0, -0.33, 0.05); }
     else {
       // idle grips: sword rests angled down-forward-outward so the blade reads; staff is gripped low and held out from the sleeve
@@ -2067,9 +2386,9 @@ export function buildHumanoid(look) {
     }
     parts.weapon = w;
     if (look.weaponGlow || autoGlow) {
-      const n = wst === 'raid' ? 24 : wst?.startsWith('ultra_') ? 12 : 26, geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3);
+      const hot = wst === 'raid' || wst === 'colo', n = hot ? 24 : wst?.startsWith('ultra_') || wst === 'blue' ? 12 : 26, geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3);
       geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: look.weaponGlow || autoGlow, map: wst === 'raid' ? glowSprite() : sparkleSprite(), size: wst === 'raid' ? 0.18 : 0.3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: look.weaponGlow || autoGlow, map: hot ? glowSprite() : sparkleSprite(), size: hot ? 0.18 : 0.3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       pts.userData.seed = Math.random() * 10; pts.userData.fx = w.userData.fx; pts.frustumCulled = false; w.add(pts); parts.fx = pts;
     }
   }
