@@ -1480,7 +1480,7 @@ function levelCheck() {
     track('levelup', { level: s.level, cls: s.cls });
   }
   if (s.level >= D.LEVEL_CAP) s.xp = 0;
-  if (leveled) { syncRank(); if (PVPM && PVPM.b !== bracketOf(s.level)) { endMatch('bracket'); startMatch(); } }
+  if (leveled) { syncRank(); try { G.companions?.relevel?.(); } catch (e) { console.warn('relevel', e); } if (PVPM && PVPM.b !== bracketOf(s.level)) { endMatch('bracket'); startMatch(); } }
   if (leveled && G.p) {
     G.recalc(); G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp;
     pillar(G.p.pos, 0xffd84a, 8); burst(G.p.pos, 0xffd84a, 24, 7, 1);
