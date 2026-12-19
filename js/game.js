@@ -30,11 +30,21 @@ G.store = loadStore();
 // Any hero that enters the game (local list, cloud copy, transfer import) is normalised: bag padded to D.BAG_SIZE, storage to 48.
 G.normalizeChar = (s) => {
   if (!s || typeof s !== 'object') return s;
+  // very old / hand-edited / partially synced saves: make sure every container the game reads exists
+  if (!D.CLASSES[s.cls]) s.cls = 'fighter';
+  s.level = Math.max(1, Math.floor(+s.level || 1)); s.xp = Math.max(0, +s.xp || 0); s.gold = Math.max(0, Math.floor(+s.gold || 0));
+  if (!s.quests || typeof s.quests !== 'object') s.quests = { active: {}, done: {} };
+  s.quests.active ||= {}; s.quests.done ||= {};
+  if (!Array.isArray(s.discovered)) s.discovered = ['town'];
+  if (!s.discovered.includes('town')) s.discovered.unshift('town');
+  if (!s.equip || typeof s.equip !== 'object') s.equip = {};
+  for (const k of ['weapon', 'offhand', 'helmet', 'top', 'pants', 'boots', 'necklace', 'earring', 'ring1', 'ring2']) if (!(k in s.equip)) s.equip[k] = null;
+  if (!s.bossTimers || typeof s.bossTimers !== 'object') s.bossTimers = {};
+  s.kills ||= 0; s.deaths ||= 0; s.name = String(s.name || 'Hero'); s.id ||= uid();
   if (!Array.isArray(s.bag)) s.bag = [];
   while (s.bag.length < D.BAG_SIZE) s.bag.push(null);
   if (!Array.isArray(s.storage)) s.storage = [];
   while (s.storage.length < 48) s.storage.push(null);
-  if (s.equip && !('offhand' in s.equip)) s.equip.offhand = null;
   if (!s.focus) s.focus = 'balanced';
   sweepPouch(s);
   return s;
