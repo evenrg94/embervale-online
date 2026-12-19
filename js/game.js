@@ -2598,16 +2598,18 @@ function apPickTarget(filler) { // filler (owner 12-19): quest hunt area has no 
   const p = G.p, A = AP.anchor, R = AP.radius || G.settings.autoRadius, lv = G.s.level, qk = questMobKeys(), F = AP.focus;
   let best = null, bs = 1e9;
   for (const e of G.ents) {
-    if (e.kind !== 'mob' || e.dead || (!e.mesh.visible && !AP.dungeon) || e.returning) continue;
+    const encM = AP.enc && e.enc; // quest encounter monster (marching ones are flagged returning)
+    if (e.kind !== 'mob' || e.dead || (!e.mesh.visible && !AP.dungeon) || (e.returning && !encM)) continue;
+    if (AP.leash && Math.hypot(e.pos.x - A.x, e.pos.z - A.z) > AP.leash) continue; // survival ring: don't chase out of it
     if (AP.black?.get(e) > AP.gt) continue; // unreachable recently
     const attacking = e.target === 'player';
     if (AP.mode === 'quest') { // quest-first: objective monsters, or attackers that won't let go
-      const obj = !F || F.has(e.key);
+      const obj = !F || F.has(e.key) || encM;
       if (attacking ? !(AP.fightBack || (!AP.fightOnly && dist2(e.pos, p.pos) < 4) || (!AP.fightOnly && obj)) : (AP.fightOnly || (!obj && !filler))) continue;
     }
     if (!attacking) {
       if (AP.fightOnly) continue;
-      const focus = F && F.has(e.key);
+      const focus = (F && F.has(e.key)) || encM;
       // owner (12-12): dungeon hunting also takes on the dungeon boss (still last: after the trash, see the score below) unless it's > 5 levels above
       // only when the hero is close in level (≤ 2 above) and carries some HP potions, so auto-play doesn't feed itself to the boss
       const dBoss = AP.dungeon && e.boss && AP.mode === 'hunt' && e.lvl <= lv + 2 && potCount('hp') >= 3;
@@ -2617,7 +2619,7 @@ function apPickTarget(filler) { // filler (owner 12-19): quest hunt area has no 
     } else if (dist2(e.pos, p.pos) > R) continue;
     const sc = dist2(e.pos, p.pos) + Math.max(0, 2 - G.clearanceAt(e.pos.x, e.pos.z)) * 8 /* monsters hugging walls/props last */
       + (AP.dungeon ? Math.abs(roomOf(e.pos.x, e.pos.z) - roomOf(p.pos.x, p.pos.z)) * 25 : 0) /* dungeons: same room first, then the next rooms */
-      + (AP.dungeon && e.boss && !attacking && !F?.has(e.key) ? 1e6 : 0) - (attacking ? 1000 : 0) - (F?.has(e.key) ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
+      + (AP.dungeon && e.boss && !attacking && !F?.has(e.key) ? 1e6 : 0) - (attacking ? 1000 : 0) - (F?.has(e.key) || encM ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
     if (sc < bs) { bs = sc; best = e; }
   }
   return best;
@@ -2691,10 +2693,11 @@ function updateAutoPlay(dt) {
   let t = G.target && hostile(G.target) && G.target.kind === 'mob' ? G.target : null;
   if (quest && t && t !== AP.pick) t = null; // quest-first: only targets the picker chose
   if (t && !AP.dungeon && t.target !== 'player' && Math.hypot(t.pos.x - A.x, t.pos.z - A.z) > G.settings.autoRadius + 8) t = null; // don't chase out of the area
+  if (t && AP.leash && Math.hypot(t.pos.x - A.x, t.pos.z - A.z) > AP.leash) t = null; // survival ring
   if (!t || AP.think <= 0) {
     AP.think = 0.4; let n = apPickTarget(), fill = false;
     // owner (12-19): waiting in a quest area for objective monsters to respawn: keep hunting the area's other monsters instead of standing idle
-    if (!n && quest && !AP.fightOnly && AP.huntKey && G.settings.autoQuestFill !== false) { n = apPickTarget(true); fill = !!n; }
+    if (!n && quest && !AP.fightOnly && !AP.enc && AP.huntKey && G.settings.autoQuestFill !== false) { n = apPickTarget(true); fill = !!n; }
     if (quest) { if (!n || !t || (n.target === 'player' && t.target !== 'player') || (AP.pickFill && !fill)) { t = n; AP.pickFill = fill; } }
     else if (!t || (n && n.target === 'player' && t.target !== 'player')) t = n;
     AP.pick = t;
@@ -3042,7 +3045,15 @@ function objTask(id) {
   if (o.t === 'talk') return npcTask(o.npc, `Talking to ${D.NPCS[o.npc].name}`, () => questEvent('talk', o.npc), id);
   if (o.t === 'goto' && gateSkip(o.zone)) return gateSkip(o.zone);
   if (o.t === 'goto') return { key, zone: o.zone, x: o.x, z: o.z, r: Math.max(2, (o.r || 8) * 0.5), step: `Exploring ${o.label || D.ZONES[o.zone].name}`, quest: id };
-  if (ENC_T.has(o.t)) { if (gateSkip(o.zone)) return gateSkip(o.zone); const sp = ENC?.mesh && ENC.id === id ? { x: ENC.mesh.position.x, z: ENC.mesh.position.z } : encSpot(o); return { key: key + (ENC ? ':' + Math.round(ENC.t / 3) : ''), zone: o.zone, x: sp.x, z: sp.z, r: 3, step: `${o.t === 'escort' ? 'Escorting' : o.t === 'defend' ? 'Defending' : 'Surviving'} · ${o.label || D.ZONES[o.zone].name}`, quest: id }; }
+  if (ENC_T.has(o.t)) {
+    if (gateSkip(o.zone)) return gateSkip(o.zone);
+    // QA 12-19: once the encounter runs, auto-quest fights it (questThink: T.enc) instead of standing on the spot with fightOnly
+    // (the defend waves march at the ward, never at the hero, so it watched the ward die and retried forever)
+    const live = !!ENC && ENC.id === id && ENC.i === i, sp = live && ENC.mesh ? { x: ENC.mesh.position.x, z: ENC.mesh.position.z } : live ? ENC.sp : encSpot(o);
+    const step = `${o.t === 'escort' ? 'Escorting' : o.t === 'defend' ? 'Defending' : 'Surviving'} · ${o.label || D.ZONES[o.zone].name}`;
+    if (live) return { key: key + ':enc', zone: o.zone, x: sp.x, z: sp.z, r: o.t === 'escort' ? 14 : o.t === 'defend' ? (o.r || 12) + 16 : (o.r || 12) + 4, enc: o, step, quest: id };
+    return { key, zone: o.zone, x: sp.x, z: sp.z, r: 3, step, quest: id };
+  }
   if (o.t === 'rival') return { skip: 'pvp' };
   if (o.t === 'mirror') return { skip: 'manual' }; // the Trial of the Mirror is never auto-played
   if (o.t === 'boss') {
@@ -3064,6 +3075,8 @@ function objTask(id) {
 }
 function planQuest() {
   const s = G.s, lv = s.level, capped = G.xpCapped();
+  // a quest encounter is running (often started just by walking past its spot): finish it before anything else, or it fails
+  if (ENC && s.quests.active[ENC.id] && s.zone === ENC.o.zone) { const t = objTask(ENC.id); if (t?.enc) return t; }
   if (needSell()) return npcTask(nearestVendorNpc(), 'Selling junk', sellJunk);
   if (needRestock()) return npcTask('lissa', 'Buying potions', buyPotions);
   const active = Object.keys(s.quests.active).filter((id) => Q[id]);
@@ -3136,11 +3149,14 @@ function questThink(dt) {
   AP.qt = (AP.qt || 0) - dt; if (AP.qt > 0) return; AP.qt = 0.5;
   if (G.settings.autoSpendPoints) autoSpend();
   if (AP.fightBack && G.target && hostile(G.target) && G.target.target === 'player' && !AP.huntKey) return; // finish the fight first
-  if (AW?.dest?.aq && AW.dest.aq === AP.taskKey) return; // already walking there
+  // already walking there (unless a quest encounter just started on the way: walking on would fail it, so re-plan)
+  const encKey = ENC && s.quests.active[ENC.id] && s.zone === ENC.o.zone ? `q:${ENC.id}:${ENC.i}:enc` : null;
+  if (AW?.dest?.aq && AW.dest.aq === AP.taskKey && !(encKey && AP.taskKey !== encKey)) return;
   const T = planQuest();
   if (!T) { stopAutoPlay('nothing', 'Auto-quest: nothing left to do right now.'); return; }
   if (T.stop === 'cap') { stopAutoPlay('cap', 'Auto-quest stopped: XP capped. Promotion required.'); return; }
   AP.step = T.step; AP.quest = T.quest ? Q[T.quest].name : ''; AP.taskKey = T.key;
+  if (!T.enc) { AP.enc = false; AP.leash = 0; }
   const ent = T.npc ? G.ents.find((e) => e.kind === 'npc' && e.id === T.npc) : null;
   const near = s.zone === T.zone && (T.npc ? ent && dist2(ent.pos, p.pos) < 4.2 : Math.hypot(p.pos.x - T.x, p.pos.z - T.z) <= (AP.huntKey === T.key ? T.r + 12 : T.r));
   if (!near) {
@@ -3154,6 +3170,10 @@ function questThink(dt) {
   }
   if (T.npc) { G.cancelAutoWalk(); AP.fightOnly = true; AP.huntKey = null; G.selNpc = ent; T.act(ent); updateMarkers(); return; }
   if (T.hunt) { AP.anchor = { x: T.x, z: T.z }; AP.radius = T.r; AP.focus = T.keys; AP.fightOnly = false; AP.huntKey = T.key; return; }
+  if (T.enc) { // running encounter: kill its monsters (defend: they march at the ward; survive: stay inside the ring; escort: stay with the traveller)
+    const R0 = T.enc.r || 12; AP.anchor = { x: T.x, z: T.z }; AP.radius = T.enc.t === 'defend' ? R0 + 16 : T.enc.t === 'survive' ? R0 : 14;
+    AP.leash = T.enc.t === 'survive' ? R0 + 9 : 0; /* the ring fails at R0 + 10 */ AP.focus = new Set(); AP.enc = true; AP.fightOnly = false; AP.huntKey = T.key; return;
+  }
   AP.fightOnly = true; AP.huntKey = null; // explore: standing there completes it
 }
 
