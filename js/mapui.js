@@ -290,7 +290,7 @@ export function worldMapHtml() {
     const [x, y] = P(k), known = s.discovered.includes(k), here = s.zone === k;
     return `<button class="wnode wk-${Z.kind} ${known ? '' : 'unk'} ${here ? 'here' : ''}" style="left:${x}%;top:${y}%" data-wz="${k}"><span class="wi">${Z.colosseum ? '🏛️' : Z.kind === 'raid' ? '🐉' : known ? `<img src="${KIND_ICON[Z.kind]?.() || ''}" alt="">` : '?'}</span><b>${known ? esc(Z.name) : '???'}</b><small>Lv ${Z.lvl}${Z.kind === 'dungeon' ? ' · Dungeon' : Z.kind === 'pvp' ? ' · PvP' : Z.kind === 'raid' ? ' · Raid' : Z.kind === 'town' ? ' · Town' : ''}</small>${reqText(k, 0, true)}${known || G.s.level >= 25 ? rcdHtml(k) : ''}${here ? '<i class="youhere">You</i>' : ''}</button>`;
   }).join('');
-  const wide = !tall && maxX > 7 ? Math.round((maxX + 1) / 8 * 100) : 100; // Lv60 lands: scroll sideways instead of cramming 11 columns
+  const perScreen = Math.max(4, Math.floor((innerWidth - 60) / 130)), wide = !tall ? Math.max(100, Math.round((maxX + 1) / perScreen * 100)) : 100; // landscape: ~130 px per column so names never touch; scroll sideways
   const tallH = tall ? `height:${H}px;min-height:${H}px;flex:none;` : '';
   return `<div style="overflow:auto;-webkit-overflow-scrolling:touch;${tall ? 'max-height:calc(100vh - 230px);border-radius:10px' : ''}" class="wscroll"><div class="worldmap" style="${wide > 100 ? `width:${wide}%;` : ''}${tallH}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="wroads">${svg}</svg>${nodes}<div class="mapcard hidden" id="wcard"></div></div></div>
     <p class="soft" style="font-size:12px;margin:6px 2px 0">Tap a place to travel there on foot. Odo the Wayfinder in Thornwick can send you to places you have visited.</p>`;
