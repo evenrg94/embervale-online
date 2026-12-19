@@ -829,7 +829,7 @@ function syncPlayerMesh(moving, t) {
 // Brackets / rank thresholds come from net.js (Net.BRACKETS, Net.HONOR_RANKS, Net.rankTitle, Net.bracketOf); local fallbacks.
 const FALLBACK_RANKS = [[0, 'Recruit'], [100, 'Skirmisher'], [400, 'Vanguard'], [1200, 'Warden'], [3000, 'Champion'], [7500, 'Warlord']];
 const honorRanks = () => Net.HONOR_RANKS || FALLBACK_RANKS;
-const bracketOf = (lv) => (Net.bracketOf ? Net.bracketOf(lv) : lv <= 9 ? 1 : lv <= 17 ? 2 : lv <= 25 ? 3 : 4);
+const bracketOf = (lv) => (Net.bracketOf ? Net.bracketOf(lv) : (D.PVP_BRACKETS.find((b) => (+lv || 1) <= b.max) || D.PVP_BRACKETS[D.PVP_BRACKETS.length - 1]).id);
 const bracketDef = (b) => (Net.BRACKETS || D.PVP_BRACKETS).find((x) => x.id === b) || D.PVP_BRACKETS[b - 1];
 const rankIdx = (h) => { let k = 0; honorRanks().forEach(([n], i) => { if ((h || 0) >= n) k = i; }); return k; };
 G.bracketOf = bracketOf;
