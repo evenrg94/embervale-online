@@ -290,7 +290,7 @@ export function updateHud() {
   set('meLv', 't', s.level); set('meName', 't', s.name); set('meCls', 't', cTitle(s));
   const capped = !!(G.xpCapped?.() || (G.promoRequired?.() && s.xp >= D.xpToNext(s.level) - 1));
   let sc = null; try { sc = G.softCap?.(); } catch { sc = null; }
-  const story = !capped && !!sc?.capped && !!sc.quest;
+  const story = !capped && !!sc?.capped && !!sc.quest && s.level < D.LEVEL_CAP; // no XP to gain at the level cap: no story-cap banner
   set('xpPromo', 'c', capped || story);
   if (capped) { const P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)]; set('xpPromoT', 't', `Promotion required — visit ${D.NPCS[P?.trainer]?.name || 'your trainer'}`); }
   else if (story) set('xpPromoT', 't', `Story cap Lv ${sc.cap} — finish “${sc.quest.name}” for full XP`);
