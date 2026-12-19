@@ -3073,12 +3073,24 @@ function objTask(id) {
   const what = keys ? D.MONSTERS[keys[0]].name : 'monsters';
   return { key, zone: a.zone, x: a.x, z: a.z, r: a.r, hunt: true, keys: keys ? new Set(keys) : null, step: `Hunting ${what}${o.t === 'collect' ? ` for ${D.QUEST_ITEMS[o.i].name}` : ''}`, quest: id };
 }
+// QA 12-19: restock at the closest potion seller (fewest zone hops, then distance), not always Healer Lissa in Thornwick:
+// a Lv45 hero questing in Stormbreak walked 6 zones back to Thornwick (and 6 back) every time the potions ran low
+function nearestPotionNpc() {
+  let best = 'lissa', bs = 1e9;
+  for (const [id, zk] of Object.entries(NPC_ZONE)) {
+    const Z = D.ZONES[zk]; if (!Z || Z.pvp || !D.NPCS[id]?.services?.includes('potions') || !G.zoneReq(zk).ok) continue;
+    const n = npcPos(id), sc = hops(G.s.zone, zk) * 1000 + (zk === G.s.zone ? Math.hypot(n.x - G.p.pos.x, n.z - G.p.pos.z) : 0);
+    if (sc < bs) { bs = sc; best = id; }
+  }
+  return best;
+}
+G._nearestPotionNpc = nearestPotionNpc; // tests
 function planQuest() {
   const s = G.s, lv = s.level, capped = G.xpCapped();
   // a quest encounter is running (often started just by walking past its spot): finish it before anything else, or it fails
   if (ENC && s.quests.active[ENC.id] && s.zone === ENC.o.zone) { const t = objTask(ENC.id); if (t?.enc) return t; }
   if (needSell()) return npcTask(nearestVendorNpc(), 'Selling junk', sellJunk);
-  if (needRestock()) return npcTask('lissa', 'Buying potions', buyPotions);
+  if (needRestock()) return npcTask(nearestPotionNpc(), 'Buying potions', buyPotions);
   const active = Object.keys(s.quests.active).filter((id) => Q[id]);
   // 1. turn in (local turn-ins first; a turn-in in another zone waits while this zone still has doable objectives)
   const here = (zk) => zk === s.zone;
