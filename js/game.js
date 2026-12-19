@@ -319,7 +319,7 @@ function champAnnounce(e) { // once per spawn cycle: re-entering the zone doesn'
 function spawnMob(key, lvl, home, opts = {}) {
   const def = D.MONSTERS[key];
   const mesh = buildMonster({ ...def, outline: G.settings.quality !== 'low' });
-  const st = mobStats(def, lvl, D.ZONES[G.s.zone].kind);
+  const st = mobStats(def, lvl, D.ZONES[G.s.zone].kind, !!D.ZONES[G.s.zone].exp);
   const ent = { kind: 'mob', key, def, name: def.name, lvl, st, mesh, pos: mesh.position, yaw: rand(0, 6), hp: st.maxHp, maxHp: st.maxHp, home, atkT: rand(0.5, 1.5), wanderT: rand(1, 5), anim: { t: rand(0, 9), atk: 0 }, stun: 0, root: 0, boss: def.boss, abilT: 5, phase: 0, respawn: opts.respawn };
   placeInHome(ent);
   mobPlate(ent);

@@ -2,9 +2,11 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
-## 2026-12-19 — v0.19.3: Smarter auto-play
+## 2026-12-19 — v0.19.3: Smarter auto-play, tougher expansion
 
 - **Auto-quest:** while waiting in a quest area for the quest's monsters to respawn, auto-quest now hunts the other monsters in that area instead of standing idle. It switches back to quest monsters as soon as one appears.
+- **Expansion zones twice as hard:** every monster in the Chapter 5-7 zones and dungeons (Solspire, Stormbreak, Thornwild, Glasswind, Starfall, Voidscar, Drowned Bastion, the Observatory, the Ash Throne) has double HP and double damage, on top of the per-level ramp. Raids are unchanged.
+    - Knobs expHp / expDmg (default 2).
 - **Auto-hunt priority:** Champions first, then Elites, then normal monsters. Champions are only taken on when they are at most 1 level above you and you carry 3+ healing potions; if you run out of potions below 25% HP, auto-hunt backs off that champion for 10 minutes.
     - Knob autoChampLv (default 1); settings autoQuestFill / autoChamp (default on).
 
