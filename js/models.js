@@ -990,15 +990,15 @@ function axeQB(t, A, M, mode, X) { // mode: 'white' | 'green' | 'unique' | 'blue
     if (s > 0 || !D.dbl) A(trimD, ptsGeo(`axr2${key}`, rim2P, 0.022, 0.004), [0, hy, 0], R, [k, k, 1]); // the back bit of a double axe skips the outer trim (budget) A(trim, ptsGeo(`axr${key}`, rimP, 0.032, 0.01), [0, hy, 0], R, [k, k, 1]);
     if (s > 0) A(edgeM, ptsGeo(`axe${key}`, P, 0.046, 0.005), [0, hy, 0], R, [k, k, 1]); A(coreMat, ptsGeo(`axc2${key}`, coreP, 0.058, 0.012), [0, hy, 0], R, [k, k, 1]);
     if (inP) A(inMat, ptsGeo(`axi2${key}`, inP, 0.09, 0.004), [0, hy, 0], R, [k, k, 1]); // inset panel proud of the plate on both faces
-    rimP.forEach((p, i) => { if (i % 3 || p[0] < 0.12) return; for (const z of [0.031, -0.031]) A(trimD, C.ico(0.011, 0), [s * p[0] * k * 0.985, hy + p[1] * k * 0.985, z], [0, 0, 0], 1, true); }); // stud rows on the trim
+    if (mode !== 'green' && mode !== 'unique') rimP.forEach((p, i) => { if (i % 3 || p[0] < 0.12) return; for (const z of [0.031, -0.031]) A(trimD, C.ico(0.011, 0), [s * p[0] * k * 0.985, hy + p[1] * k * 0.985, z], [0, 0, 0], 1, true); }); // stud rows on the trim
     A(trim, C.box(0.05, 0.34 * k, 0.09), [s * 0.075, hy, 0]); for (const yy of [0.12, 0, -0.12]) A(trimD, C.ico(0.016, 0), [s * 0.075, hy + yy * k, 0.048], [0, 0, 0], 1, true); // socket strap with rivets
     for (const [EP, oy, rz, sc] of extra) { const sk = sc * k, kk = `axx${key}${sc}`; if (mode === 'blue') A(mat(D.glassPal[1], { std: true, emissive: D.glassPal[3], ei: 0.6, opacity: 0.55 }), ptsGeo(kk, scaleAbout(EP, 1, 0.06, 0), 0.02, 0.004), [0, hy + oy, -0.03], [0, R[1], rz], [sk, sk, 1]); else { A(coreMat, ptsGeo(`axc2${key}`, coreP, 0.058, 0.012), [0, hy + oy, -0.02], [0, R[1], s * rz], [sk, sk, 1]); } }
     const cx = P.reduce((a, p) => a + p[0], 0) / P.length; if (D.gem) cab([s * cx * k * 0.75, hy + 0.0, 0.04], D.gem, mode === 'raid' || mode === 'colo' ? 0.05 : 0.038);
     for (const yy of [0.08, -0.08]) A(trimD, C.ico(0.014, 0), [s * 0.08, hy + yy, 0.034], [0, 0, 0], 1, true); }
   // socket filigree curls + small fins, crossing straps on the grip
-  for (const sy of [1, -1]) for (const sx of [1, -1]) A(trim, strandGeo([[0, 0, 0], [sx * 0.05, sy * 0.02, 0], [sx * 0.07, sy * 0.07, 0], [sx * 0.04, sy * 0.09, 0], [sx * 0.025, sy * 0.06, 0]], 0.011, 0.004, 1, 4, 8), [0, hy + sy * 0.22, 0.05], [0, 0, 0], 1, 'thin');
-  for (const sx of [1, -1]) A(trim, C.cone(0.02, 0.1, 4), [sx * 0.07, hy - 0.26, 0], [0, 0, -sx * 2.4], [1, 1, 0.5]);
-  for (let i = 0; i < 3; i++) for (const k2 of [-1, 1]) A(mat(0x2a1810), C.box(0.012, 0.11, 0.01), [0, -0.04 + i * 0.09, 0.037], [0, 0, k2 * 0.6], 1, true);
+  for (const sy of (mode === 'green' || mode === 'unique' ? [1] : [1, -1])) for (const sx of [1, -1]) A(trim, strandGeo([[0, 0, 0], [sx * 0.05, sy * 0.02, 0], [sx * 0.07, sy * 0.07, 0], [sx * 0.04, sy * 0.09, 0], [sx * 0.025, sy * 0.06, 0]], 0.011, 0.004, 1, 4, 8), [0, hy + sy * 0.22, 0.05], [0, 0, 0], 1, 'thin');
+  if (mode !== 'green' && mode !== 'unique') for (const sx of [1, -1]) A(trim, C.cone(0.02, 0.1, 4), [sx * 0.07, hy - 0.26, 0], [0, 0, -sx * 2.4], [1, 1, 0.5]);
+  for (let i = 0; i < (mode === 'unique' ? 2 : 3); i++) for (const k2 of [-1, 1]) A(mat(0x2a1810), C.box(0.012, 0.11, 0.01), [0, -0.04 + i * 0.09, 0.037], [0, 0, k2 * 0.6], 1, true);
   if (D.glow && (D.kind === 'lava' || D.kind === 'glass') && X) { const n = 8, geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3), cx2 = P.reduce((a, p) => a + p[0], 0) / P.length; for (let i = 0; i < n; i++) arr.set([cx2 + (Math.sin(i * 2.3) * 0.12), hy + Math.cos(i * 1.7) * 0.16, (i % 2 ? 1 : -1) * 0.05], i * 3); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3)); X.pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: new THREE.Color(D.pal[3]), map: sparkleSprite(), size: 0.07, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); } // inner light sparkles
   // back piece
   const bk = D.back;
@@ -1018,7 +1018,7 @@ function axeQB(t, A, M, mode, X) { // mode: 'white' | 'green' | 'unique' | 'blue
   else if (D.top === 'horns') { wyrmHead(A, trim, mat(0x3a2a22, { metal: true, rough: 0.5 }), mat(0xffd040, { emissive: 0xffa020, ei: 2 }), [0, ty + 0.02, 0.03], 1.3, [-1.3, 0, 0], true); }
   else if (D.top === 'trident') { for (const k of [-1, 0, 1]) A(trim, C.cone(0.024, k ? 0.16 : 0.22, 5), [k * 0.05, ty + 0.1 + (k ? 0 : 0.03), 0]); A(trim, C.tor(0.05, 0.012, 4, 10, Math.PI), [0, ty + 0.03, 0], [0, 0, Math.PI]); }
   // tassel under the head
-  if (D.tassel) { const tm = mat(D.tassel); for (let i = 1; i < 4; i++) A(tm, strandGeo([[0, 0, 0], [(i - 2) * 0.012, -0.08, 0.02], [(i - 2) * 0.02, -0.2, 0.03]], 0.014, 0.006, 1, 4, 5), [0.0, hy - 0.34, 0.05], [0, 0, 0], 1, 'thin'); A(trim, C.sph(0.026, 8, 6), [0, hy - 0.33, 0.05]); }
+  if (D.tassel && mode !== 'green' && mode !== 'unique') { const tm = mat(D.tassel); for (let i = 1; i < 4; i++) A(tm, strandGeo([[0, 0, 0], [(i - 2) * 0.012, -0.08, 0.02], [(i - 2) * 0.02, -0.2, 0.03]], 0.014, 0.006, 1, 4, 5), [0.0, hy - 0.34, 0.05], [0, 0, 0], 1, 'thin'); A(trim, C.sph(0.026, 8, 6), [0, hy - 0.33, 0.05]); }
   // legendary extras
   if (mode === 'raid') { for (const [x, y] of [[0.5, 0.46], [0.66, 0.24], [0.7, -0.06], [0.62, -0.34], [0.4, -0.52]]) segXY(A, trim, [0.12, hy], [x, hy + y], 0.016, 0.035); for (let i = 0; i < 6; i++) A(mat(0x3a2a22, { metal: true }), C.cone(0.03, 0.1, 4), [0, hy - 0.5 - i * 0.12, 0.0], [0, 0, 0], [1, 1, 0.6]); } // gold wing spars + spine ridge
   if (mode === 'colo') { const V = X.pv([0.36, hy, 0.05]); for (let k = 0; k < 2; k++) { const pts = []; for (let i = 0; i <= 10; i++) { const tt = i / 10, a = tt * Math.PI * 2.5 + k * Math.PI; pts.push([Math.cos(a) * (0.02 + tt * 0.1), Math.sin(a) * (0.02 + tt * 0.1), 0]); } V.A(mat(k ? 0x6ad8ff : 0x9afcec, { emissive: k ? 0x1a9ae8 : 0x2ad8c8, ei: 1.4 }), strandGeo(pts, 0.008, 0.016, 0.5, 4, 20), [0, 0, 0], [0, 0, 0], 1, true); } X.spin(V.p, 'z', -3.0); for (let i = 0; i < 5; i++) for (const k of [-1, 1]) A(trim, wleafGeo(), [k * (0.05 + i * 0.012), hy - 0.42 + i * 0.03, 0.03], [0, 0, k * (2.2 - i * 0.2)], 0.9); }
@@ -1428,6 +1428,30 @@ function wandQB(t, A, M, mode, X) {
   const { oy } = focusHead(A, X, D, key, top, S, mode);
   return { y0: oy - 0.1, len: 0.2, r: 0.12, halo: [0, oy, 0, 0.45] };
 }
+
+// ---------- detail kit for the older legendaries + named ultras (keeps each design, adds the quality-bar detail layer) ----------
+// strapped grip + filigree collars, prong-set cabochon + studs at the head, a socket ring with curls, hanging charm/tassel, inner sparkles
+function enrichLegend(style, type, fx, A, X) {
+  const P = style === 'raid' ? [0xffc83a, 0x5a1a10, 0xff7a1a] : style === 'colo' ? [0xffc83a, 0x8a5a2a, 0x7af0e0] : [0xe8eef8, 0x2a3a7a, 0x8ad8ff];
+  const trim = mat(P[0], { metal: true, metalness: 0.65, rough: 0.25 }), trimD = mat(darken(P[0], 0.55), { metal: true, metalness: 0.55, rough: 0.35 }), strap = mat(0x1e120c);
+  const bow = type === 'bow', gx = bow ? -0.06 : 0, gy = bow ? 0.45 : type === 'staff' ? 0.75 : 0.04, h = fx.halo || [gx, fx.y0 + fx.len * 0.5, 0, 0.6];
+  // grip: crossing straps + collars with filigree curls
+  for (let i = 0; i < 3; i++) for (const k of [-1, 1]) A(strap, C.box(0.01, 0.075, 0.008), [gx, gy - 0.07 + i * 0.07, 0.05], [0, 0, k * 0.6], 1, true);
+  for (const dy of [-0.13, 0.13]) { A(trim, C.cyl(0.054, 0.054, 0.03, 10), [gx, gy + dy, 0]); A(trimD, C.cyl(0.06, 0.06, 0.01, 10), [gx, gy + dy + Math.sign(dy) * 0.02, 0]); }
+  for (const k of [-1, 1]) A(trim, strandGeo([[0, 0, 0], [k * 0.05, 0.02, 0], [k * 0.07, 0.07, 0], [k * 0.04, 0.09, 0], [k * 0.025, 0.06, 0]], 0.011, 0.004, 1, 4, 8), [gx, gy + 0.14, 0.04], [0, 0, 0], 1, 'thin');
+  // head: socket ring with studs, prong-set cabochon, curls under the head
+  const hy = bow ? gy : h[1], hx = bow ? gx - 0.06 : h[0], sock = bow ? gy : hy - (fx.r || 0.2) - 0.04;
+  if (!bow) { A(trim, C.cyl(0.06, 0.06, 0.04, 10), [0, sock, 0]); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; A(trimD, C.ico(0.012, 0), [Math.cos(a) * 0.062, sock, Math.sin(a) * 0.062], [0, 0, 0], 1, true); } for (const k of [-1, 1]) A(trim, strandGeo([[0, 0, 0], [k * 0.06, -0.02, 0], [k * 0.09, -0.07, 0], [k * 0.05, -0.1, 0], [k * 0.03, -0.07, 0]], 0.013, 0.004, 1, 4, 8), [0, sock - 0.01, 0.04], [0, 0, 0], 1, 'thin'); }
+  qbCab(A, trim, trimD, [bow ? gx - 0.075 : 0, bow ? gy - 0.08 : sock, bow ? 0.04 : 0.065], P[2], 0.026);
+  // pommel: cap + prong gem; hanging charm with chain + tassel under the head (not on bows)
+  if (!bow) { const py = type === 'staff' ? -0.16 : -0.12; A(trim, C.cyl(0.05, 0.035, 0.06, 10), [0, py, 0]); qbCab(A, trim, trimD, [0, py, 0.048], P[2], 0.018);
+    for (let i = 0; i < 3; i++) A(trimD, C.tor(0.016, 0.005, 4, 8), [0.07, sock - 0.04 - i * 0.03, 0.02], [i % 2 ? 0 : Math.PI / 2, 0, 0], 1, true);
+    for (let i = 0; i < 3; i++) A(mat(P[2]), strandGeo([[0, 0, 0], [(i - 1) * 0.01, -0.07, 0.01], [(i - 1) * 0.016, -0.15, 0.015]], 0.01, 0.005, 1, 3, 4), [0.07, sock - 0.13, 0.02], [0, 0, 0], 1, 'thin'); A(trim, C.oct(0.022), [0.07, sock - 0.12, 0.02]); }
+  else for (const s of [-1, 1]) { for (let i = 0; i < 3; i++) A(mat(P[2]), strandGeo([[0, 0, 0], [(i - 1) * 0.01, -0.07, 0.01], [(i - 1) * 0.016, -0.14, 0.015]], 0.01, 0.005, 1, 3, 4), [gx - 0.1, gy + s * 0.2, 0.02], [0, 0, 0], 1, 'thin'); }
+  // inner-light sparkles round the focus
+  const n = 8, geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) arr.set([hx + Math.sin(i * 2.3) * 0.16, hy + Math.cos(i * 1.7) * 0.16, Math.cos(i * 2.9) * 0.08], i * 3); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  X.pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: P[2], map: sparkleSprite(), size: 0.07, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+}
 // ---------- ENHANCEMENT GLOW (+level reward; thresholds are a small table, effects are cheap) ----------
 // edge = additive fringe behind the blade (1 draw), aura = halo sprite, trail = swing ribbon (tick-updated, 1 draw), spark = sparkle points
 const ENH_FX = [{ at: 9, edge: 0.75, aura: 0.85, auraS: 1.25, trail: true }, { at: 7, edge: 0.55, aura: 0.55, auraS: 0.9 }, { at: 5, edge: 0.4 }];
@@ -1456,7 +1480,7 @@ function vineGuard(A, M, y, S, gw) {
 // a vine/cloth wrap spiralling along a shaft (y0 -> y1) at radius r
 function vineWrap(A, m, x, y0, y1, r, turns = 3, z = 0) {
   const pts = []; for (let i = 0; i <= 16; i++) { const t = i / 16, a = t * turns * Math.PI * 2; pts.push([x + Math.cos(a) * r, y0 + (y1 - y0) * t, z + Math.sin(a) * r]); }
-  A(m, strandGeo(pts, 0.014, 0.012, 1, 4, 40), [0, 0, 0], [0, 0, 0], 1, 'thin');
+  A(m, strandGeo(pts, 0.014, 0.012, 1, 4, 24), [0, 0, 0], [0, 0, 0], 1, 'thin');
 }
 // pommel motif (all one/two-hand blades and hafts)
 function hiPommel(A, M, t, p) {
@@ -1765,7 +1789,7 @@ function coloWeapon(type, A, M, X) {
     for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; Cr.A(gold, C.cone(0.035, i % 2 ? 0.14 : 0.2, 4), [Math.cos(a) * 0.165, 0.12 + (i % 2 ? 0 : 0.03), Math.sin(a) * 0.165]); Cr.A(i % 2 ? glass : sun, C.oct(0.022), [Math.cos(a) * 0.172, 0.0, Math.sin(a) * 0.172], [0, 0, 0], 1, true); }
     X.spin(Cr.p, 'y', 0.6);
     A(glass, C.sph(0.12, 14, 10), [0, cy, 0]);
-    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + 0.4; for (let i = 0; i < 4; i++) { const t = (i + 0.5) / 4; A(gold, C.tor(0.014, 0.004, 4, 8), [Math.cos(a) * 0.15 * (1 - t * 0.7), 1.86 - t * 0.3, Math.sin(a) * 0.15 * (1 - t * 0.7)], [i % 2 ? Math.PI / 2 : 0, a, 0], 1, true); } }
+    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + 0.4; for (let i = 0; i < 2; i++) { const t = (i + 0.5) / 2; A(gold, C.tor(0.014, 0.004, 4, 8), [Math.cos(a) * 0.15 * (1 - t * 0.7), 1.86 - t * 0.3, Math.sin(a) * 0.15 * (1 - t * 0.7)], [i % 2 ? Math.PI / 2 : 0, a, 0], 1, true); } }
     drops([0, cy, 0], 0.27, 4, -1.2);
     return { y0: cy - 0.2, len: 0.4, r: 0.24, halo: [0, cy, 0, 0.9] };
   }
@@ -2028,11 +2052,11 @@ function buildShield0(K, parent, spec, ctx) {
   const boss_ = (m, r = 0.08) => A(m, C.sph(r, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), [0, 0, 0.05], [Math.PI / 2, 0, 0], [1, 0.7, 1]);
   let shape, bow = 0.11, halo = null;
   if (model === 'ultra_moonward') { // crescent-moon kite, silver-blue, floating star gem, cool rim glow
-    shape = 'moon'; A(pmetal(0xc8d8f0), bentShield(shape, 0.06, 0.03, bow)); rimGlow(shape, bow, mat(0x8ad8ff, { emissive: 0x5ab4ff, ei: 1.4 }));
+    shape = 'moon'; A(shFaceMat('moonward', [[0, -0.5], [0.3, -0.24], [0.34, 0.18], [0.18, 0.5], [0, 0.28], [-0.18, 0.5], [-0.34, 0.18], [-0.3, -0.24]], ['#5a6a8a', '#c8d8f0', '#ffffff', '#8ad8ff'], 7, 'blue'), bentShield(shape, 0.06, 0.03, bow)); rimGlow(shape, bow, mat(0x8ad8ff, { emissive: 0x5ab4ff, ei: 1.4 }));
     A(gld, crescentGeo('mwcr', 0.24, 0.19, 0.06, 3.4), [0, -0.04, 0.06], [0, 0, -Math.PI / 2]);
     A(mat(0xf4fbff, { emissive: 0xbfe8ff, ei: 1.6 }), star4Geo(), [0, -0.02, 0.1], [0, 0, 0], 1.1); halo = [0, -0.02, 0.1, 0.55, 0x8ad8ff];
   } else if (model === 'ultra_bastion') { // round sun shield: ray-segment rim, sky-blue core
-    shape = 'round'; bow = 0.16; A(pmetal(0xf4ecd8), bentShield(shape, 0.06, 0.03, bow));
+    shape = 'round'; bow = 0.16; A(shFaceMat('bastion', circPts(0.34, 16), ['#a8885a', '#f4ecd8', '#ffffff', '#ffc83a'], 8, 'blue'), bentShield(shape, 0.06, 0.03, bow));
     for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; A(gld, C.cone(0.06, 0.16, 4), [Math.cos(a) * 0.39, Math.sin(a) * 0.39, -0.02], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); }
     A(gld, C.tor(0.33, 0.025, 5, 30)); A(mat(0x8ad8ff, { emissive: 0x5ab4ff, ei: 1.5 }), C.cyl(0.12, 0.12, 0.04, 20), [0, 0, 0.06], [Math.PI / 2, 0, 0]); boss_(gld, 0.06); halo = [0, 0, 0.08, 0.55, 0x8ad8ff];
   } else if (model === 'raid_scaleguard') { // dragon-scale kite, head relief with glowing eyes, wing-edge rim, molten seams
@@ -2145,7 +2169,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   const sfx = qbAxe || qbMace || qbHammer || qbBow || qbXbow || qbStaff || qbWand ? null : wstyle === 'bone' || wstyle === 'rime' ? refLineWeapon(wstyle, type, A, X) : wstyle === 'blue' ? shardlight(type, tier, A, M0, X) : wstyle === 'colo' ? coloWeapon(type, A, M0, X) : wstyle && (wstyle === 'raid' || wstyle.startsWith('ultra_')) ? specialWeapon(wstyle, type, tier, A, M0, X) : null;
   if (wstyle?.startsWith('u_')) ({ metal, edge, gold, wood, gem } = uniqueMats(wstyle, { metal, edge, gold, wood, leather, gem }));
   if (org) OM = wstyle === 'green' ? { vine: mat(0x2a6a3a), leaf: mat(0x3ad87a), gold } : { vine: wood, leaf: gold, gold };
-  if (sfx) fx = sfx;
+  if (sfx) { fx = sfx; if ((wstyle === 'raid' || wstyle === 'colo' || wstyle.startsWith('ultra_')) && ['staff', 'bow', 'mace'].includes(type)) { enrichLegend(wstyle.startsWith('ultra_') ? 'ultra' : wstyle, type, fx, A, X); if (X.pts) { g.add(X.pts); const pm = X.pts.material; spins.push({ k: 2, f: (tt) => { pm.opacity = 0.55 + 0.45 * Math.sin(tt * 3.1); } }); } } }
   else if (qbMace || qbHammer || qbBow || qbXbow || qbStaff || qbWand) { const md = !wstyle ? 'white' : wstyle === 'green' ? 'green' : wstyle.startsWith('u_') ? 'unique' : wstyle === 'blue' ? 'blue' : wstyle === 'raid' || wstyle === 'colo' ? wstyle : 'white'; fx = (qbMace ? maceQB : qbHammer ? hammerQB : qbBow ? bowQB : qbXbow ? crossbowQB : qbStaff ? staffQB : wandQB)(wstyle === 'raid' || wstyle === 'colo' ? 0 : tier, A, { ...M0, gold, gem }, md, X); g.userData.qb = true; if (X.pts) { g.add(X.pts); const pm = X.pts.material; spins.push({ k: 2, f: (tt) => { pm.opacity = 0.55 + 0.45 * Math.sin(tt * 3.1); } }); } }
   else if (qbAxe) { fx = axeQB(wstyle === 'raid' || wstyle === 'colo' ? 0 : tier, A, { ...M0, gold, gem }, !wstyle ? 'white' : wstyle === 'green' ? 'green' : wstyle.startsWith('u_') ? 'unique' : wstyle, X); g.userData.qb = true; if (X.pts) { g.add(X.pts); const pm = X.pts.material; spins.push({ k: 2, f: (t) => { pm.opacity = 0.55 + 0.45 * Math.sin(t * 3.1); } }); } }
   else if (type === 'greatsword' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_'))) fx = swordQB(tier, A, { ...M0, gold, gem, OM }, org, true); // quality-bar greatsword
