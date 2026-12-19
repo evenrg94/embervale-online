@@ -1032,6 +1032,7 @@ function renderCompare() {
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
 const hasPrimary = (it) => Object.keys(it?.stats || {}).some((k) => D.STATS.includes(k)); // re-roll needs primary stats (white items have none)
+const questItemNeeded = (key) => Object.keys(G.s.quests.active).some((q) => D.QUESTS[q]?.obj.some((o) => o.t === 'collect' && o.i === key));
 function renderItemView() {
   const o = sub, it = o.it, s = G.s;
   if (o.compare && G.compareInfo) return renderCompare();
@@ -1047,7 +1048,7 @@ function renderItemView() {
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
     if (it.type === 'gear') btn.push(`<button class="btn" data-act="lock">${it.locked ? '🔓 Unlock' : '🔒 Lock'}</button>`);
     if (it.type === 'gear' && !it.locked && G.salvageInfo) { const si = G.salvageInfo(it.uid); btn.push(`<button class="btn" data-act="salvage" ${si.ok ? '' : `disabled title="${esc(si.reason || '')}"`}>Salvage · +${si.shards || 0} ${ii({ type: 'cons', key: 'shard' })}</button>`); }
-    if (it.type !== 'quest' && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`);
+    if ((it.type !== 'quest' || !questItemNeeded(it.key)) && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`); // leftover quest items (abandoned quest) can be thrown away
   } else if (o.from === 'pouch') {
     it.qty = +(s.pouch?.[it.key]) || 0;
     const c = D.CONSUMABLES[it.key], v = itemValue(it);
