@@ -1,5 +1,5 @@
 // Item generation, stat math, quest helpers. Pure functions (no 3D, no DOM).
-import { CLASSES, PROMOTIONS, promoDef, WEAPON_TYPES, SKILL_TREES, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP, JEWEL_SETS, PVP_GEAR, PVP_PIECES, DROP_SETS, ELITE_ARMOR_B1, BOSS_UNIQUES, WEAPON_RARITY, ROLL_LEVELS, OFFHAND_CLASSES, TWO_HANDED, UNIQUE_WEAPONS, ULTRA_WEAPONS, ULTRA_LVL, SHIELD_NAMES, ULTRA_SHIELDS, RAID_SHIELDS, GEAR_TUNE, NAMED_TUNE, CLASS_ARMOR_MULT, ACC_RARITY, ACC_THEMES, BUILD_WEIGHTS } from './data.js';
+import { CLASSES, PROMOTIONS, promoDef, WEAPON_TYPES, SKILL_TREES, SET_SKILLS, STATS, SETS, GEAR_NAMES, ACC_NAMES, SUFFIXES, BUFFS, TIERS, tierOf, ENHANCE, CONSUMABLES, QUEST_ITEMS, BOSS_JEWELS, LEVEL_CAP, JEWEL_SETS, PVP_GEAR, PVP_PIECES, DROP_SETS, ELITE_ARMOR_B1, BOSS_UNIQUES, WEAPON_RARITY, ROLL_LEVELS, OFFHAND_CLASSES, TWO_HANDED, UNIQUE_WEAPONS, ULTRA_WEAPONS, ULTRA_LVL, SHIELD_NAMES, ULTRA_SHIELDS, RAID_SHIELDS, GEAR_TUNE, NAMED_TUNE, CLASS_ARMOR_MULT, ACC_RARITY, ACC_THEMES, BUILD_WEIGHTS, CLASS_WTYPES, WTYPE_NAMES, UNIQUE_ALT, wtypeVal } from './data.js';
 
 export const state = {}; // shared runtime state (G)
 let uidN = Date.now() % 1e6;
@@ -55,7 +55,7 @@ export function rollRange(floor, lvl, exact, dec) {
 }
 // shared formulas (generation + admin preview)
 export const statCoef = (i) => [GEAR_TUNE.coef1, GEAR_TUNE.coef2, GEAR_TUNE.coef3, GEAR_TUNE.coef4][Math.min(3, i)];
-export const weaponDmgAt = (L, R, wt) => (GEAR_TUNE.wDmgBase + L * GEAR_TUNE.wDmgLvl) * 1.12 * R.dmg * (wt ? WEAPON_TYPES[wt].dmg : 1);
+export const weaponDmgAt = (L, R, wt) => (GEAR_TUNE.wDmgBase + L * GEAR_TUNE.wDmgLvl) * 1.12 * R.dmg * (wt && WEAPON_TYPES[wt] ? WEAPON_TYPES[wt].dmg ?? 1 : 1);
 export const armorAt = (L, slot, cls, rarity) => (GEAR_TUNE.aBase + L * GEAR_TUNE.aLvl) * SLOT_ARMOR[slot] * ARMOR_MULT[cls] * (rarity === 'green' ? 1.1 : 1);
 export const shieldArmorAt = (L, R) => (GEAR_TUNE.aBase + L * GEAR_TUNE.aLvl) * 0.6 * 1.25 * R.arm;
 // rarity row with a named weapon's multipliers (admin "Named weapons" table)
@@ -73,6 +73,26 @@ export function pruneRoll(it) {
 }
 const rarKey = (rarity, unique) => (rarity === 'green' && unique ? 'unique' : WEAPON_RARITY[rarity] ? rarity : 'white');
 export const isTwoHanded = (it) => !!it && TWO_HANDED.includes(it.wtype);
+// ---- weapon types (data.js WEAPON_TYPES / CLASS_WTYPES): every class weapon has an item.wtype ----
+export const classWtypes = (cls) => CLASS_WTYPES[cls] || [];
+export const validWtype = (cls, wt) => (wt && classWtypes(cls).includes(wt) ? wt : null);
+// the weapon type of a weapon (old items without one: the class default mace / bow / staff / sword & shield)
+export const wtypeOf = (it, cls) => (it && it.slot === 'weapon' ? validWtype(it.cls || cls, it.wtype) || classWtypes(it.cls || cls)[0] || null : null);
+// random type for a new weapon (Lv1 starters: the class default); prefer = a wanted type of this class. A prefer that is not one of
+// the class's types (e.g. 'sword_shield' asked for a cleric by an old caller) gives the class default, so such callers stay deterministic.
+export const pickWtype = (cls, lvl = 2, prefer) => validWtype(cls, prefer) || (prefer || lvl <= 1 ? classWtypes(cls)[0] : pick(classWtypes(cls))) || null;
+// old saves: cleric / archer / mage weapons get their implicit type (mace / bow / staff); fighters already have one (else sword_shield via wtypeOf)
+export function migrateWtype(it) {
+  if (!it || it.type !== 'gear' || it.slot !== 'weapon' || it.wtype || !it.cls || it.cls === 'fighter' || !classWtypes(it.cls).length) return false;
+  it.wtype = classWtypes(it.cls)[0]; return true;
+}
+export const wtypeHands = (wt) => WEAPON_TYPES[wt]?.hands || 1;
+// tooltip lines for a weapon type: {name, hands: 'Two-handed' | 'One-handed (shield allowed)' | 'One-handed', trade}
+export function wtypeInfo(wt) {
+  const W = WEAPON_TYPES[wt]; if (!W) return null;
+  return { key: wt, name: W.name, hands: W.hands === 2 ? 'Two-handed' : W.shield ? 'One-handed (shield allowed)' : 'One-handed', trade: W.trade || W.desc, desc: W.desc,
+    spd: wtypeVal(wt, 'spd'), crit: wtypeVal(wt, 'crit'), range: wtypeVal(wt, 'range'), pierce: wtypeVal(wt, 'pierce'), sp: wtypeVal(wt, 'sp'), cast: wtypeVal(wt, 'cast') };
+}
 export const isShield = (it) => !!it && it.slot === 'offhand';
 // bonus stats for weapons / shields: n stats, class primaries first, coefficients x rarity stat base
 function weaponStats(it, cls, R, pool) {
@@ -96,10 +116,10 @@ export function genItem({ slot, rarity = 'white', lvl = 1, cls, wtype, unique, n
   const N = GEAR_NAMES[cls];
   if (slot === 'weapon') {
     const R = tunedRarity(rarKey(rarity, unique), nkey);
-    const wt = cls === 'fighter' ? (wtype || (lvl <= 1 ? 'sword_shield' : pick(Object.keys(WEAPON_TYPES)))) : null;
+    const wt = pickWtype(cls, lvl, wtype);
     it.dmg = weaponDmgAt(ilvl, R, wt); exact.dmg = weaponDmgAt(ilvl + GEAR_TUNE.rollLevels, R, wt);
     it.name = `${N.mat[t]} ${N.weapon[t % 3]}`;
-    if (wt) { it.wtype = wt; it.name = `${N.mat[t]} ${{ sword_shield: 'Longsword', greatsword: 'Greatsword', greataxe: 'Greataxe' }[wt]}`; }
+    if (wt) { it.wtype = wt; it.name = `${N.mat[t]} ${(WTYPE_NAMES[wt] || N.weapon)[t % 3]}`; }
     if (isTwoHanded(it)) it.twoHand = true;
     weaponStats(it, cls, R);
     if (rarity === 'green' && !unique && Object.keys(it.stats).length) { const sx = SUFFIXES.find((x) => x.s.every((k) => k in it.stats)) || pick(SUFFIXES.filter((x) => x.s.some((k) => k in it.stats))); if (sx) it.name += ' ' + sx.n; }
@@ -168,16 +188,17 @@ export function addBaseResist(it) {
   return true;
 }
 // named green weapon (or shield) from a dungeon boss
-export function genUniqueWeapon(boss, cls, lvl, slot = 'weapon') {
+export function genUniqueWeapon(boss, cls, lvl, slot = 'weapon', wtype) {
   const U = UNIQUE_WEAPONS[boss]; if (!U) return null;
   if (slot === 'offhand') return Object.assign(genShield({ lvl, rarity: 'green', unique: true, name: U.shield, nkey: `u_${boss}_shield` }), { boss });
-  const wt = cls === 'fighter' ? pick(Object.keys(WEAPON_TYPES)) : undefined;
-  return Object.assign(genItem({ slot: 'weapon', rarity: 'green', unique: true, lvl, cls, wtype: wt, name: U[cls], nkey: `u_${boss}_${cls}` }), { boss });
+  // weapon types: rolls between the class's types; the original name stays on the class default, UNIQUE_ALT names the other type
+  const wt = pickWtype(cls, 2, wtype), alt = wt !== classWtypes(cls)[0] && cls !== 'fighter' ? UNIQUE_ALT[boss]?.[wt] : null;
+  return Object.assign(genItem({ slot: 'weapon', rarity: 'green', unique: true, lvl, cls, wtype: wt, name: alt || U[cls], nkey: `u_${boss}_${cls}` }), { boss });
 }
 // ultra-rare blue weapon (item level 25), fixed names / model keys per class
-export function genUltraWeapon(cls) {
-  const U = pick(ULTRA_WEAPONS[cls]);
-  const it = genItem({ slot: 'weapon', rarity: 'blue', lvl: ULTRA_LVL, cls, wtype: U.wtype || (cls === 'fighter' ? 'greatsword' : undefined), name: U.name, nkey: U.model });
+export function genUltraWeapon(cls, wtype) { // wtype: only that type's ultras (if the class has one)
+  const A = ULTRA_WEAPONS[cls], U = pick(A.filter((u) => wtype && u.wtype === wtype).length ? A.filter((u) => u.wtype === wtype) : A);
+  const it = genItem({ slot: 'weapon', rarity: 'blue', lvl: ULTRA_LVL, cls, wtype: U.wtype || classWtypes(cls)[0], name: U.name, nkey: U.model });
   it.ultra = true; it.model = U.model; it.unique = true;
   return it;
 }
@@ -186,7 +207,7 @@ export function genUltraShield() { const U = pick(ULTRA_SHIELDS); return Object.
 // raid weapon / shield (orange, item level 35) for raid.js. opts: {wtype, name, slot:'offhand'}
 export function genRaidWeapon(cls, opts = {}) {
   if (opts.slot === 'offhand') { const R = RAID_SHIELDS[cls] || RAID_SHIELDS.fighter; return Object.assign(genShield({ lvl: 35, rarity: 'orange', name: opts.name || R.name, nkey: R.model }), { raid: 'signature', model: R.model, unique: true }); }
-  return Object.assign(genItem({ slot: 'weapon', rarity: 'orange', lvl: 35, cls, wtype: opts.wtype || (cls === 'fighter' ? 'greatsword' : undefined), name: opts.name, nkey: 'raid_' + cls }), { raid: 'signature' });
+  return Object.assign(genItem({ slot: 'weapon', rarity: 'orange', lvl: 35, cls, wtype: validWtype(cls, opts.wtype) || (cls === 'fighter' ? 'greatsword' : classWtypes(cls)[0]), name: opts.name, nkey: 'raid_' + cls }), { raid: 'signature' });
 }
 
 export function genSetPiece(cls, tier, slot) {
@@ -457,8 +478,9 @@ function computeStatsBase(s) {
   bonusSetInfo(s.equip).active.forEach(({ bonus }) => { for (const [k, v] of Object.entries(bonus)) if (k in buff) buff[k] += v; });
   const P = promoDef(s); // path-resolved (promotion 2 paths replace promotion 1's bonuses)
   if (P?.buffs) for (const [k, v] of Object.entries(P.buffs)) buff[k] += v;
-  const wtype = s.cls === 'fighter' ? (s.equip.weapon?.wtype || 'sword_shield') : null, W = wtype ? WEAPON_TYPES[wtype] : null;
-  if (W?.crit) buff.crit += W.crit;
+  // weapon type modifiers (data.js WEAPON_TYPES, admin knobs wt_<type>_<field>): no weapon = the class default type
+  const wtype = wtypeOf(s.equip.weapon, s.cls) || classWtypes(s.cls)[0] || null, W = wtype ? WEAPON_TYPES[wtype] : null, wv = (f) => wtypeVal(wtype, f);
+  buff.crit += wv('crit');
   const pas = passiveBonuses(s);
   for (const k of Object.keys(BUFFS)) if (pas[k]) buff[k] += pas[k];
   const st = {};
@@ -473,18 +495,18 @@ function computeStatsBase(s) {
     ...st, base, alloc: { ...alloc }, gearStats, buff, pas, armor: Math.round(armor), weapon: Math.round(weapon), setRank: si.skillRank, sets: si, bonusSets: bonusSetInfo(s.equip),
     maxHp: Math.round((80 + st.end * 12 + lv * 10) * C.hpMult * (1 + buff.hpPct / 100)),
     maxMp: Math.round((30 + lv * 4 + st.spr * 7 + (off === 'int' ? offV * (GEAR_TUNE.intMp ?? 3) : 0)) * (C.mpMult || 1) * (1 + buff.mpPct / 100)),
-    atk: Math.round((weapon + st[C.atkStat] * 1.6) * C.atkMult),
-    spell: Math.round((weapon + st[C.skillStat] * 1.8) * (C.spellMult || 1)),
+    atk: Math.round((weapon + st[C.atkStat] * 1.6) * C.atkMult * wv('sp')),
+    spell: Math.round((weapon + st[C.skillStat] * 1.8) * (C.spellMult || 1) * wv('sp')),
     heal: Math.round((st.spr * 3 + lv * 4) * (1 + (pas.healPct || 0) / 100)),
     crit: Math.min(60, 5 + (C.critBonus || 0) + st.spr * 0.08 + buff.crit),
     critDmg: 150 + buff.critDmg,
     res: Math.round(res), resPct: Math.round(Math.min(GEAR_TUNE.resCap, res / (res + GEAR_TUNE.resK * lv)) * 1000) / 10, // vs a same-level attacker
     def: Math.round((armor + st.end * 1.0 + (off === 'str' ? offV * (GEAR_TUNE.strDef ?? 1) : 0)) * (1 + (pas.defPct || 0) / 100 + (W?.def || 0)) * (C.defMult || 1)),
-    block: offOk(s.equip.offhand) ? Math.round((s.equip.offhand.block || 0) * enhMul(s.equip.offhand) * 10) / 10 : 0, shield: !!offOk(s.equip.offhand), twoHand: isTwoHanded(s.equip.weapon), wtype, promo: s.promo || 0,
+    block: offOk(s.equip.offhand) ? Math.round((s.equip.offhand.block || 0) * enhMul(s.equip.offhand) * 10) / 10 : 0, shield: !!offOk(s.equip.offhand), twoHand: isTwoHanded(s.equip.weapon), wtype, hands: wtypeHands(wtype), pierce: wv('pierce'), wrange: wv('range'), castMul: wv('cast'), promo: s.promo || 0,
     dr: Math.min(40, buff.dr),
     dmgPct: buff.dmgPct,
     dotPct: pas.dotPct || 0,
-    atkSpd: C.speed * (W?.spd || 1) / (1 + buff.atkSpd / 100),
+    atkSpd: C.speed * wv('spd') / (1 + buff.atkSpd / 100),
     move: 7.2 * (1 + buff.move / 100),
     hpRegen: 1 + st.end * 0.2 + lv * 0.05 + buff.hpRegen,
     mpRegen: 0.8 + st.spr * 0.14 + buff.mpRegen,
@@ -492,7 +514,7 @@ function computeStatsBase(s) {
     hit: Math.round(hitChance(aim, mobEva(lv)) * 1000) / 10, // % vs same-level monster
     dodge: Math.round((1 - hitChance(mobAim(lv), eva)) * 1000) / 10, // % a same-level monster misses you
     xpPct: buff.xpPct, goldPct: buff.goldPct,
-    range: C.range,
+    range: Math.round(C.range * wv('range') * 100) / 100,
   };
   return out;
 }
@@ -517,6 +539,7 @@ export function skillsFor(s, stats) {
     const rank = s.skills?.[id] || 0;
     const o = skillAt(id, rank || 1);
     o.locked = !rank; o.desc = skillDescText(o);
+    if (stats.wrange && stats.wrange !== 1 && o.range > 5 && o.kind !== 'dash') o.range = Math.round(o.range * stats.wrange * 10) / 10; // crossbow: shorter shots
     list.push(o);
   }
   if (stats.setRank) { const o = skillAt(SET_SKILLS[s.cls].id, stats.setRank); o.locked = false; o.lvl = 0; o.desc = skillDescText(o); list.push(o); }
@@ -553,11 +576,14 @@ const BUFF_W = { crit: 6, critDmg: 1.2, hpPct: 4, mpPct: 2, atkSpd: 5, move: 2, 
 export function classItemScore(it, cls, focus = 'balanced') {
   if (!it || it.type !== 'gear') return 0;
   const W = BUILD_WEIGHTS[cls]?.[focus] || BUILD_WEIGHTS[cls]?.balanced || {}, m = enhMul(it);
-  let sc = (it.dmg || 0) * (W.dmg ?? 1.5) * m + (it.armor || 0) * (W.armor ?? 0.6) * m + (it.res || 0) * (W.res ?? 0.5) * m + (it.block || 0) * (W.block ?? 0.5) * m;
+  let sc = (it.dmg || 0) * (W.dmg ?? 1.5) * m * (it.slot === 'weapon' ? wtypeScoreMul(wtypeOf(it, cls)) : 1) + (it.armor || 0) * (W.armor ?? 0.6) * m + (it.res || 0) * (W.res ?? 0.5) * m + (it.block || 0) * (W.block ?? 0.5) * m;
   for (const k of statKeys(it)) sc += statOf(it, k) * (W[k] ?? 0.3);
   for (const [k, v] of Object.entries(it.buffs || {})) sc += v * (W[k] ?? BUFF_W[k] ?? 1);
   return Math.round(sc * 10) / 10;
 }
+// weapon types: how much a point of item damage is worth (power x speed, crit, armor pierce) — keeps hammer / crossbow / greataxe
+// damage numbers from always winning the auto-equip just because they are bigger
+export const wtypeScoreMul = (wt) => (!wt ? 1 : wtypeVal(wt, 'sp') / wtypeVal(wt, 'spd') * (1 + wtypeVal(wt, 'crit') / 100) * (1 + wtypeVal(wt, 'pierce') / 200) * (wtypeVal(wt, 'range') < 1 ? 0.97 : 1));
 // how well an accessory's stats suit a class (0..1): share of its stat value in the class's useful stats
 export function statFit(it, cls) {
   const W = CLASS_STAT_WEIGHTS[cls] || {}; let good = 0, all = 0;

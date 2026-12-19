@@ -17,7 +17,9 @@ export const ZONE = 'caldera';
 // wyrmforged/hoard bonus sets live in data.js under "RAID")
 // orange raid weapons (names/model keys per tools/WEAPON-ART.md §4; the fighter's name follows the weapon type)
 export const SIG_WEAPONS = { fighter: 'Wyrmfang', cleric: 'Cinderheart Maul', archer: "Vyrnax's Spine", mage: 'Emberwyrm Spire' };
-export const RAID_WEAPON_MODELS = { sword_shield: ['Wyrmfang', 'raid_wyrmfang_1h'], greatsword: ['Wyrmfang', 'raid_wyrmfang'], greataxe: ['Wyrmfang Cleaver', 'raid_wyrmfang_cleaver'], cleric: ['Cinderheart Maul', 'raid_cinderheart'], archer: ["Vyrnax's Spine", 'raid_vyrnax_spine'], mage: ['Emberwyrm Spire', 'raid_emberwyrm_spire'] };
+export const RAID_WEAPON_MODELS = { sword_shield: ['Wyrmfang', 'raid_wyrmfang_1h'], greatsword: ['Wyrmfang', 'raid_wyrmfang'], greataxe: ['Wyrmfang Cleaver', 'raid_wyrmfang_cleaver'], cleric: ['Cinderheart Maul', 'raid_cinderheart'], archer: ["Vyrnax's Spine", 'raid_vyrnax_spine'], mage: ['Emberwyrm Spire', 'raid_emberwyrm_spire'],
+  // weapon types 2026-12-18: the class entries above are the default types (mace / bow / staff); the second types get their own name + model key
+  hammer: ['Cinderheart Greathammer', 'raid_cinderheart_hammer'], crossbow: ["Vyrnax's Jaw", 'raid_vyrnax_jaw'], wand: ['Emberwyrm Wand', 'raid_emberwyrm_wand'] };
 const WYRM_PIECE = { fighter: { helmet: 'Crest', top: 'Scaleplate', pants: 'Tassets', boots: 'Talons' }, cleric: { helmet: 'Mitre', top: 'Vestments', pants: 'Greaves', boots: 'Treads' }, archer: { helmet: 'Cowl', top: 'Hidecoat', pants: 'Leggings', boots: 'Striders' }, mage: { helmet: 'Circlet', top: 'Robes', pants: 'Wraps', boots: 'Slippers' } };
 const HOARD_PIECE = { necklace: 'Heartstone', earring: 'Cinder Tear', ring: 'Coil' };
 export const VENDOR = [
@@ -45,9 +47,10 @@ export const SIG_SHIELDS = { fighter: 'Scaleguard of Vyrnax', cleric: 'Ember-War
 // orange raid weapon / shield via the loot v2 API (items.js genRaidWeapon: item level 35, 3-4 floor->cap stats). Weapons carry the ignite proc.
 export function genSignature(cls, wtype, slot = 'weapon') {
   if (slot === 'offhand') { const sc = SIG_SHIELDS[cls] ? cls : pick(Object.keys(SIG_SHIELDS)); const it = genRaidWeapon(sc, { slot: 'offhand', name: SIG_SHIELDS[sc] }); it.raid = 'signature'; it.unique = true; return it; }
-  if (cls === 'fighter') wtype = wtype && RAID_WEAPON_MODELS[wtype] ? wtype : pick(['sword_shield', 'greatsword', 'greataxe']);
-  const [name, model] = RAID_WEAPON_MODELS[cls === 'fighter' ? wtype : cls];
-  const it = genRaidWeapon(cls, { wtype: cls === 'fighter' ? wtype : undefined, name });
+  const types = D.CLASS_WTYPES[cls] || [];
+  wtype = types.includes(wtype) ? wtype : pick(types); // every class: the asked type (vendor: the hero's current one) or a random one of its types
+  const [name, model] = RAID_WEAPON_MODELS[wtype] || RAID_WEAPON_MODELS[cls];
+  const it = genRaidWeapon(cls, { wtype, name });
   Object.assign(it, { raid: 'signature', unique: true, model, proc: 'ignite', desc: 'Critical hits ignite the target (burn for 4 s).' });
   return it;
 }
@@ -515,7 +518,7 @@ export function rollRaidPiece(cls) {
   const W = { ...RAID_TABLE, weapon: RAID_TABLE.weapon * knob('raidLootWeapon', 1) }; if (!SIG_SHIELDS[cls]) delete W.shield;
   const keys = Object.keys(W), tot = keys.reduce((n, k) => n + W[k], 0);
   let x = Math.random() * tot, kind = keys[keys.length - 1]; for (const k of keys) { if ((x -= W[k]) < 0) { kind = k; break; } }
-  if (kind === 'weapon') return genSignature(cls, null, 'weapon'); // fighters: random weapon type (sword / greatsword / greataxe)
+  if (kind === 'weapon') return genSignature(cls, null, 'weapon'); // random weapon type of the class (sword / greatsword / greataxe, mace / hammer, bow / crossbow, staff / wand)
   if (kind === 'shield') return genSignature(cls, null, 'offhand'); // fighter + cleric only
   if (kind === 'armor') return genWyrmforged(cls);
   return genHoard(cls);
@@ -570,7 +573,7 @@ export function recommendedGS(cls = G.s?.cls || 'fighter') {
   if (!REC[cls]) {
     let sum = 0; const N = 6;
     for (let k = 0; k < N; k++) {
-      const eq = [genItem({ slot: 'weapon', rarity: 'green', lvl: 35, cls, wtype: 'sword_shield' }), ...['helmet', 'top', 'pants', 'boots', 'necklace', 'earring', 'ring', 'ring'].map((sl) => genPvpPiece(cls, 4, sl))];
+      const eq = [genItem({ slot: 'weapon', rarity: 'green', lvl: 35, cls, wtype: D.CLASS_WTYPES[cls]?.[0] }), ...['helmet', 'top', 'pants', 'boots', 'necklace', 'earring', 'ring', 'ring'].map((sl) => genPvpPiece(cls, 4, sl))];
       if (cls === 'fighter' || cls === 'cleric') eq.push(genShield({ lvl: 35, rarity: 'green' })); // loot v2: separate shield slot
       eq.forEach((it) => { it.plus = 5; }); sum += eq.reduce((n, it) => n + itemGS(it), 0);
     }

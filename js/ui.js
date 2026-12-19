@@ -1,6 +1,6 @@
 // Embervale Online — HUD, panels, NPC services, title screen.
 import * as D from './data.js';
-import { state as G, BLESSINGS, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf } from './items.js';
+import { state as G, BLESSINGS, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf, wtypeOf, wtypeInfo, classWtypes } from './items.js';
 import { Net, VERSION as GAME_VERSION } from './net.js';
 import * as MAP from './mapui.js';
 import * as AUTH from './auth.js';
@@ -15,7 +15,7 @@ const ii = (it) => itemIconHtml(it, itemIcon(it), 'gi');         // small inline
 // rarity info incl. loot-v2 'orange' (raid) even before data.js defines it
 const RAR = (r) => D.RARITY[r] || ({ orange: { name: 'Raid', color: '#ff9a2a' } })[r] || D.RARITY.white;
 const slotName = (sl) => D.SLOT_NAMES?.[sl] || { offhand: 'Off-hand', shield: 'Shield', ring: 'Ring' }[sl] || 'Ring';
-const TWO_HAND = (w) => !!w && (w.twoHand || w.twoHanded || (D.TWO_HANDED || ['greatsword', 'greataxe']).includes(w.wtype));
+const TWO_HAND = (w) => !!w && (w.twoHand || w.twoHanded || (D.TWO_HANDED || ['greatsword', 'greataxe', 'hammer']).includes(w.wtype));
 const hasOffhand = (s) => 'offhand' in (s.equip || {}) || (D.SLOTS || []).includes('offhand');
 const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entries(D.SKILL_TREES || D.SKILLS)) { const f = L.find((x) => x.id === id); if (f) return { ...f, cls: c }; } return Object.values(D.SET_SKILLS).find((x) => x.id === id); };
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
@@ -574,6 +574,7 @@ function pChar() {
       ${row('Attack power', fmt(st.atk))}${row('Skill power', fmt(st.spell))}
       ${row('Defense', fmt(st.def))}${st.res != null ? row('Resist', `${fmt(st.res)} <span class="soft">(−${st.resPct}% magic)</span>`) : ''}${row('Critical chance', pct(st.crit))}${row('Critical damage', pct(st.critDmg))}
       ${row('Attack speed', st.atkSpd.toFixed(2) + 's')}${st.hit != null ? row('Hit chance', pct(st.hit)) : ''}${row(st.hit != null ? 'Evasion' : 'Dodge', pct(st.dodge))}${st.heal ? row('Healing power', fmt(st.heal)) : ''}
+      ${st.wtype && D.WEAPON_TYPES?.[st.wtype] ? row('Weapon type', `${esc(D.WEAPON_TYPES[st.wtype].name)} <span class="soft">(${st.hands === 2 ? 'two-handed' : 'one-handed'})</span>`) : ''}${st.range ? row('Attack range', (+st.range).toFixed(1) + 'm') : ''}${st.pierce ? row('Armor pierce', pct(st.pierce)) : ''}
       ${st.dmgPct ? row('Bonus damage', pct(st.dmgPct)) : ''}${st.dr ? row('Damage reduction', pct(st.dr)) : ''}
       ${row('HP regen', st.hpRegen.toFixed(1) + '/s')}${row('MP regen', st.mpRegen.toFixed(1) + '/s')}
       ${st.buff.move ? row('Move speed', '+' + pct(st.buff.move)) : ''}${st.xpPct ? row('XP bonus', '+' + pct(st.xpPct)) : ''}${st.goldPct ? row('Gold bonus', '+' + pct(st.goldPct)) : ''}
@@ -596,7 +597,7 @@ function renderPromotion() {
   const bonus = Object.entries(P.bonus || {}).map(([k, v]) => `<span class="rc"><b>+${v}</b> ${D.STAT_NAMES[k]}</span>`).join('');
   const buffs = Object.entries(P.buffs || {}).map(([k, v]) => `<span class="rc"><b>+${v}${D.BUFFS[k]?.[3] ?? ''}</b> ${D.BUFFS[k]?.[0] || k}</span>`).join('');
   const promoSkills = (D.SKILL_TREES?.[s.cls] || []).filter((d) => d.promo === (s.promo || 0) + 1);
-  const W = s.cls === 'fighter' && D.WEAPON_TYPES ? `<div class="sect">Choose your weapon style</div><div class="wpick">${Object.entries(D.WEAPON_TYPES).map(([k, w]) => `<button class="wopt ${promoW === k ? 'on' : ''}" data-act="promopick" data-w="${k}"><span class="wi">${ico({ type: 'gear', slot: 'weapon', cls: 'fighter', lvl: 26, rarity: 'green', wtype: k })}</span><b>${esc(w.name)}</b><small>${esc(w.desc || '')}</small></button>`).join('')}</div>` : '';
+  const W = s.cls === 'fighter' && D.WEAPON_TYPES ? `<div class="sect">Choose your weapon style</div><div class="wpick">${Object.entries(D.WEAPON_TYPES).filter(([, w]) => (w.cls || 'fighter') === 'fighter').map(([k, w]) => `<button class="wopt ${promoW === k ? 'on' : ''}" data-act="promopick" data-w="${k}"><span class="wi">${ico({ type: 'gear', slot: 'weapon', cls: 'fighter', lvl: 26, rarity: 'green', wtype: k })}</span><b>${esc(w.name)}</b><small>${esc(w.desc || '')}</small></button>`).join('')}</div>` : '';
   $('pTabs').classList.add('hidden'); $('pTitle').innerHTML = `${gi('honor')} Promotion`;
   $('pBody').innerHTML = `<div class="promo"><div class="prc"><img src="${crestURL(s.cls)}" alt=""><i></i></div>
     <div class="prt"><small>${esc(D.CLASSES[s.cls].name)} → </small>${esc(P.name || 'Promotion')}</div>
@@ -918,6 +919,8 @@ function itemLines(it) {
   lines.push(`<div class="it-line soft">${slotName(it.slot)}${it.cls ? ' · ' + D.CLASSES[it.cls].name : it.classes ? ' · ' + it.classes.map((c) => D.CLASSES[c].name).join(', ') : ' · Any class'} · <span style="color:${RAR(it.rarity).color}">${RAR(it.rarity).name}</span></div>`);
   lines.push(`<div class="it-line ${it.lvl > G.s.level ? 'down' : ''}">Requires level ${it.lvl}</div>`);
   if (it.cls && it.cls !== G.s.cls) lines.push(`<div class="it-line down">Only ${D.CLASSES[it.cls].name}s can use this</div>`);
+  const wi = it.slot === 'weapon' ? wtypeInfo(wtypeOf(it)) : null; // weapon type: name · hands, then its trade-off
+  if (wi) lines.push(`<div class="it-line wtype"><b style="color:#ffd9a0">${esc(wi.name)}</b> · ${esc(wi.hands)}</div><div class="it-line soft" style="font-size:12px">${esc(wi.trade)}</div>`);
   const rp = rollPct(it);
   if (rp != null) lines.push(`<div class="it-line rollall">Roll: <b style="color:${rollCol(rp)}">${Math.round(rp)}%</b>${rollBar(rp)}</div>`);
   if (it.dmg) lines.push(`<div class="it-line"><b>${Math.round(it.dmg * m)}</b> weapon damage${rollTxt(it, 'dmg', it.dmg, m)}</div>`);
@@ -989,12 +992,15 @@ function compareLine(it) {
   if (carried !== it) { notes.push(`Your <b>+${cur.plus}</b> carries over (the old item becomes +${it.plus || 0})`); if (cur) eq2[slot] = carried; }
   if (slot === 'weapon' && TWO_HAND(it) && G.s.equip.offhand) { eq2.offhand = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.offhand))}</b> (two-handed)`); }
   if (slot === 'offhand' && TWO_HAND(G.s.equip.weapon)) { eq2.weapon = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.weapon))}</b> (two-handed)`); }
+  if (slot === 'weapon' && cur && wtypeOf(it) !== wtypeOf(cur)) { const wi = wtypeInfo(wtypeOf(it)); if (wi) notes.push(`switches you to a <b>${esc(wi.name)}</b> (${esc(wi.hands.toLowerCase())})`); }
   // owner (12-13): base stats vs base stats: both the equipped piece and the new one counted at +0
   const eqA = { ...G.s.equip }, eqB = { ...eq2 }; eqA[slot] = baseOf(cur) || null; eqB[slot] = baseOf(it);
   const a = computeStats({ ...G.s, equip: eqA }), b = computeStats({ ...G.s, equip: eqB });
   const keys = [['atk', 'Attack'], ['spell', 'Skill power'], ['def', 'Defense'], ['res', 'Resist'], ['maxHp', 'HP'], ['maxMp', 'MP'], ['crit', 'Crit %']];
   if (a.block != null || b.block != null) keys.push(['block', 'Block %']);
-  const diffs = keys.map(([k, l]) => { const d = Math.round((b[k] - a[k]) * 10) / 10; return d ? `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d} ${l}</span>` : ''; }).filter(Boolean);
+  keys.push(['range', 'Range'], ['pierce', 'Armor pierce %']);
+  const diffs = keys.map(([k, l]) => { const d = Math.round(((b[k] || 0) - (a[k] || 0)) * 10) / 10; return d ? `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d} ${l}</span>` : ''; }).filter(Boolean);
+  if (a.atkSpd && b.atkSpd && Math.abs(b.atkSpd / a.atkSpd - 1) > 0.005) { const d = Math.round((a.atkSpd / b.atkSpd - 1) * 100); diffs.push(`<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d}% Attack speed</span>`); }
   return `<div class="dlg" style="font-style:normal;font-size:13px">Base stats compared to ${cur ? `<b>${esc(itemName(baseOf(cur)))}</b>` : 'nothing equipped'}: ${diffs.length ? diffs.join(' · ') : 'no change'}${notes.length ? `<br><span class="soft">${notes.join(' · ')}</span>` : ''}</div>`;
 }
 // ---- side-by-side compare (G.compareInfo): selected | equipped (both rings) | removed shield / two-hander ----
@@ -1124,7 +1130,8 @@ function stockFor(kind) {
     const t = D.tierOf(s.level), lvl = Math.max(1, Math.min(s.level, D.TIERS[t] + 3));
     const list = [];
     if (kind === 'gear') {
-      ['weapon', 'helmet', 'top', 'pants', 'boots'].forEach((slot) => list.push(genItem({ slot, rarity: 'white', lvl, cls: s.cls })));
+      for (const wtype of classWtypes(s.cls)) list.push(genItem({ slot: 'weapon', rarity: 'white', lvl, cls: s.cls, wtype })); // every weapon type of the class
+      ['helmet', 'top', 'pants', 'boots'].forEach((slot) => list.push(genItem({ slot, rarity: 'white', lvl, cls: s.cls })));
       for (let i = 0; i < 3; i++) list.push(genItem({ slot: pick(['weapon', 'helmet', 'top', 'pants', 'boots']), rarity: 'green', lvl, cls: s.cls }));
     } else {
       ['necklace', 'earring', 'ring'].forEach((slot) => list.push(genItem({ slot, rarity: 'white', lvl })));
@@ -1134,7 +1141,7 @@ function stockFor(kind) {
   }
   return npcStock[key];
 }
-const shopList = (list, from) => `<div class="list">${list.map((it, i) => `<div class="li"><div class="ic slot r-${it.rarity}">${ico(it)}${upMark(it)}</div><div class="tx"><b style="color:${RAR(it.rarity).color}">${esc(itemName(it))}</b><small>Lv ${it.lvl} · ${it.dmg ? it.dmg + ' dmg' : it.armor ? it.armor + ' armor' : Object.entries(it.buffs).map(([k, v]) => `+${v}${D.BUFFS[k][3]} ${D.BUFFS[k][0]}`).join(', ') || Object.entries(it.stats).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' ')}</small></div><button class="btn sm" data-act="shopview" data-i="${i}" data-from="${from}">${fmt(from === 'honor' ? it.cost : itemValue(it) * 4)}${from === 'honor' ? ' ' + gi('honor') : ' ' + gi('coin')}</button></div>`).join('')}</div>`;
+const shopList = (list, from) => `<div class="list">${list.map((it, i) => `<div class="li"><div class="ic slot r-${it.rarity}">${ico(it)}${upMark(it)}</div><div class="tx"><b style="color:${RAR(it.rarity).color}">${esc(itemName(it))}</b><small>Lv ${it.lvl} · ${it.dmg ? (it.slot === 'weapon' && wtypeInfo(wtypeOf(it)) ? esc(wtypeInfo(wtypeOf(it)).name) + ' · ' : '') + it.dmg + ' dmg' : it.armor ? it.armor + ' armor' : Object.entries(it.buffs).map(([k, v]) => `+${v}${D.BUFFS[k][3]} ${D.BUFFS[k][0]}`).join(', ') || Object.entries(it.stats).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' ')}</small></div><button class="btn sm" data-act="shopview" data-i="${i}" data-from="${from}">${fmt(from === 'honor' ? it.cost : itemValue(it) * 4)}${from === 'honor' ? ' ' + gi('honor') : ' ' + gi('coin')}</button></div>`).join('')}</div>`;
 function tGear() { return `<p class="soft" style="font-size:12px;margin-top:0">Fresh stock for your level. Better gear drops in the wild and in dungeons.</p>` + shopList(stockFor('gear'), 'gear'); }
 function tJewels() { return `<p class="soft" style="font-size:12px;margin-top:0">Necklaces, earrings and rings for any class.</p>` + shopList(stockFor('jewels'), 'jewels'); }
 let honorB = 0;

@@ -590,6 +590,7 @@ const GT_LABEL = {
   gt_aLvl: ['Armor per level', '', 0.1],
   gt_coef1: ['Bonus stat 1 per level', 'Weapon/shield bonus stats: level × this × rarity stat base. 1st stat is the class main stat.', 0.01],
   gt_coef2: ['Bonus stat 2 per level', '', 0.01], gt_coef3: ['Bonus stat 3 per level', '', 0.01], gt_coef4: ['Bonus stat 4 per level', '', 0.01],
+  gt_wtSwitch: ['Weapon type switch margin', 'Auto-equip only swaps to a weapon of another type (mace ↔ hammer, bow ↔ crossbow, staff ↔ wand…) when it scores this much better (0.1 = 10%).', 0.01],
   gt_ultraChance: ['Blue ultra-rare chance', 'Per kill from Lv18+ monsters (elites ×5). 0.0005 = 0.05%.', 0.0001],
   gt_resBase: ['Accessory Resist base', 'Resist = (base + level × per-level) × slot × rarity Resist ×. Resist reduces magic damage (caster monsters, skills, telegraphs, PvP skills).', 0.1],
   gt_resLvl: ['Accessory Resist per level', '', 0.05],
@@ -600,6 +601,7 @@ const GT_LABEL = {
   gt_accCoef: ['Accessory stat budget', 'Green accessory primary-stat budget = 2 × this × level (split over its stats); × the rarity "Stat/buff budget".', 0.01],
 };
 const ACC_FIELDS_UI = [['res', 'Resist ×', 0.05], ['st', 'Stat/buff budget ×', 0.05], ['nMin', 'Min primary stats', 1], ['nMax', 'Max primary stats', 1], ['nb', 'Theme buffs', 1]];
+const WT_COLS = [['dmg', 'Damage ×', 0.01], ['spd', 'Swing time ×', 0.01], ['crit', 'Crit +%', 0.5], ['range', 'Range ×', 0.01], ['pierce', 'Pierce %', 1], ['sp', 'Power ×', 0.01], ['cast', 'Cast ×', 0.01]]; // admin knobs wt_<type>[_<field>]
 const RAR_COLS = [['white', 'White'], ['green', 'Green'], ['unique', 'Green unique'], ['blue', 'Blue (ultra)'], ['orange', 'Orange (raid)']];
 const RAR_FIELDS = [['dmg', 'Damage ×', 0.01], ['st', 'Stat base ×', 0.01], ['nMin', 'Min stats', 1], ['nMax', 'Max stats', 1], ['arm', 'Shield armor ×', 0.01], ['block', 'Shield block %', 1]];
 const PREV_LV = [1, 8, 15, 22, 25, 29, 35];
@@ -615,7 +617,7 @@ function gApplyDraft() { const k = {}; for (const r of S.knobs || []) k[r.key] =
 function wPrev(cls, rk, lvl, wt, nkey) {
   const R = I.tunedRarity(rk, nkey), out = {};
   if (wt === 'shield') { const a = I.shieldArmorAt(lvl, R); out.main = `Armor ${rg(I.rollRange(a, lvl, I.shieldArmorAt(lvl + D.GEAR_TUNE.rollLevels, R)))} · Block ${rg(I.rollRange(R.block, lvl, R.block + 4, true))}%`; }
-  else { const d = I.weaponDmgAt(lvl, R, cls === 'fighter' ? wt : null); out.main = `Dmg ${rg(I.rollRange(d, lvl, I.weaponDmgAt(lvl + D.GEAR_TUNE.rollLevels, R, cls === 'fighter' ? wt : null)))}`; }
+  else { const w = D.WEAPON_TYPES[wt] ? wt : null, d = I.weaponDmgAt(lvl, R, w); out.main = `Dmg ${rg(I.rollRange(d, lvl, I.weaponDmgAt(lvl + D.GEAR_TUNE.rollLevels, R, w)))}`; }
   const st = []; for (let i = 0; i < R.n[1]; i++) st.push(rg(I.rollRange(lvl * I.statCoef(i) * R.st, lvl)));
   out.stats = R.n[1] ? `${R.n[0] === R.n[1] ? R.n[0] : R.n[0] + '–' + R.n[1]} stats: ${st.join(' / ')}` : 'no stats';
   return out;
@@ -628,7 +630,7 @@ function gearPrevH() {
     return `<td style="${dim ? 'opacity:.45' : ''}"><b>${o.main}</b><div class="tiny soft">${o.stats}</div></td>`; }).join('')}</tr>`).join('');
   const arm = ['top', 'pants', 'boots', 'helmet'].map((sl) => `<tr><th>${esc(SLOT(sl))}</th>${PREV_LV.map((lv) => `<td class="n">${['white', 'green'].map((r) => rg(I.rollRange(I.armorAt(lv, sl, c, r), lv, I.armorAt(lv + D.GEAR_TUNE.rollLevels, sl, c, r)))).join(' · ')}</td>`).join('')}</tr>`).join('');
   const named = D.namedList().filter((n) => n.cls === c || (n.cls === 'shield' && D.OFFHAND_CLASSES.includes(c))).map((n) => {
-    const lv = n.lvl || 20, o = wPrev(c, n.rar, lv, n.cls === 'shield' ? 'shield' : (n.wtype || (c === 'fighter' ? 'greatsword' : null)), n.key);
+    const lv = n.lvl || 20, o = wPrev(c, n.rar, lv, n.cls === 'shield' ? 'shield' : (n.wtype || (c === 'fighter' ? 'greatsword' : D.CLASS_WTYPES?.[c]?.[0] || null)), n.key);
     return `<tr><td><span style="color:${n.rar === 'orange' ? '#ff8a2a' : n.rar === 'blue' ? '#4fa3ff' : '#ffd86a'}">${esc(n.name)}</span><div class="tiny soft">${esc(n.key)}${n.lvl ? '' : ' · drops at boss level (shown at Lv 20)'}</div></td>
       <td>${gIn('nw_' + n.key + '_dmg', 0.05, 70)}</td><td>${gIn('nw_' + n.key + '_st', 0.05, 70)}</td><td><b>${o.main}</b><div class="tiny soft">${o.stats}</div></td></tr>`; }).join('');
   return `<div class="card"><h2>Preview: ${esc(CLS(c))} ${shield ? 'shields' : 'weapons'}</h2><p class="soft tiny" style="margin-top:0">Floor–cap for each roll, using the numbers on this page (unsaved edits included). Faded cells: that rarity doesn't drop at that level (blue is Lv 25, orange Lv 35).</p>
@@ -643,7 +645,7 @@ function gearH() {
   if (!S.knobs) return loading;
   if (!D.GEAR_TUNE) return '<div class="card"><p class="soft">This page needs the v0.12 game files.</p></div>';
   const dirty = Object.keys(S.gd).length, nSaved = (S.knobs || []).filter((k) => D.GEAR_KNOB_RE.test(k.key)).length;
-  const wts = [...(S.gcls === 'fighter' ? Object.keys(D.WEAPON_TYPES).map((k) => [k, D.WEAPON_TYPES[k].name]) : [['main', 'Weapon']]), ...(D.OFFHAND_CLASSES.includes(S.gcls) ? [['shield', 'Shield']] : [])];
+  const wts = [...(D.CLASS_WTYPES?.[S.gcls] || (S.gcls === 'fighter' ? Object.keys(D.WEAPON_TYPES) : [])).map((k) => [k, D.WEAPON_TYPES[k].name]), ...(D.CLASS_WTYPES || S.gcls === 'fighter' ? [] : [['main', 'Weapon']]), ...(D.OFFHAND_CLASSES.includes(S.gcls) ? [['shield', 'Shield']] : [])];
   if (!wts.some(([k]) => k === S.gwt)) S.gwt = wts[0][0];
   return `<div class="card"><h2>Gear table</h2><p class="soft small" style="margin-top:0">Edit the numbers behind every weapon, shield and stat range. Changed fields are outlined; hover a field for its default. <b>Save</b> sends them to every player within 3 minutes, no update needed. Only new drops use new numbers — items players already own keep their rolls.</p>
     ${S.gmsg ? `<div class="msg ${S.gmsg.ok ? 'ok' : 'err'}">${esc(S.gmsg.text)}</div>` : ''}
@@ -655,7 +657,8 @@ function gearH() {
     ${ACC_FIELDS_UI.map(([f, n, st]) => `<tr><th>${n}</th>${RAR_COLS.map(([rk]) => `<td>${gIn(`ar_${rk}_${f}`, st, 70)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <p class="soft tiny">Primary stats = STR/END/DEX/INT/SPR (green 2, blue 3, orange 4). Buffs come from the slot theme: necklace HP%/MP%/HP regen, earring crit/crit dmg/attack speed, ring damage/damage reduction/MP regen. Green unique also covers boss jewels.</p></div>
    <div class="card"><h2>Formulas & rolls</h2>${Object.entries(GT_LABEL).map(([k, [n, d, st]]) => `<div class="knob"><div><b>${n}</b> <span class="soft tiny">${k}</span>${d ? `<div class="soft small">${esc(d)}</div>` : ''}</div>${gIn(k, st, 110)}</div>`).join('')}</div>
-   <div class="card"><h2>Weapon types & class armor</h2>${Object.entries(D.WEAPON_TYPES).map(([k, w]) => `<div class="knob"><div><b>${esc(w.name)} damage ×</b> <span class="soft tiny">wt_${k}</span></div>${gIn('wt_' + k, 0.01)}</div>`).join('')}
+   <div class="card"><h2>Weapon types & class armor</h2><p class="soft tiny" style="margin-top:0">Per type: weapon damage × (new drops only), swing time × (above 1 = slower), crit + %, range ×, armor pierce % (ignores that share of the target's defense), power × (attack + skill power) and cast × (global cooldown after a skill). 1 / 0 = no effect.</p>
+    <div class="tw"><table><thead><tr><th>Type</th>${WT_COLS.map(([, n]) => `<th>${n}</th>`).join('')}</tr></thead><tbody>${Object.entries(D.WEAPON_TYPES).map(([k, w]) => `<tr><th><b>${esc(w.name)}</b><div class="tiny soft">${esc(CLS(w.cls || 'fighter'))} · ${w.hands === 2 ? 'two-handed' : w.shield ? 'one-handed + shield' : 'one-handed'} · wt_${k}</div></th>${WT_COLS.map(([f, , st]) => `<td>${gIn(f === 'dmg' ? 'wt_' + k : `wt_${k}_${f}`, st, 62)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${Object.keys(D.CLASS_ARMOR_MULT).map((c) => `<div class="knob"><div><b>${esc(CLS(c))} armor ×</b> <span class="soft tiny">am_${c}</span></div>${gIn('am_' + c, 0.01)}</div>`).join('')}</div>
    <div class="card"><div class="row"><label for="gcls">Class</label><select id="gcls" style="width:auto">${Object.keys(D.CLASS_ARMOR_MULT).map((c) => `<option value="${c}" ${c === S.gcls ? 'selected' : ''}>${esc(CLS(c))}</option>`).join('')}</select>
     <label for="gwt">Show</label><select id="gwt" style="width:auto">${wts.map(([k, n]) => `<option value="${k}" ${k === S.gwt ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div></div>

@@ -39,6 +39,8 @@ Object.assign(D.MONSTERS, MON);
 // Champion's Regalia: orange accessory set with 2/3/4-piece bonuses (bonus-set system, item.jset)
 D.JEWEL_SETS.regalia = { name: "Champion's Regalia", pieces: ['necklace', 'earring', 'ring', 'ring'], size: 4, bonus: { 2: { crit: 6, critDmg: 18 }, 3: { hpPct: 6, dr: 3 }, 4: { dmgPct: 14, dr: 5 } }, raid: true };
 export const SIG = { fighter: { sword_shield: 'Tidebreaker', greatsword: 'Tidebreaker Greatblade', greataxe: 'Tidebreaker Cleaver' }, cleric: "Steward's Saltmace", archer: 'Riptide Recurve', mage: 'Drowned Crown Staff' };
+// weapon types 2026-12-18: names for the second type of each class (the SIG names above stay on mace / bow / staff)
+export const SIG_ALT = { hammer: "Steward's Tidemaul", crossbow: 'Riptide Arbalest', wand: 'Drowned Crown Wand' };
 export const SHIELDS = { fighter: 'Bulwark of the Sunken Gate', cleric: "Champion's Tideguard" };
 const REGALIA = { necklace: "Champion's Torc", earring: "Crowd's Roar Earring", ring: 'Laurel Signet' };
 export const MOUNT = { key: 'tidecharger', name: 'Tidecharger', kind: 'tidecharger', spd: 2.0 };
@@ -624,9 +626,10 @@ function waveLoot() { // every wave pays a little, every run
   S.lastWaveLoot = { gold, marks: 1, item: item?.name || null };
 }
 export function genColoWeapon(cls, wtype) {
-  if (cls === 'fighter') wtype = SIG.fighter[wtype] ? wtype : pick(Object.keys(SIG.fighter));
-  const name = cls === 'fighter' ? SIG.fighter[wtype] : SIG[cls];
-  const it = genItem({ slot: 'weapon', rarity: 'orange', lvl: 60, cls, wtype: cls === 'fighter' ? wtype : undefined, name, nkey: 'colo_' + cls });
+  const types = D.CLASS_WTYPES[cls] || [];
+  wtype = types.includes(wtype) ? wtype : pick(types); // vendor: the hero's current type; chest: a random type of the class
+  const name = cls === 'fighter' ? SIG.fighter[wtype] : SIG_ALT[wtype] || SIG[cls];
+  const it = genItem({ slot: 'weapon', rarity: 'orange', lvl: 60, cls, wtype, name, nkey: 'colo_' + cls });
   return Object.assign(it, { raid: 'colosseum', unique: true, proc: 'riptide', desc: 'Critical hits call a riptide on the target (+80% attack as bonus damage, every 3 s).' });
 }
 export function genColoShield(cls) {
@@ -659,20 +662,23 @@ export function rollChest() {
 function lockedReward() { const s = G.s, X = ensure(), gold = Math.round((4000 + 150 * s.level) * (I.knob?.('goldMult') ?? 1)); s.gold += gold; X.marks += 1; return [{ kind: 'marks', n: 1, name: 'Arena Mark' }, { kind: 'gold', n: gold }]; }
 
 // ---------- vendor (Arena Marks) ----------
-function vendorItem(v, cls) { return v.kind === 'regalia' ? genRegalia(cls, v.slot) : v.kind === 'weapon' ? genColoWeapon(cls, G.s.equip?.weapon?.wtype) : genColoShield(cls); }
+function vendorItem(v, cls) { return v.kind === 'regalia' ? genRegalia(cls, v.slot) : v.kind === 'weapon' ? genColoWeapon(cls, v.wtype || G.s.equip?.weapon?.wtype || D.CLASS_WTYPES[cls]?.[0]) : genColoShield(cls); }
+// weapon types: the weapon row is offered once per weapon type of the hero's class (ids cw:weapon:<wtype>; plain cw:weapon = current type)
+const vendorRows = (cls) => VENDOR.flatMap((v) => (v.kind === 'weapon' ? (D.CLASS_WTYPES[cls] || [null]).map((wt) => (wt ? { ...v, id: `${v.id}:${wt}`, wtype: wt } : v)) : [v]));
+const vendorRow = (id, cls) => vendorRows(cls).find((x) => x.id === id) || VENDOR.find((x) => x.id === id);
 export function shop() {
   const X = ensure(), cls = G.s.cls;
-  return VENDOR.filter((v) => !v.classes || v.classes.includes(cls)).map((v) => { const item = vendorItem(v, cls); return { ...v, name: item.name, item, setName: v.kind === 'regalia' ? D.JEWEL_SETS.regalia.name : 'Colosseum', ok: X.marks >= v.cost, reason: X.marks >= v.cost ? '' : `Needs ${v.cost} Arena Marks` }; });
+  return vendorRows(cls).filter((v) => !v.classes || v.classes.includes(cls)).map((v) => { const item = vendorItem(v, cls); return { ...v, name: item.name, item, setName: v.kind === 'regalia' ? D.JEWEL_SETS.regalia.name : 'Colosseum', ok: X.marks >= v.cost, reason: X.marks >= v.cost ? '' : `Needs ${v.cost} Arena Marks` }; });
 }
 export function buy(id) {
-  const X = ensure(), v = VENDOR.find((x) => x.id === id); if (!v) return { ok: false, reason: 'Unknown item' };
+  const X = ensure(), v = vendorRow(id, G.s.cls); if (!v) return { ok: false, reason: 'Unknown item' };
   if (v.classes && !v.classes.includes(G.s.cls)) return { ok: false, reason: 'Your class cannot use this' };
   if (!G._coloShopAnywhere && !G.ents.some((e) => e.kind === 'npc' && e.id === 'colo_steward' && d2(e.pos, G.p.pos) < 8)) return { ok: false, reason: 'Visit the Arena Steward in the Sunken Colosseum' };
   if (X.marks < v.cost) return { ok: false, reason: `Needs ${v.cost} Arena Marks` };
   const it = vendorItem(v, G.s.cls);
   if (!G.addItem(it)) return { ok: false, reason: 'Your bag is full' };
   X.marks -= v.cost; G.log(`Bought <b style="color:#ff9a3a">${it.name}</b> for ${v.cost} Arena Marks`);
-  I.track?.('colo_buy', { id, cost: v.cost, lvl: G.s.level }); G.saveNow?.();
+  I.track?.('colo_buy', { id, cost: v.cost, lvl: G.s.level, ...(it.slot === 'weapon' ? { wtype: it.wtype } : {}) }); G.saveNow?.();
   return { ok: true, item: it };
 }
 
