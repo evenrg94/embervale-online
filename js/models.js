@@ -3284,7 +3284,9 @@ export function buildHumanoid(look) {
     const wspec = look.gear?.weapon || null;
     const w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, look.monster ? undefined : K, wspec);
     const wst = w.userData.style, autoGlow = !look.weaponGlow && (wst === 'raid' ? 0xff7a2a : wst === 'colo' ? 0xffc84a : wst?.startsWith('ultra_') || wst === 'blue' ? 0x8ad8ff : null);
-    if (wkind === 'bow') { w.rotation.set(0, Math.PI / 2, 0); parts.foreL.add(w); w.position.set(0, -0.33, 0.05); }
+    const hs = !look.monster && hero ? HAND_SCALE[wpose] || 1 : 1; if (hs !== 1) w.scale.setScalar(hs); // readable in-hand size (support classes)
+    w.userData.gy = wkind === 'bow' ? (w.userData.qb ? 0.45 : 0.45) : 0;
+    if (wkind === 'bow') { w.rotation.set(0, Math.PI / 2, 0); parts.foreL.add(w); w.position.set(0, -0.33, 0.05); parts.wType = 'bow'; }
     else {
       // idle grips: sword rests angled down-forward-outward so the blade reads; staff is gripped low and held out from the sleeve
       const k = wpose, two = k === 'greatsword' || k === 'greataxe' || k === 'hammer' || k === 'crossbow', lowStaff = k === 'staff' && !w.userData.qb;
@@ -3294,6 +3296,12 @@ export function buildHumanoid(look) {
       w.rotation.set(...parts.wRest); parts.foreR.add(w); parts.wType = k;
     }
     parts.weapon = w;
+    if (hero && (SUP_TYPES.includes(parts.wType) || parts.wType === 'crossbow')) { parts.sup = true;
+      if (parts.wType === 'staff' || parts.wType === 'wand') { // glowing tip + cast flare
+        const f = w.userData.fx || { y0: 0.8, len: 0.3 }, ty = f.halo ? f.halo[1] : f.y0 + f.len * 0.6, wd = parts.wType === 'wand';
+        const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: look.weaponGlow || (wd ? 0xd89aff : 0xb8e0ff), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: wd ? 0.75 : 0.25 }));
+        fl.position.set(f.halo ? f.halo[0] : 0, wd ? Math.max(ty, HAFT_LEN.wand - 0.1) : ty, f.halo ? f.halo[2] : 0); fl.scale.setScalar(wd ? 0.32 : 0.5); w.add(fl); parts.flare = fl; parts.flareBase = wd ? 0.75 : 0.25; parts.flareS = wd ? 0.32 : 0.5;
+      } }
     if (look.weaponGlow || autoGlow) {
       const hot = wst === 'raid' || wst === 'colo', n = hot ? 24 : wst?.startsWith('ultra_') || wst === 'blue' ? 12 : 26, geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3);
       geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
@@ -3308,7 +3316,7 @@ export function buildHumanoid(look) {
     const sh = new THREE.Group();
     const shHalo = buildShield(K, sh, offSpec, { trimC, topC, darkLeather, style });
     if (shHalo) { const hs = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: shHalo[4], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 })); hs.position.set(shHalo[0], shHalo[1], shHalo[2]); hs.scale.setScalar(shHalo[3]); sh.add(hs); }
-    sh.position.set(-0.11, -0.2, 0.0); sh.rotation.y = -Math.PI / 2; sh.scale.setScalar(0.85); parts.foreL.add(sh); parts.shield = sh;
+    sh.position.set(-0.11, -0.2, 0.0); sh.rotation.y = -Math.PI / 2; sh.scale.setScalar(0.85 * (style === 'cleric' ? HAND_SCALE.shield : 1)); parts.foreL.add(sh); parts.shield = sh;
   }
   // ---- class promotions (look.promo 1/2): cosmetic identity layered over gear ----
   const P2_COLORS = { warlord: 0xff6a3a, bastion: 0x6aa8ff, templar: 0xffc84a, sanctifier: 0x9affc8, windrunner: 0x9affe0, deadeye: 0xffd27a, archmage: 0xff8a3a, voidcaller: 0xb06aff };
@@ -3438,11 +3446,85 @@ function blendPose(parts, q, k) { // current (attack) pose weighted k over the s
 }
 // ---- two-handed "ready" guard: right hand high at the chest, left hand low on the haft near the hip, haft diagonal across
 // the body, head out to the left and low. Solved once per character (both hands reach their haft points by small IK).
+// ---- support-class weapons (cleric mace+shield / hammer, archer bow / crossbow, mage staff / wand) ----
+// HAND_SCALE: in-hand scale per weapon type so the weapon reads at the game camera distance (fighter weapons are the benchmark).
+export const HAND_SCALE = { mace: 1.3, hammer: 1.12, bow: 1.45, crossbow: 1.3, staff: 1.3, wand: 1.4, shield: 1.0 };
+// SUP_POSE: carry + attack poses per type, as data (tuned against the clip check, tools/clip_check.py + clip_tune.py).
+// arms: [x, y, z, elbow]; R / L idle, Rr / Lr run deltas, sR / sL walk swing; dir / dirR weapon direction (chest space) idle / run;
+// atk: key poses at progress p (anticipation -> strike), then back to the carry; cast: the same for skill casts (optional).
+export const SUP_POSE = {
+  mace: { R: [0.1, 0.2, 0.47, -0.65], Rr: [-0.35, 0, 0.21, -0.3], sR: 0.06, L: [-0.42, 0.25, -0.28, -1.25], Lr: [-0.2, 0, 0, -0.15], sL: -0.06, dir: [0.65, 0.56, 0.6], dirR: [0.6, 0.25, 0.9], ref: [0, 0, 1], atk: [{ p: 0.32, R: [-2.55, 0, 0.37, -0.95], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 0, -1.15], cy: 0.35, bx: -0.06 }, { p: 0.52, R: [-0.05, 0.1, 0.62, -0.05], L: [-0.95, 0.35, -0.2, -1.35], dir: [-0.1, -0.25, 0.95], cy: -0.3, bx: 0.14 }], cast: [{ p: 0.4, R: [-2.6, 0, 0.3, -0.3], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 1, 0.1], cy: 0, bx: -0.05 }] },
+  hammer: { hold: true, ref: [1, 0, 0], atk: [{ p: 0.35, R: [-1.85, -0.4, -0.35, -0.9], L: [-2.85, 0.55, 1.05, 0], dir: [0.5, 0.85, -0.35], cy: 0.1, bx: -0.06 }, { p: 0.55, R: [-0.3, -0.35, -0.4, -0.75], L: [-0.9, 0.3, 0.65, 0.1], dir: [-0.6, 0, 0.25], cy: 0.15, bx: 0.15 }] },
+  staff: { R: [-0.33, 0.2, 0.7, -0.85], Rr: [-0.2, 0.2, 0, -0.35], sR: 0.22, dir: [0.2, 1, 0.08], dirR: [0.35, 1, 0.68], dS: 0.18, ref: [0, 0, 1], atk: [{ p: 0.32, R: [-2.1, 0.15, 0.5, -0.3], L: [-1, 0, -0.1, -0.9], dir: [0.02, 0.85, 0.4], cy: -0.25, bx: -0.08 }, { p: 0.52, R: [-1.05, 0.1, 0.15, -0.15], L: [-1.3, 0, 0.35, -0.9], dir: [-0.08, 0.3, 1], cy: 0.2, bx: 0.1 }] },
+  wand: { R: [0.23, 0.05, 0.35, -0.55], Rr: [-0.1, 0, 0, -0.25], sR: 0.12, dir: [0.02, 0.5, 0.85], dirR: [0.22, 0.55, 0.95], ref: [0, 1, 0], atk: [{ p: 0.32, R: [-1.35, 0.3, 0.72, -1.15], dir: [0.35, 0.9, -0.5], cy: 0.3, bx: 0 }, { p: 0.5, R: [-1.25, 0.15, 0.42, 0.05], dir: [-0.3, 0.26, 0.65], cy: -0.15, bx: 0 }] },
+  bow: { left: true, L: [-0.01, -0.6, -1.17, -0.4], Lr: [-0.75, -0.2, -0.1, -0.7], sL: -0.08, dir: [-0.6, 0.65, -0.42], dirR: [0.1, 0.75, 0.78], ref: [-1, 0, 0], atk: [{ p: 0.28, L: [-1.52, 0.15, -0.07, 0.18], R: [-1.45, -0.35, -0.15, -2.25], dir: [-0.82, 0.8, -0.08], cy: -0.55, bx: -0.04 }, { p: 0.4, L: [-1.47, 0.05, -0.27, -0.02], R: [-1.3, -0.35, 0.55, -1], dir: [-0.17, 0.45, -0.08], cy: -0.55, bx: 0 }] },
+};
+const SUP_TYPES = Object.keys(SUP_POSE);
+const _se1 = new THREE.Euler(), _sq1 = new THREE.Quaternion(), _sq2 = new THREE.Quaternion(), _sm4 = new THREE.Matrix4(), _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _sz = new THREE.Vector3(), _sh = new THREE.Vector3();
+// orient obj (a child of fore) so its +y points along chest-space dir, its +z toward the reference, grip (0,gy,0) in the hand (hx,hy,hz)
+function aimObj(obj, arm, fore, dx, dy, dz, rx, ry, rz, gy, hx, hy, hz) {
+  _sy.set(dx, dy, dz).normalize(); _sz.set(rx, ry, rz); _sx.crossVectors(_sy, _sz);
+  if (_sx.lengthSq() < 0.01) { _sz.set(ry, rz, rx); _sx.crossVectors(_sy, _sz); }
+  _sx.normalize(); _sz.crossVectors(_sx, _sy);
+  _sm4.makeBasis(_sx, _sy, _sz); _sq1.setFromRotationMatrix(_sm4);
+  _sq2.copy(arm.quaternion).multiply(fore.quaternion).invert().multiply(_sq1); obj.quaternion.copy(_sq2);
+  _sh.set(0, gy, 0).applyQuaternion(_sq2); obj.position.set(hx - _sh.x, hy - _sh.y, hz - _sh.z);
+}
+const mixA = (a, b, k) => a + (b - a) * k;
+const seg = (p, a, b) => ease(Math.min(1, Math.max(0, (p - a) / (b - a))));
+const lerpA = (o, a, k) => { for (let i = 0; i < o.length; i++) o[i] += (a[i] - o[i]) * k; };
+// arms + weapon direction for this frame (carry blended with the attack keys); runs in place of the generic attack pose
+function supportPose(parts, body, st, t) {
+  const S = SUP_POSE[parts.wType], gw = parts.gwS ?? 0, run = (parts.runS ?? 0) * gw, ph = parts.gp || 0, c = Math.cos(TAU * (ph - 0.03)), sw = gw * (1 - 0.5 * (parts.runS ?? 0));
+  const R = parts._sR ||= new Float32Array(4), L = parts._sL ||= new Float32Array(4), D = parts._sd ||= new Float32Array(3), { armL, armR, foreL, foreR, chest } = parts;
+  const H = S.hold ? parts.hold : null;
+  // carry
+  let hasL = !!S.L || !!H, hasR = !!S.R || !!H;
+  if (H) { R.set(H.aR); L.set(H.aL); D.set(HOLD[parts.wType].dir); const b = gw * (0.05 + 0.04 * run) * Math.sin(2 * TAU * (ph - 0.1)); R[0] += b; L[0] += b; }
+  else {
+    if (S.R) for (let i = 0; i < 4; i++) R[i] = S.R[i] + S.Rr[i] * run; if (S.sR) R[0] -= S.sR * sw * c;
+    if (S.L) for (let i = 0; i < 4; i++) L[i] = S.L[i] + S.Lr[i] * run; if (S.sL) L[0] -= S.sL * sw * c;
+    for (let i = 0; i < 3; i++) D[i] = S.dir[i] + (S.dirR[i] - S.dir[i]) * run; if (S.dS) D[2] += S.dS * c * gw * (1 - run);
+  }
+  if (!hasR) R.set([armR.rotation.x, armR.rotation.y, armR.rotation.z, foreR.rotation.x]);
+  if (!hasL) L.set([armL.rotation.x, armL.rotation.y, armL.rotation.z, foreL.rotation.x]);
+  // attack keys
+  const keys = st.atk > 0 ? (st.cast && S.cast ? S.cast : S.atk) : null; let cy = 0, bx = 0;
+  if (keys && !st.mounted) {
+    const p = st.atk, C0 = parts._sc ||= new Float32Array(11); C0.set(R, 0); C0.set(L, 4); C0.set(D, 8);
+    let prev = 0;
+    for (const K of keys) { const a = seg(p, prev, K.p); if (K.R) lerpA(R, K.R, a); if (K.L) lerpA(L, K.L, a); lerpA(D, K.dir, a); cy += ((K.cy || 0) - cy) * a; bx += ((K.bx || 0) - bx) * a; prev = K.p; }
+    const back = seg(p, prev + 0.08, 1);
+    for (let i = 0; i < 4; i++) { R[i] += (C0[i] - R[i]) * back; L[i] += (C0[4 + i] - L[i]) * back; } for (let i = 0; i < 3; i++) D[i] += (C0[8 + i] - D[i]) * back;
+    cy *= 1 - back; bx *= 1 - back; hasR = hasL = true;
+    if (parts.wType === 'staff' || parts.wType === 'wand') parts._flare = Math.max(0, Math.sin(seg(p, keys[0].p * 0.9, Math.min(1, keys[keys.length - 1].p + 0.25)) * Math.PI)); else parts._flare = 0;
+  } else parts._flare = 0;
+  if (!st.mounted) {
+    if (hasR) { armR.rotation.set(R[0], R[1], R[2]); foreR.rotation.x = R[3]; }
+    if (hasL) { armL.rotation.set(L[0], L[1], L[2]); foreL.rotation.x = L[3]; }
+    chest.rotation.y += cy; body.rotation.x += bx;
+  }
+}
+// weapon / shield orientation (runs last, after hit reactions)
+function supportWeapon(parts, st, t) {
+  const S = SUP_POSE[parts.wType], w = parts.weapon, D = parts._sd; if (!D) return;
+  const left = !!S.left, a = left ? parts.armL : parts.armR, f = left ? parts.foreL : parts.foreR, r = S.ref;
+  aimObj(w, a, f, D[0], D[1], D[2], r[0], r[1], r[2], (w.userData.gy ?? 0) * w.scale.x, 0, -0.34, left ? 0.04 : 0.03);
+  if (parts.shield && parts.wType === 'mace') aimObj(parts.shield, parts.armL, parts.foreL, 0.05, 1, 0.1, -0.3, 0, 1, 0, -0.1, -0.2, 0.02);
+  const fl = parts.flare;
+  if (fl) { const e = parts._flare || 0; fl.material.opacity = Math.min(1, (parts.flareBase || 0) + 0.9 * e * (0.85 + 0.15 * Math.sin(t * 40))); fl.scale.setScalar((parts.flareS || 0.3) * (1 + 1.6 * e)); }
+}
+function crossbowAttack(parts, body, st, p) { // shoulder up, aim, recoil kick (two-hand hold solved in solveHold)
+  const H = parts.hold?.aim; if (!H) return; const k = ease(Math.min(1, p * 6, (1 - p) * 4.5)), kick = Math.sin(seg(p, 0.26, 0.4) * Math.PI) * 0.4, { armL, armR, foreL, foreR, chest } = parts;
+  armR.rotation.set(mixA(armR.rotation.x, H.aR[0] - 0.3 * kick, k), mixA(armR.rotation.y, H.aR[1], k), mixA(armR.rotation.z, H.aR[2], k)); foreR.rotation.x = mixA(foreR.rotation.x, H.aR[3], k);
+  armL.rotation.set(mixA(armL.rotation.x, H.aL[0] - 0.3 * kick, k), mixA(armL.rotation.y, H.aL[1], k), mixA(armL.rotation.z, H.aL[2], k)); foreL.rotation.x = mixA(foreL.rotation.x, H.aL[3], k);
+  chest.rotation.y -= 0.2 * Math.sin(p * Math.PI); chest.rotation.x -= 0.12 * kick; body.rotation.x -= 0.05 * kick;
+}
 const POSE_TYPES = ['hammer', 'crossbow', 'wand'];
-const HOLD = {
+export const HOLD = {
   greataxe: { hand: [0.1, 1.36, 0.36], dir: [-0.82, -0.38, 0.4], spread: 0.5, roll: 0.25 },
-  hammer: { hand: [0.1, 1.36, 0.36], dir: [-0.82, -0.38, 0.4], spread: 0.5, roll: 0.25 }, // long two-handed hammer: same ready guard as the greataxe
-  crossbow: { hand: [0.2, 1.0, 0.3], dir: [-0.05, 0.12, 1], spread: 0.32, roll: 0, up: true, aim: { hand: [0.14, 1.52, 0.32], dir: [0, 0.03, 1], spread: 0.34, roll: 0, up: true } }, // at the hip, stock along the forearm; aim: at the shoulder
+  hammer: { hand: [0.35, 1.16, 0.26], dir: [-2.42, -0.68, 0.95], spread: 0.35, roll: 0.25 }, // long two-handed hammer: same ready guard as the greataxe
+  crossbow: { hand: [0.35, 1.15, 0.07], dir: [-0.12, -0.1, 1], spread: 0.45, roll: 1.4, up: true, oneHand: true, aim: { hand: [0.45, 1.3, 0.55], dir: [-0.06, 0.02, 1], L: [-1.2, 0.55, 0.55, -1.1], spread: 0.18, roll: 0, up: true } }, // carried one-handed at the hip, stock forward, prod upright (clears the body); aim: two hands at the shoulder
 };
 function solveHold(parts, cfg0) {
   const cfg = cfg0 || HOLD[parts.wType]; if (!cfg) return null;
@@ -3475,7 +3557,7 @@ function solveHold(parts, cfg0) {
   const qL = solve(armL, TL, -1, [-0.4, 0.3, -0.1, -1.2]);
   const err = handAt(armL, qL[0], qL[1], qL[2], qL[3], V).distanceTo(TL);
   const out = { aR: qR, aL: qL, w: wr, err };
-  if (cfg.aim && !cfg0) { out.aim = solveHold(parts, cfg.aim); if (out.aim) parts.wAtk = out.aim.w; armR.rotation.set(qR[0], qR[1], qR[2]); foreR.rotation.set(qR[3], 0, 0); }
+  if (cfg.aim && !cfg0) { out.aim = solveHold(parts, cfg.aim); if (out.aim && cfg.aim.L) out.aim.aL = cfg.aim.L; /* fixed support arm when the off hand can't reach the stock */ if (out.aim) parts.wAtk = out.aim.w; armR.rotation.set(qR[0], qR[1], qR[2]); foreR.rotation.set(qR[3], 0, 0); }
   return out;
 }
 // hero locomotion: foot-planted IK walk / run with heel-to-toe roll, pelvis bob / sway / twist, counter-rotating
@@ -3522,6 +3604,7 @@ function footCycle(p, duty, Lst, run, gw) {
   return _ft;
 }
 function heroLocomotion(parts, body, st, t, v, gw, run, cyc, breath, duty, crouch0, bobA0) {
+  parts.gwS = gw; parts.runS = run;
   const ph = parts.gp, ig = 1 - gw, { legL, legR, shinL, shinR, footL, footR, armL, armR, foreL, foreR, chest, head } = parts;
   const Lst = duty * cyc, sd = parts.seed || 0;
   // ---- idle: breathing + an occasional slow weight shift onto one leg ----
@@ -3564,7 +3647,7 @@ function heroLocomotion(parts, body, st, t, v, gw, run, cyc, breath, duty, crouc
     if (H) {
       const b = gw * (0.05 + 0.04 * run) * Math.sin(2 * TAU * (ph - 0.1)) + ig * breath * 0.025; // rigid pre-rotation about the shoulder line keeps both hands on the haft
       armR.rotation.set(H.aR[0] + b, H.aR[1], H.aR[2]); foreR.rotation.x = H.aR[3];
-      armL.rotation.set(H.aL[0] + b, H.aL[1], H.aL[2]); foreL.rotation.x = H.aL[3];
+      if (!HOLD[parts.wType]?.oneHand) { armL.rotation.set(H.aL[0] + b, H.aL[1], H.aL[2]); foreL.rotation.x = H.aL[3]; }
     }
   }
   const tl = parts.tails;
@@ -3656,11 +3739,13 @@ export function animate(group, st) {
     }
     if (hero) { parts.head.rotation.set(st.moving ? -0.12 : 0, st.moving ? 0 : Math.sin(t * 0.7) * 0.15, 0); }
   }
-  const pre = hero && parts.armR && st.atk > 0 ? savePose(parts) : null; // locomotion / guard pose the attack blends out of and back into
+  if (hero && parts.sup && SUP_POSE[parts.wType]) supportPose(parts, body, st, t);
+  const pre = hero && parts.armR && st.atk > 0 && !parts.sup ? savePose(parts) : null; // locomotion / guard pose the attack blends out of and back into
   if (st.atk > 0) {
     const p = st.atk; // 0..1: wind-up -> strike -> follow-through
     const swing = Math.sin(p * Math.PI);
-    if (hero && !st.bow && !st.cast && parts.armR) {
+    if (hero && parts.sup) { if (parts.wType === 'crossbow') crossbowAttack(parts, body, st, p); }
+    else if (hero && !st.bow && !st.cast && parts.armR) {
       const up = p < 0.35 ? ease(p / 0.35) : 0, down = p >= 0.35 ? ease(Math.min(1, (p - 0.35) / 0.25)) : 0, rec = p > 0.6 ? ease((p - 0.6) / 0.4) : 0;
       parts.armR.rotation.x = (-2.7 * up) + (p >= 0.35 ? -2.7 + 3.2 * down : 0) * (1 - rec);
       parts.armR.rotation.z = 0.1 + swing * 0.25;
@@ -3684,9 +3769,10 @@ export function animate(group, st) {
   } else if (parts.armR && !hero) parts.armR.rotation.z = 0;
   if (pre) { const p = st.atk, k = ease(Math.min(1, p * 6, (1 - p) * 4.5)); blendPose(parts, pre, k); }
   if (!st.atk && parts.head && !parts.humanoid && !hero) parts.head.rotation.x = 0;
-  if (hero && parts.wRest) { // blend weapon from its resting grip to the swing grip
+  if (hero && parts.wRest && !(parts.sup && SUP_POSE[parts.wType])) { // blend weapon from its resting grip to the swing grip
     const w = parts.weapon, r = parts.hold && !st.mounted ? parts.hold.w : parts.wRest, a = parts.wAtk, wt = st.atk > 0 && parts.wType !== 'staff' && parts.wType !== 'wand' ? ease(Math.min(1, st.atk * 6, (1 - st.atk) * 4.5)) : 0;
-    w.rotation.set(r[0] + (a[0] - r[0]) * wt, r[1] + (a[1] - r[1]) * wt, r[2] + (a[2] - r[2]) * wt);
+    if (parts.hold && !st.mounted && parts.wType === 'crossbow') { _sq1.setFromEuler(_se1.set(r[0], r[1], r[2])); _sq2.setFromEuler(_se1.set(a[0], a[1], a[2])); w.quaternion.slerpQuaternions(_sq1, _sq2, wt); }
+    else w.rotation.set(r[0] + (a[0] - r[0]) * wt, r[1] + (a[1] - r[1]) * wt, r[2] + (a[2] - r[2]) * wt);
     // one-handers / staffs keep their carry angle while the arm pumps (no blade or staff sweeping up across the face)
     if (!parts.twoHand && !st.mounted) w.rotation.x += (-0.25 - parts.armR.rotation.x - parts.foreR.rotation.x) * 0.8 * (1 - wt);
     if (parts.wType === 'wand' && st.cast && st.atk > 0) { const k = Math.sin(st.atk * Math.PI); w.rotation.x += (3.1 - w.rotation.x) * k; } // wand points along the casting arm
@@ -3701,6 +3787,7 @@ export function animate(group, st) {
     } else { body.rotation.x = -0.15 * f; body.position.z = -0.08 * f; body.scale.y = (body.userData.sy ??= body.scale.y) * (1 - 0.08 * f); }
     parts.flinch = true;
   } else if (parts.flinch) { parts.flinch = false; body.position.z = 0; if (!hero) body.rotation.x = 0; if (body.userData.sy) body.scale.y = body.userData.sy; }
+  if (hero && parts.sup && parts.weapon && SUP_POSE[parts.wType]) supportWeapon(parts, st, t);
   if (parts.pauL) pauFollow(parts);
 }
 
