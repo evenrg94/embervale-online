@@ -1322,7 +1322,7 @@ function bowQB(t, A, M, mode, X) {
   if (D.gem) qbCab(A, trim, trimD, [gx - 0.06, gy, 0.05], D.gem, 0.03);
   A(trimD, C.box(0.04, 0.02, 0.03), [gx + 0.035, gy + 0.1, 0]); // arrow shelf
   // string between the tips (glowing on higher tiers)
-  const [a, b] = tips, L = Math.hypot(b[0] - a[0], b[1] - a[1]); A(D.glow ? mat(0xfff8e8, { emissive: new THREE.Color(D.pal[3]).getHex(), ei: 0.9 }) : mat(0xe8dcc0), C.cyl(0.005, 0.005, L, 3), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0], [0, 0, -Math.atan2(b[0] - a[0], b[1] - a[1])], 1, true);
+  const [a, b] = tips, L = Math.hypot(b[0] - a[0], b[1] - a[1]), SP = X.pv([0, 0, 0]); X.str = { p: SP.p, a, b, c: D.glow ? 0xfff8e8 : 0xe8dcc0 }; SP.A(D.glow ? mat(0xfff8e8, { emissive: new THREE.Color(D.pal[3]).getHex(), ei: 0.9 }) : mat(0xe8dcc0), C.cyl(0.005, 0.005, L, 3), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0], [0, 0, -Math.atan2(b[0] - a[0], b[1] - a[1])], 1, true);
   if (D.ring) { const R2 = X.pv([gx - 0.04, gy, 0]); R2.A(mat(0xe8f4ff, { emissive: 0x5ab4ff, ei: 1.6 }), C.tor(0.16, 0.01, 4, 26), [0, 0, 0], [0, 0, 0], 1, true); X.spin(R2.p, 'x', 1.2); }
   return { y0: -0.3, len: 1.5, r: 0.12, halo: [gx - 0.05, gy, 0, 0.6] };
 }
@@ -2024,7 +2024,7 @@ export function buildShieldModel(spec, cls = 'fighter', trimC = 0xf2c040) {
 // Returns [{ obj, socket }]; the caller parents obj to the socket bone with an identity transform (after the body merge, so the
 // weapon keeps its own materials, halo and animated parts). Covers every type x tier x rarity, uniques, blue Shardlight and legendaries.
 const GLB_WFRAME = { // scale + grip height (procedural units) per type
-  sword: [0.62, 0.08, [-0.5, 0, 0]], greatsword: [0.72, -0.1, [-1.3, 0, 0]], greataxe: [0.74, 0.0, [-1.3, 0, 0]], hammer: [0.74, 0.0, [-1.3, 0, 0]], wand: [0.62, 0.06, [-0.5, 0, 0]], crossbow: [0.8, 0.0, [-1.4, 0, 0]], mace: [0.66, 0.05, [-0.5, 0, 0]], staff: [0.95, 0.0], bow: [0.92, 0.45], blade: [0.62, 0.05, [-0.5, 0, 0]] }; // [scale, grip y, idle carry rot]: two-handers angle up toward the shoulder, nothing drags on the floor
+  sword: [0.62, 0.08, [-0.5, 0, 0]], greatsword: [0.72, -0.1, [-1.3, 0, 0]], greataxe: [0.74, 0.0, [-1.3, 0, 0]], hammer: [0.62, -0.3, [-0.5, 0, 0]], wand: [0.62, 0.06, [-0.5, 0, 0]], crossbow: [0.8, 0.0, [-1.4, 0, 0]], mace: [0.66, 0.05, [-0.5, 0, 0]], staff: [0.95, 0.0], bow: [0.92, 0.45], blade: [0.62, 0.05, [-0.5, 0, 0]] }; // [scale, grip y, idle carry rot]: two-handers angle up toward the shoulder, nothing drags on the floor
 export function glbWeaponParts(look = {}) {
   const out = [];
   if (!look.weapon) return out;
@@ -2035,7 +2035,7 @@ export function glbWeaponParts(look = {}) {
   else { w.rotation.y = Math.PI / 2; w.position.y = -(wkind === 'staff' && !w.userData.qb ? 0.75 : gy) * s; } // legacy (non-QB) staffs are gripped higher up the shaft
   w.scale.setScalar(s); r.add(w); r.userData.weapon = w;
   out.push({ obj: r, socket: wkind === 'bow' ? 'sock_handL' : 'sock_handR', kind: 'weapon' });
-  const style = look.style || 'fighter', two = wkind === 'greatsword' || wkind === 'greataxe' || wkind === 'hammer' || wkind === 'crossbow';
+  const style = look.style || 'fighter', two = wkind === 'greatsword' || wkind === 'greataxe' || wkind === 'crossbow';
   const off = look.gear ? ((style === 'fighter' || style === 'cleric') && !two ? look.gear.offhand : null) : null;
   if (off) { const sh = buildShieldModel(off, style, look.trim ?? 0xf2c040), q = new THREE.Group(); q.name = 'procShield'; sh.rotation.y = Math.PI / 2; sh.scale.setScalar(0.62); sh.position.set(0.05, 0, 0); q.add(sh); out.push({ obj: q, socket: 'sock_shield', fallback: 'sock_handL', kind: 'shield' }); }
   return out;
@@ -2273,6 +2273,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   if (wstyle?.startsWith('u_')) uniqueTrophies(wstyle, type, A, fx);
   if (wstyle === 'green') greenAccent(type, A);
   if (!KK) K.bake();
+  g.userData.str = X.str || null;
   g.userData.fx = fx; g.userData.style = sfx || g.userData.qb && wstyle || wstyle?.startsWith('u_') ? wstyle : wstyle === 'green' ? 'green' : null; g.userData.tier = tier; g.userData.detail = KK ? [] : K.detail;
   if (!sfx && !g.userData.qb && (wstyle === 'blue' || wstyle === 'colo')) g.userData.style = null; // type without a family model: plain base
   const sg = styleGlow(g.userData.style);
@@ -3190,7 +3191,7 @@ export function buildHumanoid(look) {
     if (parts.wraps) for (const y of [-0.22, -0.27]) A(fore, mat(0xd8c8a8), C.tor(0.058, 0.011, 4, 12), [0, y, 0], [Math.PI / 2 + s * 0.2, 0, 0]);
     if (style === 'cleric' && TOP.lv >= 2) A(fore, otGold, C.tor(0.06, 0.011, 4, 14), [0, -0.27, 0], [Math.PI / 2, 0, 0]);
     // natural hand: flattened palm, four slightly curled fingers, thumb (grip hand curls tighter)
-    const twoH = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe') || look.wtype === 'hammer' || look.wtype === 'crossbow';
+    const twoH = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe') || look.wtype === 'crossbow';
     const hm = gloveM || skin, hy = -0.335, grip = s > 0 && !!look.weapon && look.weapon !== 'bow' || (s < 0 && (look.weapon === 'bow' || twoH)), curl = grip ? 1.5 : 0.75;
     A(fore, hm, C.sph(0.058, 12, 10), [0, hy, 0.0], [0, 0, 0], [0.62, 1.05, 0.95]);
     for (let i = 0; i < 4; i++) A(fore, hm, C.cap(0.0145, 0.045 - Math.abs(i - 1.4) * 0.006, 6), [-s * 0.012, hy - 0.06 + Math.abs(i - 1.5) * 0.004, (i - 1.5) * 0.024], [0, 0, -s * curl], 1, true);
@@ -3284,18 +3285,27 @@ export function buildHumanoid(look) {
     const wspec = look.gear?.weapon || null;
     const w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, look.monster ? undefined : K, wspec);
     const wst = w.userData.style, autoGlow = !look.weaponGlow && (wst === 'raid' ? 0xff7a2a : wst === 'colo' ? 0xffc84a : wst?.startsWith('ultra_') || wst === 'blue' ? 0x8ad8ff : null);
-    const hs = !look.monster && hero ? HAND_SCALE[wpose] || 1 : 1; if (hs !== 1) w.scale.setScalar(hs); // readable in-hand size (support classes)
-    w.userData.gy = wkind === 'bow' ? (w.userData.qb ? 0.45 : 0.45) : 0;
+    const hs = !look.monster && hero ? HAND_SCALE[wpose] || 1 : 1; if (Array.isArray(hs)) w.scale.set(hs[0], hs[1], hs[0]); else if (hs !== 1) w.scale.setScalar(hs); // readable in-hand size (support classes)
+    w.userData.gy = wkind === 'bow' ? 0.45 : wpose === 'hammer' ? -0.32 : 0; w.userData.gx = wkind === 'bow' ? -0.06 : 0; // grip point: bow riser (arrow shelf side), hammer choked up near the pommel
     if (wkind === 'bow') { w.rotation.set(0, Math.PI / 2, 0); parts.foreL.add(w); w.position.set(0, -0.33, 0.05); parts.wType = 'bow'; }
     else {
       // idle grips: sword rests angled down-forward-outward so the blade reads; staff is gripped low and held out from the sleeve
-      const k = wpose, two = k === 'greatsword' || k === 'greataxe' || k === 'hammer' || k === 'crossbow', lowStaff = k === 'staff' && !w.userData.qb;
+      const k = wpose, two = k === 'greatsword' || k === 'greataxe' || k === 'crossbow', lowStaff = k === 'staff' && !w.userData.qb;
       w.position.set(k === 'staff' ? 0.03 : 0, lowStaff ? -0.75 : -0.33, 0.04);
-      parts.wRest = k === 'greatsword' || k === 'greataxe' || k === 'hammer' ? [1.5, 0.15, -0.6] : k === 'sword' || k === 'blade' ? [2.3, 0, -0.55] : k === 'staff' ? [0.08, 0, -0.12] : k === 'wand' ? [1.15, 0, -0.25] : k === 'crossbow' ? [0.3, 0, 0] : [0.9, 0, -0.2];
+      parts.wRest = k === 'greatsword' || k === 'greataxe' ? [1.5, 0.15, -0.6] : k === 'sword' || k === 'blade' ? [2.3, 0, -0.55] : k === 'staff' ? [0.08, 0, -0.12] : k === 'wand' ? [1.15, 0, -0.25] : k === 'crossbow' ? [0.3, 0, 0] : [0.9, 0, -0.2];
       parts.wAtk = [Math.PI / 2.2, 0, 0]; if (two) parts.twoHand = true; parts.wPos = lowStaff ? -0.75 : -0.33;
       w.rotation.set(...parts.wRest); parts.foreR.add(w); parts.wType = k;
     }
     parts.weapon = w;
+    if (hero && wkind === 'bow' && w.userData.str) { // drawable string: the baked string hides while a live string + nocked arrow follow the draw hand
+      const S0 = w.userData.str, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+      const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: S0.c })); line.visible = false; line.frustumCulled = false; w.add(line);
+      const arrow = new THREE.Group(); arrow.visible = false; w.add(arrow);
+      arrow.add(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 5).translate(0, 0.5, 0), new THREE.MeshToonMaterial({ color: 0x8a6a42 })));
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.09, 5).translate(0, 1.04, 0), new THREE.MeshStandardMaterial({ color: 0xc8ccd4, metalness: 0.8, roughness: 0.3 })); arrow.add(tip);
+      const fl = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.12, 0.05).translate(0, 0.08, 0), new THREE.MeshToonMaterial({ color: 0xe8e0d0 })); arrow.add(fl);
+      parts.bowStr = { ...S0, line, arrow };
+    }
     if (hero && (SUP_TYPES.includes(parts.wType) || parts.wType === 'crossbow')) { parts.sup = true;
       if (parts.wType === 'staff' || parts.wType === 'wand') { // glowing tip + cast flare
         const f = w.userData.fx || { y0: 0.8, len: 0.3 }, ty = f.halo ? f.halo[1] : f.y0 + f.len * 0.6, wd = parts.wType === 'wand';
@@ -3310,7 +3320,7 @@ export function buildHumanoid(look) {
     }
   }
   // shield: its own gear piece (look.gear.offhand). Legacy looks without gear keep the sword-and-board fighter.
-  const two2h = wkind === 'greatsword' || wkind === 'greataxe' || wkind === 'hammer' || wkind === 'crossbow';
+  const two2h = wkind === 'greatsword' || wkind === 'greataxe' || wkind === 'crossbow';
   const offSpec = look.gear ? ((style === 'fighter' || style === 'cleric') && !two2h ? look.gear.offhand : null) : (wkind === 'sword' ? { tier: Math.min(4, Math.max(tier + 1, (look.weaponTier ?? weaponTier(look.weaponColor)) >= 3 ? 3 : 2)), rarity: tier >= 1 ? 'green' : 'white', color: look.shield } : null);
   if (offSpec) {
     const sh = new THREE.Group();
@@ -3448,27 +3458,27 @@ function blendPose(parts, q, k) { // current (attack) pose weighted k over the s
 // the body, head out to the left and low. Solved once per character (both hands reach their haft points by small IK).
 // ---- support-class weapons (cleric mace+shield / hammer, archer bow / crossbow, mage staff / wand) ----
 // HAND_SCALE: in-hand scale per weapon type so the weapon reads at the game camera distance (fighter weapons are the benchmark).
-export const HAND_SCALE = { mace: 1.3, hammer: 1.12, bow: 1.45, crossbow: 1.3, staff: 1.3, wand: 1.4, shield: 1.0 };
+export const HAND_SCALE = { mace: 1.3, hammer: [1.22, 0.9], bow: 1.35, crossbow: 1.3, staff: 1.3, wand: 1.4, shield: 1.0 };
 // SUP_POSE: carry + attack poses per type, as data (tuned against the clip check, tools/clip_check.py + clip_tune.py).
 // arms: [x, y, z, elbow]; R / L idle, Rr / Lr run deltas, sR / sL walk swing; dir / dirR weapon direction (chest space) idle / run;
 // atk: key poses at progress p (anticipation -> strike), then back to the carry; cast: the same for skill casts (optional).
 export const SUP_POSE = {
   mace: { R: [0.1, 0.2, 0.47, -0.65], Rr: [-0.35, 0, 0.21, -0.3], sR: 0.06, L: [-0.42, 0.25, -0.28, -1.25], Lr: [-0.2, 0, 0, -0.15], sL: -0.06, dir: [0.65, 0.56, 0.6], dirR: [0.6, 0.25, 0.9], ref: [0, 0, 1], atk: [{ p: 0.32, R: [-2.55, 0, 0.37, -0.95], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 0, -1.15], cy: 0.35, bx: -0.06 }, { p: 0.52, R: [-0.05, 0.1, 0.62, -0.05], L: [-0.95, 0.35, -0.2, -1.35], dir: [-0.1, -0.25, 0.95], cy: -0.3, bx: 0.14 }], cast: [{ p: 0.4, R: [-2.6, 0, 0.3, -0.3], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 1, 0.1], cy: 0, bx: -0.05 }] },
-  hammer: { hold: true, ref: [1, 0, 0], atk: [{ p: 0.35, R: [-1.85, -0.4, -0.35, -0.9], L: [-2.85, 0.55, 1.05, 0], dir: [0.5, 0.85, -0.35], cy: 0.1, bx: -0.06 }, { p: 0.55, R: [-0.3, -0.35, -0.4, -0.75], L: [-0.9, 0.3, 0.65, 0.1], dir: [-0.6, 0, 0.25], cy: 0.15, bx: 0.15 }] },
+  hammer: { R: [0.05, 0.2, 0.47, -0.75], Rr: [-0.35, 0, 0.21, -0.3], sR: 0.05, L: [-0.42, 0.25, -0.28, -1.25], Lr: [-0.2, 0, 0, -0.15], sL: -0.06, dir: [0.45, 0.8, 0.45], dirR: [0.75, 0.6, 0.3], ref: [0, 0, 1], atk: [{ p: 0.42, R: [-2.75, 0, 0.3, -1.2], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.15, 0.2, -1.1], cy: 0.45, bx: -0.1 }, { p: 0.58, R: [-0.15, 0.1, 0.55, -0.05], L: [-0.95, 0.35, -0.2, -1.35], dir: [-0.05, -0.45, 0.95], cy: -0.35, bx: 0.18 }], cast: [{ p: 0.4, R: [-2.6, 0, 0.3, -0.3], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 1, 0.1], cy: 0, bx: -0.05 }] },
   staff: { R: [-0.33, 0.2, 0.7, -0.85], Rr: [-0.2, 0.2, 0, -0.35], sR: 0.22, dir: [0.2, 1, 0.08], dirR: [0.35, 1, 0.68], dS: 0.18, ref: [0, 0, 1], atk: [{ p: 0.32, R: [-2.1, 0.15, 0.5, -0.3], L: [-1, 0, -0.1, -0.9], dir: [0.02, 0.85, 0.4], cy: -0.25, bx: -0.08 }, { p: 0.52, R: [-1.05, 0.1, 0.15, -0.15], L: [-1.3, 0, 0.35, -0.9], dir: [-0.08, 0.3, 1], cy: 0.2, bx: 0.1 }] },
   wand: { R: [0.23, 0.05, 0.35, -0.55], Rr: [-0.1, 0, 0, -0.25], sR: 0.12, dir: [0.02, 0.5, 0.85], dirR: [0.22, 0.55, 0.95], ref: [0, 1, 0], atk: [{ p: 0.32, R: [-1.35, 0.3, 0.72, -1.15], dir: [0.35, 0.9, -0.5], cy: 0.3, bx: 0 }, { p: 0.5, R: [-1.25, 0.15, 0.42, 0.05], dir: [-0.3, 0.26, 0.65], cy: -0.15, bx: 0 }] },
-  bow: { left: true, L: [-0.01, -0.6, -1.17, -0.4], Lr: [-0.75, -0.2, -0.1, -0.7], sL: -0.08, dir: [-0.6, 0.65, -0.42], dirR: [0.1, 0.75, 0.78], ref: [-1, 0, 0], atk: [{ p: 0.28, L: [-1.52, 0.15, -0.07, 0.18], R: [-1.45, -0.35, -0.15, -2.25], dir: [-0.82, 0.8, -0.08], cy: -0.55, bx: -0.04 }, { p: 0.4, L: [-1.47, 0.05, -0.27, -0.02], R: [-1.3, -0.35, 0.55, -1], dir: [-0.17, 0.45, -0.08], cy: -0.55, bx: 0 }] },
+  bow: { left: true, L: [-0.18, -0.05, -0.5, -0.65], Lr: [-0.25, 0, 0, -0.45], sL: -0.12, dir: [0, 1, 0.04], dirR: [0, 1, 0.3], ref: [0, 0, 1], atk: [{ p: 0.14, L: [-1.5, 0.1, -0.21, -0.06], R: [-1.55, -0.7, -0.6, -0.9], dir: [0.05, 1, 0.05], ref: [1, 0, 0], cy: 0.3, bx: -0.02 }, { p: 0.3, L: [-1.5, 0.1, -0.21, -0.06], R: [-1.43, -0.73, -0.39, -1.52], dir: [0.08, 1, 0.05], ref: [1, 0, 0], cy: 0.55, bx: -0.04 }, { p: 0.38, L: [-1.5, 0.1, -0.21, -0.06], R: [-1.25, -0.6, 0.5, -1.1], dir: [0.08, 1, 0.05], ref: [1, 0, 0], cy: 0.55, bx: 0 }] },
 };
 const SUP_TYPES = Object.keys(SUP_POSE);
 const _se1 = new THREE.Euler(), _sq1 = new THREE.Quaternion(), _sq2 = new THREE.Quaternion(), _sm4 = new THREE.Matrix4(), _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _sz = new THREE.Vector3(), _sh = new THREE.Vector3();
 // orient obj (a child of fore) so its +y points along chest-space dir, its +z toward the reference, grip (0,gy,0) in the hand (hx,hy,hz)
-function aimObj(obj, arm, fore, dx, dy, dz, rx, ry, rz, gy, hx, hy, hz) {
+function aimObj(obj, arm, fore, dx, dy, dz, rx, ry, rz, gy, hx, hy, hz, gx = 0) {
   _sy.set(dx, dy, dz).normalize(); _sz.set(rx, ry, rz); _sx.crossVectors(_sy, _sz);
   if (_sx.lengthSq() < 0.01) { _sz.set(ry, rz, rx); _sx.crossVectors(_sy, _sz); }
   _sx.normalize(); _sz.crossVectors(_sx, _sy);
   _sm4.makeBasis(_sx, _sy, _sz); _sq1.setFromRotationMatrix(_sm4);
   _sq2.copy(arm.quaternion).multiply(fore.quaternion).invert().multiply(_sq1); obj.quaternion.copy(_sq2);
-  _sh.set(0, gy, 0).applyQuaternion(_sq2); obj.position.set(hx - _sh.x, hy - _sh.y, hz - _sh.z);
+  _sh.set(gx, gy, 0).applyQuaternion(_sq2); obj.position.set(hx - _sh.x, hy - _sh.y, hz - _sh.z);
 }
 const mixA = (a, b, k) => a + (b - a) * k;
 const seg = (p, a, b) => ease(Math.min(1, Math.max(0, (p - a) / (b - a))));
@@ -3477,7 +3487,7 @@ const lerpA = (o, a, k) => { for (let i = 0; i < o.length; i++) o[i] += (a[i] - 
 function supportPose(parts, body, st, t) {
   const S = SUP_POSE[parts.wType], gw = parts.gwS ?? 0, run = (parts.runS ?? 0) * gw, ph = parts.gp || 0, c = Math.cos(TAU * (ph - 0.03)), sw = gw * (1 - 0.5 * (parts.runS ?? 0));
   const R = parts._sR ||= new Float32Array(4), L = parts._sL ||= new Float32Array(4), D = parts._sd ||= new Float32Array(3), { armL, armR, foreL, foreR, chest } = parts;
-  const H = S.hold ? parts.hold : null;
+  const H = S.hold ? parts.hold : null, RF = parts._sref ||= new Float32Array(3); RF.set(S.ref);
   // carry
   let hasL = !!S.L || !!H, hasR = !!S.R || !!H;
   if (H) { R.set(H.aR); L.set(H.aL); D.set(HOLD[parts.wType].dir); const b = gw * (0.05 + 0.04 * run) * Math.sin(2 * TAU * (ph - 0.1)); R[0] += b; L[0] += b; }
@@ -3493,9 +3503,9 @@ function supportPose(parts, body, st, t) {
   if (keys && !st.mounted) {
     const p = st.atk, C0 = parts._sc ||= new Float32Array(11); C0.set(R, 0); C0.set(L, 4); C0.set(D, 8);
     let prev = 0;
-    for (const K of keys) { const a = seg(p, prev, K.p); if (K.R) lerpA(R, K.R, a); if (K.L) lerpA(L, K.L, a); lerpA(D, K.dir, a); cy += ((K.cy || 0) - cy) * a; bx += ((K.bx || 0) - bx) * a; prev = K.p; }
+    for (const K of keys) { const a = seg(p, prev, K.p); if (K.R) lerpA(R, K.R, a); if (K.L) lerpA(L, K.L, a); lerpA(D, K.dir, a); if (K.ref) lerpA(RF, K.ref, a); cy += ((K.cy || 0) - cy) * a; bx += ((K.bx || 0) - bx) * a; prev = K.p; }
     const back = seg(p, prev + 0.08, 1);
-    for (let i = 0; i < 4; i++) { R[i] += (C0[i] - R[i]) * back; L[i] += (C0[4 + i] - L[i]) * back; } for (let i = 0; i < 3; i++) D[i] += (C0[8 + i] - D[i]) * back;
+    for (let i = 0; i < 4; i++) { R[i] += (C0[i] - R[i]) * back; L[i] += (C0[4 + i] - L[i]) * back; } for (let i = 0; i < 3; i++) { D[i] += (C0[8 + i] - D[i]) * back; RF[i] += (S.ref[i] - RF[i]) * back; }
     cy *= 1 - back; bx *= 1 - back; hasR = hasL = true;
     if (parts.wType === 'staff' || parts.wType === 'wand') parts._flare = Math.max(0, Math.sin(seg(p, keys[0].p * 0.9, Math.min(1, keys[keys.length - 1].p + 0.25)) * Math.PI)); else parts._flare = 0;
   } else parts._flare = 0;
@@ -3508,11 +3518,25 @@ function supportPose(parts, body, st, t) {
 // weapon / shield orientation (runs last, after hit reactions)
 function supportWeapon(parts, st, t) {
   const S = SUP_POSE[parts.wType], w = parts.weapon, D = parts._sd; if (!D) return;
-  const left = !!S.left, a = left ? parts.armL : parts.armR, f = left ? parts.foreL : parts.foreR, r = S.ref;
-  aimObj(w, a, f, D[0], D[1], D[2], r[0], r[1], r[2], (w.userData.gy ?? 0) * w.scale.x, 0, -0.34, left ? 0.04 : 0.03);
-  if (parts.shield && parts.wType === 'mace') aimObj(parts.shield, parts.armL, parts.foreL, 0.05, 1, 0.1, -0.3, 0, 1, 0, -0.1, -0.2, 0.02);
+  const left = !!S.left, a = left ? parts.armL : parts.armR, f = left ? parts.foreL : parts.foreR, r = parts._sref || S.ref;
+  aimObj(w, a, f, D[0], D[1], D[2], r[0], r[1], r[2], (w.userData.gy ?? 0) * w.scale.y, 0, -0.34, left ? 0.04 : 0.03, (w.userData.gx ?? 0) * w.scale.x);
+  if (parts.bowStr) bowString(parts, w, st);
+  if (parts.shield && (parts.wType === 'mace' || parts.wType === 'hammer')) aimObj(parts.shield, parts.armL, parts.foreL, 0.05, 1, 0.1, -0.3, 0, 1, 0, -0.1, -0.2, 0.02);
   const fl = parts.flare;
   if (fl) { const e = parts._flare || 0; fl.material.opacity = Math.min(1, (parts.flareBase || 0) + 0.9 * e * (0.85 + 0.15 * Math.sin(t * 40))); fl.scale.setScalar((parts.flareS || 0.3) * (1 + 1.6 * e)); }
+}
+const _bv = new THREE.Vector3(), _bq = new THREE.Quaternion(), _bu = new THREE.Vector3(0, 1, 0);
+function bowString(parts, w, st) { // draw: string pulled to the string hand, arrow nocked from the hand through the arrow shelf; release snaps it back
+  const B = parts.bowStr, p = st.atk > 0 && st.bow !== false ? st.atk : 0, k = p ? seg(p, 0.1, 0.3) * (1 - seg(p, 0.31, 0.35)) : 0;
+  B.p.scale.setScalar(k > 0.01 ? 1e-4 : 1); B.line.visible = k > 0.01; B.arrow.visible = k > 0.01;
+  if (k <= 0.01) return;
+  parts.foreR.updateWorldMatrix(true, false); w.updateWorldMatrix(true, false);
+  parts.foreR.localToWorld(_bv.set(0, -0.36, 0.02)); w.worldToLocal(_bv);
+  const mx = (B.a[0] + B.b[0]) / 2, my = (B.a[1] + B.b[1]) / 2, nx = mx + (_bv.x - mx) * k, ny = my + (_bv.y - my) * k, nz = _bv.z * k;
+  const P = B.line.geometry.attributes.position; P.setXYZ(0, B.a[0], B.a[1], 0); P.setXYZ(1, nx, ny, nz); P.setXYZ(2, B.b[0], B.b[1], 0); P.needsUpdate = true;
+  // arrow: from the nock through the shelf (riser at x -0.06, y 0.45 + 0.1), ~0.25 past it
+  const sx = -0.02, sy = 0.5; _bv.set(sx - nx, sy - ny, -nz); const L = _bv.length() + 0.25; _bv.normalize();
+  B.arrow.position.set(nx, ny, nz); B.arrow.quaternion.copy(_bq.setFromUnitVectors(_bu, _bv)); B.arrow.scale.set(1, L, 1);
 }
 function crossbowAttack(parts, body, st, p) { // shoulder up, aim, recoil kick (two-hand hold solved in solveHold)
   const H = parts.hold?.aim; if (!H) return; const k = ease(Math.min(1, p * 6, (1 - p) * 4.5)), kick = Math.sin(seg(p, 0.26, 0.4) * Math.PI) * 0.4, { armL, armR, foreL, foreR, chest } = parts;
@@ -3523,7 +3547,6 @@ function crossbowAttack(parts, body, st, p) { // shoulder up, aim, recoil kick (
 const POSE_TYPES = ['hammer', 'crossbow', 'wand'];
 export const HOLD = {
   greataxe: { hand: [0.1, 1.36, 0.36], dir: [-0.82, -0.38, 0.4], spread: 0.5, roll: 0.25 },
-  hammer: { hand: [0.35, 1.16, 0.26], dir: [-2.42, -0.68, 0.95], spread: 0.35, roll: 0.25 }, // long two-handed hammer: same ready guard as the greataxe
   crossbow: { hand: [0.35, 1.15, 0.07], dir: [-0.12, -0.1, 1], spread: 0.45, roll: 1.4, up: true, oneHand: true, aim: { hand: [0.45, 1.3, 0.55], dir: [-0.06, 0.02, 1], L: [-1.2, 0.55, 0.55, -1.1], spread: 0.18, roll: 0, up: true } }, // carried one-handed at the hip, stock forward, prod upright (clears the body); aim: two hands at the shoulder
 };
 function solveHold(parts, cfg0) {
