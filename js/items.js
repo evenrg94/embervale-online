@@ -533,15 +533,16 @@ export function hardMul(lv, dung) {
   const extra = dung ? 1 + kOr('hardDung', HARD.dung) : 1;
   return { hp: (1 + over * kOr('hardHp', HARD.hp)) * extra, dmg: (1 + over * kOr('hardDmg', HARD.dmg)) * extra };
 }
-// owner (12-19): everything in the expansion's zones (Ch5-7 fields and dungeons) is twice as hard: knobs expHp / expDmg (default 2)
+// owner (12-19): expansion zones (Ch5-7 fields and dungeons) are tougher: knobs expHp (2) / expDmg (1) / expDef (1.5)
 export function mobStats(def, lv, zoneKind, exp) {
   const dung = zoneKind === 'dungeon', H = hardMul(lv, dung);
-  if (exp) { H.hp *= kOr('expHp', 2); H.dmg *= kOr('expDmg', 2); }
+  // owner (12-19 pm): expansion damage reverted (x1), HP stays x2, armor x1.5 (knobs expHp / expDmg / expDef)
+  let D2 = 1; if (exp) { H.hp *= kOr('expHp', 2); H.dmg *= kOr('expDmg', 1); D2 = kOr('expDef', 1.5); }
   const k = def.boss ? 28 : def.champion ? 30 : def.elite ? 8 : 1; // field elites: 8x HP (was 5x); world champions ~ a dungeon boss, meant for groups
   return {
     maxHp: Math.round((40 + lv * 30) * k * (dung ? 1.6 : 1) * H.hp),
     dmg: Math.round((6 + lv * 4.4) * (def.boss ? 2.1 : def.champion ? 2.3 : def.elite ? 2.0 : 1) * (dung ? 1.25 : 1) * H.dmg),
-    def: Math.round(lv * 2.5 * (dung ? 1.3 : 1)),
+    def: Math.round(lv * 2.5 * (dung ? 1.3 : 1) * D2),
     speed: def.passive ? 3.2 : def.boss ? 4.2 : 4.8,
     atkCd: def.boss ? 2.0 : 1.8,
     range: def.ranged ? 11 : 2.0 + (def.scale || 1) * 0.9,
