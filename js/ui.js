@@ -1040,7 +1040,7 @@ function renderItemView() {
     if (it.type === 'gear' && G.compareInfo) btn.push(`<button class="btn" data-act="compare">Compare</button>`);
     if (it.type === 'gear' && G.rerollItem && !it.locked) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
     if (it.type === 'cons' && !D.CONSUMABLES[it.key].mat) btn.push(`<button class="btn pri" data-act="use">Use</button>`);
-    if (o.npc && G.npcSells && !it.locked) btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
+    if (o.npc && G.npcSells && !it.locked && it.type !== 'quest') btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
     if (it.type === 'gear') btn.push(`<button class="btn" data-act="lock">${it.locked ? '🔓 Unlock' : '🔒 Lock'}</button>`);
     if (it.type === 'gear' && !it.locked && G.salvageInfo) { const si = G.salvageInfo(it.uid); btn.push(`<button class="btn" data-act="salvage" ${si.ok ? '' : `disabled title="${esc(si.reason || '')}"`}>Salvage · +${si.shards || 0} ${ii({ type: 'cons', key: 'shard' })}</button>`); }
@@ -1297,7 +1297,7 @@ function act(a, d) {
     case 'puse': { G.useItem(sub.it.key); if (!(+(s.pouch?.[sub.it.key]) > 0)) { sub = null; renderPanel(); } else renderItemView(); return; }
     case 'psell': { const k = sub.it.key, have = +(s.pouch?.[k]) || 0, n = d.n === 'all' ? have : Math.min(1, have); if (n <= 0) return; const v = itemValue(pouchIt(k)) * n; G.removeItems('cons', k, n); s.gold += v; G.toast(`Sold ${n}× ${D.CONSUMABLES[k].name} for ${fmt(v)}g`); if (!(+(s.pouch?.[k]) > 0)) { sub = null; renderPanel(); } else renderItemView(); return; }
     case 'use': { const it = sub.it; G.useItem(it.key); if (!s.bag.includes(it) || !it.qty) sub = null; renderPanel(); return; }
-    case 'sell': { const it = sub.it; const v = itemValue(it) * (it.qty || 1); s.gold += v; s.bag[sub.i] = null; G.toast(`Sold for ${fmt(v)}g`); sub = null; renderPanel(); return; }
+    case 'sell': { const it = sub.it; if (it.type === 'quest' || it.locked) return; const v = itemValue(it) * (it.qty || 1); s.gold += v; s.bag[sub.i] = null; G.toast(`Sold for ${fmt(v)}g`); sub = null; renderPanel(); return; }
     case 'destroy': { if (sub.confirm !== true) { sub.confirm = true; G.toast('Tap Destroy again to confirm'); return; } s.bag[sub.i] = null; sub = null; renderPanel(); return; }
     case 'buy': {
       const o = sub;
