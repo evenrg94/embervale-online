@@ -2922,7 +2922,10 @@ G._needSell = () => [bagFill(), G.bulkSellPreview(AUTO_SELL).items.length]; // d
 function nearestVendorNpc() { // in this zone if possible, else Thornwick's blacksmith
   const here = (G.Z.npcs || []).filter((n) => D.NPCS[n.id].services.some((x) => VENDOR_SV.includes(x)));
   if (here.length) return here.sort((a, b) => Math.hypot(a.x - G.p.pos.x, a.z - G.p.pos.z) - Math.hypot(b.x - G.p.pos.x, b.z - G.p.pos.z))[0].id;
-  return 'torvald';
+  // QA 12-19: else the merchant fewest zones away (auto-quest in the Drowned Bastion walked 7 zones back to Thornwick to sell)
+  let best = 'torvald', bh = hops(G.s.zone, 'town');
+  for (const [id, zk] of Object.entries(NPC_ZONE)) { if (D.ZONES[zk]?.pvp || !D.NPCS[id]?.services?.some((x) => VENDOR_SV.includes(x))) continue; const h = hops(G.s.zone, zk); if (h < bh) { bh = h; best = id; } }
+  return best;
 }
 function sellJunk() { G.bulkSell(AUTO_SELL); }
 
