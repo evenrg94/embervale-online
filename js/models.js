@@ -1039,8 +1039,9 @@ function shieldQB(A, spec, t, rar, style, darkLeather) {
   let D = SHQ[t]; const green = rar === 'green', blue = rar === 'blue';
   if (green) D = { P: [[0, 0.56], [0.2, 0.42], [0.34, 0.16], [0.34, -0.1], [0.22, -0.34], [0, -0.52], [-0.22, -0.34], [-0.34, -0.1], [-0.34, 0.16], [-0.2, 0.42]], pal: t >= 7 ? ['#123a20', '#4a9a5c', '#fff6c8', '#3ad87a'] : ['#1e4a2a', '#5a9a6a', '#e8fff0', '#3ad87a'], rim: t >= 7 ? 0xffd25a : 0x6a4a2a, kind: 'leaf', gem: SHQ[t].gem || 0x3ad87a, leafy: true };
   if (blue) { const T = Math.max(3, t); D = { P: [[0, 0.52], [0.3, 0.42], [0.36, 0.08], [0.24, -0.26], [0, -0.56], [-0.24, -0.26], [-0.36, 0.08], [-0.3, 0.42]], pal: ['#8a9ab0', '#e8f0f8', '#ffffff', '#8ad8ff'], rim: T >= 8 ? 0xfff0c8 : 0xe8eef8, kind: 'glass', glow: 1.2, gem: 0x5ab4ff, inset: 0.7, glassPal: T >= 8 ? ['#3a5ad8', '#bfe0ff', '#fffbe8', '#fff0c0'] : T >= 7 ? ['#4a3ab8', '#a89aff', '#f0ecff', '#c8b8ff'] : ['#1a5ad8', '#5ab4ff', '#dff4ff', '#8ad8ff'], shards: T >= 5 ? (T >= 8 ? 8 : 5) : 3, T }; }
+  const cleric = style === 'cleric' && !green && !blue; if (cleric) D = { ...D, pal: t <= 1 ? D.pal : ['#7a6a4a', '#ece2c4', '#ffffff', D.pal[3]], rim: t <= 1 ? D.rim : t >= 4 ? D.rim : 0xd8b050 };
   const trim = mat(D.rim, { metal: true, metalness: 0.65, rough: 0.25 }), trimD = mat(darken(D.rim, 0.55), { metal: true, metalness: 0.55, rough: 0.35 }), P = D.P;
-  const key = `sh${green ? 'g' : blue ? 'b' + D.T : ''}${t}`;
+  const key = `sh${green ? 'g' : blue ? 'b' + D.T : cleric ? 'c' : ''}${t}`;
   const faceKind = D.inset ? (D.kind === 'wood' ? 'wood' : 'plain') : D.kind;
   const face = axPanelMat(key + 'f', scaleAbout(P, 0.9), D.pal, faceKind === 'wood' ? 'rust' : faceKind, D.inset ? 0 : D.glow || 0, D.kind === 'wood' || green ? 0.05 : 0.5);
   A(trimD, ptsGeo(key + 'r2', scaleAbout(P, 1.1), 0.03, 0.01), [0, 0, -0.02]); A(trim, ptsGeo(key + 'r', scaleAbout(P, 1.04), 0.05, 0.014), [0, 0, -0.005]);
@@ -1056,11 +1057,133 @@ function shieldQB(A, spec, t, rar, style, darkLeather) {
   if (D.star) A(trim, star4Geo(), [0, 0.42, 0.02], [0, 0, 0], 1.0);
   if (D.flame) for (let i = -1; i <= 1; i++) A(i ? trim : mat(0xd8202a, { metal: true, metalness: 0.4, rough: 0.3 }), wflameGeo(), [i * 0.08, 0.44, 0.0], [0, 0, -i * 0.4], [1.8, 1.5 - Math.abs(i) * 0.3, 1.4]);
   if (t >= 4 && !green && !blue) for (const sy of [1, -1]) for (const sx of [1, -1]) A(trim, strandGeo([[0, 0, 0], [sx * 0.06, sy * 0.02, 0], [sx * 0.08, sy * 0.08, 0], [sx * 0.05, sy * 0.1, 0], [sx * 0.03, sy * 0.07, 0]], 0.012, 0.004, 1, 4, 8), [sx * 0.06, sy * 0.06, 0.06], [0, 0, 0], 1, 'thin'); // filigree round the boss
+  if (cleric && t >= 1) { const gm = mat(0xffd25a, { metal: true, metalness: 0.6, rough: 0.25 }); A(gm, C.box(0.05, 0.62, 0.02), [0, 0, 0.075]); A(gm, C.box(0.46, 0.05, 0.02), [0, 0.06, 0.075]); if (t >= 3) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; A(gm, C.cone(0.022, 0.09, 4), [Math.cos(a) * 0.15, Math.sin(a) * 0.15, 0.075], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } } // holy cross + sun rays relief
+  if (D.leafy && t >= 5) for (const k of [-1, 1]) A(mat(t >= 7 ? 0x3ad87a : 0x2a8a4a), wleafGeo(), [k * 0.32, 0.1, -0.01], [0, 0, -k * 1.1], 2.8); // leaf wings
+  if (D.leafy && t >= 7) { for (let i = 0; i < 5; i++) A(mat(0xffd25a, { metal: true, metalness: 0.5, rough: 0.3 }), wleafGeo(), [(i - 2) * 0.06, 0.56, 0.0], [0, 0, -(i - 2) * 0.35], 1.4); qbCab(A, trim, trimD, [0, 0.5, 0.04], 0xffd25a, 0.03); }
   if (D.leafy) { for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; A(mat(t >= 7 ? 0x3ad87a : 0x2a8a4a), wleafGeo(), [Math.cos(a) * 0.36, Math.sin(a) * 0.4, 0.03], [0, 0, a - Math.PI / 2], 1.1); } vineWrap(A, mat(0x2a6a3a), 0, -0.44, 0.44, 0.02, 0); }
   if (D.shards) for (let i = 0; i < D.shards; i++) { const a = i / D.shards * Math.PI * 2 + 0.3; A(mat(0xdff4ff, { std: true, flat: true, emissive: 0x5ab4ff, ei: 1.0 }), C.oct(0.04), [Math.cos(a) * 0.46, Math.sin(a) * 0.54, -0.02], [0, 0, a - Math.PI / 2], [0.6, 2.4, 0.6]); }
   // back: plank + straps
   A(mat(0x5a3a22), ptsGeo(key + 'bk', scaleAbout(P, 0.95), 0.02, 0), [0, 0, -0.06]); for (const y of [0.14, -0.12]) A(darkLeather, C.cyl(0.018, 0.018, 0.4, 6), [0, y, -0.08], [0, 0, Math.PI / 2]); A(darkLeather, C.cap(0.025, 0.1, 6), [0, 0.01, -0.105]);
   return D.glow || blue ? [0, 0, 0.12, blue ? 0.6 : 0.4, blue ? 0x8ad8ff : new THREE.Color(D.pal[3]).getHex()] : null;
+}
+// ================= QUALITY BAR · CLERIC MACE (1h) + WAR HAMMER (2h) =================
+HAFT_LEN.hammer = 1.95; // two-handed war hammer: long haft like the greataxe, grip at y = 0
+const HM_BOT = -0.5;
+function qbCab(A, trim, trimD, p, c, r = 0.04, back = false) { // round cabochon in a ring + 4 prongs, white highlight (faces +z, or -z if back)
+  const z = back ? -1 : 1;
+  A(mat(c, { std: true, emissive: c, ei: 0.9, rough: 0.1 }), C.sph(r, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), p, [z * Math.PI / 2, 0, 0], [1, 0.6, 1]);
+  A(mat(0xffffff, { emissive: 0xffffff, ei: 1 }), C.sph(r * 0.28, 6, 4), [p[0] - r * 0.35, p[1] + r * 0.35, p[2] + z * r * 0.45], [0, 0, 0], 1, true);
+  A(trimD, C.tor(r * 1.08, r * 0.22, 4, 14), [p[0], p[1], p[2] - z * 0.004], [0, 0, 0], 1, true);
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; A(trim, C.cone(r * 0.22, r * 0.6, 4), [p[0] + Math.cos(a) * r * 0.95, p[1] + Math.sin(a) * r * 0.95, p[2] + z * r * 0.25], [0, 0, a - Math.PI / 2], [1, 1, 0.6], true); }
+}
+// per tier: flange outline (x = out from the core, y up), palette, trim, haft, gem, core kind, flange count, extras
+const MCQ = [
+  { F: null, pal: ['#4a2e18', '#8a6038', '#c89a62', '#3a2414'], trim: 0x5a5048, haft: 0x6a4a2a, gem: null, core: 'club', n: 0 },
+  { F: [[0, 0.12], [0.1, 0.1], [0.12, 0.0], [0.1, -0.1], [0, -0.12]], pal: ['#3a3e46', '#8a9098', '#d8dce2', '#40444c'], trim: 0x6a6a72, haft: 0x5a3a22, gem: null, core: 'ball', n: 6 },
+  { F: [[0, 0.14], [0.1, 0.13], [0.15, 0.04], [0.13, -0.06], [0.07, -0.14], [0, -0.14]], pal: ['#4a525c', '#b8c0ca', '#ffffff', '#3a3028'], trim: 0xc8a050, haft: 0x4a2a1a, gem: 0xffa030, core: 'ball', n: 6 },
+  { F: [[0, 0.16], [0.08, 0.14], [0.2, 0.06], [0.1, 0.0], [0.16, -0.1], [0.06, -0.14], [0, -0.14]], pal: ['#1e1f26', '#4a4c5a', '#b8b8cc', '#b07aff'], trim: 0x9a9aa8, haft: 0x2a2a30, gem: 0xa060ff, core: 'rune', glow: 1.2, n: 6 },
+  { F: [[0, 0.16], [0.08, 0.2], [0.12, 0.12], [0.18, 0.14], [0.17, 0.04], [0.22, -0.02], [0.14, -0.08], [0.12, -0.16], [0, -0.14]], pal: ['#4a1a10', '#a85a32', '#ffd0a0', '#ff6a1a'], trim: 0xffc83a, haft: 0x2a1a14, gem: 0xff4a1a, core: 'lava', glow: 1.6, n: 6, top: 'flame' },
+  { F: [[0, 0.16], [0.1, 0.2], [0.08, 0.1], [0.18, 0.08], [0.12, 0.0], [0.22, -0.08], [0.1, -0.12], [0, -0.14]], pal: ['#4a525c', '#c8d0d8', '#ffffff', '#e8f6ff'], trim: 0xe6e8ec, haft: 0x3a3a44, gem: 0xe8f4ff, core: 'glass', glow: 0.9, n: 6, top: 'bolt', glassPal: ['#8a96a4', '#e8eef4', '#ffffff', '#ffffff'] },
+  { F: [[0, 0.16], [0.12, 0.16], [0.2, 0.06], [0.2, -0.06], [0.14, -0.16], [0.06, -0.2], [0.1, -0.12], [0.06, -0.06], [0, -0.08]], pal: ['#24262e', '#5e626c', '#d0d4dc', '#ff6a9a'], trim: 0xb08a50, haft: 0x2a1a24, gem: 0xff6a9a, core: 'coral', glow: 1.3, n: 6, top: 'spike' },
+  { F: [[0, 0.08], [0.24, 0.0], [0, -0.08]], pal: ['#5a567a', '#d0ccec', '#ffffff', '#c8a8ff'], trim: 0xffd25a, haft: 0x2a2440, gem: 0xb08aff, core: 'glass', glow: 1.1, n: 8, top: 'star', ring: true, glassPal: ['#5a4aa8', '#c0b0ff', '#ffffff', '#c8a8ff'] },
+  { F: [[0, 0.06], [0.18, 0.03], [0.26, 0.0], [0.18, -0.03], [0, -0.06]], pal: ['#8a5a2a', '#f0d098', '#fff8e8', '#ffd27a'], trim: 0xffb828, haft: 0x5a1a14, gem: 0xd8202a, core: 'sun', glow: 0.8, n: 12, top: 'flame' },
+];
+function maceQB(t, A, M, mode, X) {
+  let D = MCQ[t];
+  if (mode === 'green' || mode === 'unique') D = { ...D, F: [[0, 0.02], [0.08, 0.1], [0.16, 0.16], [0.2, 0.06], [0.14, -0.08], [0.04, -0.1]], pal: mode === 'green' ? (t >= 7 ? ['#123a20', '#4a9a5c', '#fff6c8', '#3ad87a'] : ['#1e4a2a', '#6aa878', '#e8fff0', '#3ad87a']) : D.pal, core: 'leaf', glow: 0, n: t >= 5 ? 8 : 6, top: 'leaf', trim: mode === 'green' ? (t >= 7 ? 0xffd25a : 0x6a4a2a) : D.trim };
+  if (mode === 'blue') { const T = Math.max(3, t); D = { F: [[0, 0.1], [0.12, 0.14], [0.24, 0.02], [0.12, -0.12], [0, -0.1]], pal: ['#8a9ab0', '#e8f0f8', '#ffffff', '#8ad8ff'], trim: T >= 8 ? 0xfff0c8 : 0xe8eef8, haft: 0x1a2a5a, gem: 0x5ab4ff, core: 'glass', glow: 1.2, n: T >= 7 ? 8 : 6, top: 'crystal', ring: T >= 5, glassPal: T >= 8 ? ['#3a5ad8', '#bfe0ff', '#fffbe8', '#fff0c0'] : T >= 7 ? ['#4a3ab8', '#a89aff', '#f0ecff', '#c8b8ff'] : ['#1a5ad8', '#5ab4ff', '#dff4ff', '#8ad8ff'], T }; }
+  const trim = mat(D.trim, { metal: true, metalness: 0.65, rough: 0.25 }), trimD = mat(darken(D.trim, 0.55), { metal: true, metalness: 0.55, rough: 0.35 }), haftM = mat(D.haft, { std: true, rough: 0.6 });
+  const hy = 0.9, key = `mc${mode}${t}${D.T || ''}`;
+  // haft, grip wrap with crossing straps, collars, pommel
+  A(haftM, C.cyl(0.032, 0.04, 0.86, 8), [0, 0.35, 0]); A(mat(mode === 'green' ? 0x2a6a3a : 0x3a2418), C.cyl(0.046, 0.046, 0.22, 8), [0, 0.04, 0]);
+  for (let i = 0; i < 3; i++) { A(trimD, C.tor(0.047, 0.007, 4, 10), [0, -0.05 + i * 0.09, 0], [Math.PI / 2, 0, 0]); for (const k of [-1, 1]) A(mat(0x1e120c), C.box(0.01, 0.075, 0.008), [0, -0.01 + i * 0.07, 0.046], [0, 0, k * 0.6], 1, true); }
+  A(trim, C.cyl(0.055, 0.04, 0.08, 10), [0, -0.12, 0]); A(trim, C.cone(0.04, 0.1, 6), [0, -0.2, 0], [Math.PI, 0, 0]); if (D.gem) qbCab(A, trim, trimD, [0, -0.12, 0.055], D.gem, 0.02);
+  for (const y of [0.5, hy - 0.2]) { A(trim, C.cyl(0.05, 0.05, 0.045, 10), [0, y, 0]); A(trimD, C.cyl(0.056, 0.056, 0.014, 10), [0, y + 0.028, 0]); A(trimD, C.cyl(0.056, 0.056, 0.014, 10), [0, y - 0.028, 0]); }
+  A(trim, C.cyl(0.07, 0.05, 0.1, 10), [0, hy - 0.12, 0]); // neck
+  // head core
+  const gp = D.glassPal || D.pal, coreG = D.core === 'glass' || D.core === 'lava' || D.core === 'rune' || D.core === 'coral' || D.core === 'sun';
+  if (D.core === 'club') { A(mat(0x7a5232, { std: true, rough: 0.8 }), C.cyl(0.13, 0.07, 0.42, 9), [0, hy + 0.02, 0]); for (let i = 0; i < 12; i++) { const a = i * 2.4, y = hy - 0.12 + (i % 4) * 0.08; A(trimD, C.cone(0.02, 0.05, 4), [Math.cos(a) * 0.12, y, Math.sin(a) * 0.12], [Math.sin(a) * 1.57, 0, -Math.cos(a) * 1.57]); } A(trimD, C.tor(0.12, 0.016, 4, 14), [0, hy - 0.12, 0], [Math.PI / 2, 0, 0]); }
+  else { const cm = coreG ? mat(new THREE.Color(gp[1]).getHex(), { std: true, emissive: new THREE.Color(gp[3]).getHex(), ei: (D.glow || 1) * 0.8, rough: 0.15 }) : trim; A(cm, D.core === 'ball' || D.core === 'leaf' ? C.sph(0.1, 14, 10) : C.ico(0.11, 1), [0, hy, 0]); if (D.core === 'sun') A(trim, C.cyl(0.2, 0.2, 0.03, 20), [0, hy, -0.02], [Math.PI / 2, 0, 0]); }
+  // painted layered flanges round the core
+  if (D.F) { const F = D.F, fm = axPanelMat(key + 'f', F, D.pal, D.core === 'leaf' ? 'leaf' : D.core === 'rune' ? 'runes' : D.core === 'coral' ? 'coral' : 'plain', D.core === 'rune' || D.core === 'coral' ? D.glow : 0, D.core === 'leaf' ? 0.1 : 0.55), rimF = scaleAbout(F, 1.12, 0.008, 0);
+    for (let i = 0; i < D.n; i++) { const a = i / D.n * Math.PI * 2, sun = D.core === 'sun', r0 = sun ? 0.13 : 0.07, p = sun ? [Math.cos(a) * r0, hy + Math.sin(a) * r0, 0] : [Math.cos(a) * r0, hy, Math.sin(a) * r0], R = sun ? [0, 0, a] : [0, -a, 0];
+      A(trimD, ptsGeo(key + 'fr', rimF, 0.022, 0.006), p, R); A(fm, ptsGeo(key + 'fc', F, 0.036, 0.008), p, R); } }
+  // studs round the collar, cabochons on the head, finial
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; A(trimD, C.ico(0.012, 0), [Math.cos(a) * 0.072, hy - 0.12, Math.sin(a) * 0.072], [0, 0, 0], 1, true); }
+  if (D.gem && D.core !== 'club') qbCab(A, trim, trimD, [0, hy, D.core === 'sun' ? 0.11 : 0.105], D.gem, 0.035);
+  const ty = hy + (D.core === 'sun' ? 0.32 : 0.14);
+  if (D.top === 'flame') for (let i = -1; i <= 1; i++) A(i ? trim : mat(D.gem || 0xff5a1a, { metal: true, metalness: 0.4, rough: 0.3 }), wflameGeo(), [i * 0.03, ty - 0.03, 0], [0, 0, -i * 0.5], [1.3, 1.2 - Math.abs(i) * 0.3, 1.3]);
+  else if (D.top === 'bolt') A(trim, wboltGeo(), [-0.04, ty - 0.03, 0], [0, 0, 0.1], [1.1, 1.3, 1.2]);
+  else if (D.top === 'star') A(trim, star4Geo(), [0, ty + 0.06, 0], [0, 0, 0], 1.0);
+  else if (D.top === 'leaf') for (let i = 0; i < 5; i++) A(mode === 'green' ? mat(0x3ad87a) : trim, wleafGeo(), [0, ty - 0.04, 0], [0, i * 1.26, 0.7], 1.2);
+  else if (D.top === 'crystal') A(mat(0xdff4ff, { std: true, flat: true, emissive: 0x5ab4ff, ei: 1.2 }), C.oct(0.05), [0, ty + 0.08, 0], [0, 0.4, 0], [0.8, 2.6, 0.8]);
+  else if (D.core !== 'club') A(trim, C.cone(0.035, 0.14, 6), [0, ty + 0.04, 0]);
+  if (D.ring) { const R2 = X.pv([0, hy, 0]); R2.A(mat(0xe8f4ff, { emissive: new THREE.Color(gp[3]).getHex(), ei: 1.6 }), C.tor(0.27, 0.01, 4, 30), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true); R2.p.rotation.x = 0.6; X.spin(R2.p, 'y', 1.0); }
+  if (mode === 'blue' && D.T >= 8) { const O = X.pv([0, hy, 0]); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; O.A(mat(0xfff8e0, { std: true, flat: true, emissive: 0xffe0a0, ei: 1.2 }), C.oct(0.025), [Math.cos(a) * 0.34, 0, Math.sin(a) * 0.34], [0, a, 0], [0.7, 2.2, 0.7], true); } X.spin(O.p, 'y', -0.7); }
+  if ((mode === 'green' || mode === 'unique')) vineWrap(A, mode === 'green' ? mat(0x2a6a3a) : trimD, 0, 0.18, hy - 0.2, 0.045, 3);
+  return { y0: hy - 0.16, len: 0.34, r: 0.24, halo: [0, hy, 0, 0.7] };
+}
+// WAR HAMMER: long haft (HAFT_LEN.hammer), a rectangular/hex head with painted side plates, flat striking faces, back spike or fluke
+const HMQ = [ // head kind, palette, trim, haft, gem, panel kind, back, top, face
+  { k: 'maul', pal: ['#4a2e18', '#8a6038', '#c89a62', '#3a2414'], trim: 0x5a5048, haft: 0x6a4a2a, gem: null, kind: 'rust', back: 'none', top: 'none' },
+  { k: 'box', pal: ['#3a3e46', '#8a9098', '#d8dce2', '#40444c'], trim: 0x6a6a72, haft: 0x5a3a22, gem: null, kind: 'plain', back: 'none', top: 'spike' },
+  { k: 'box', pal: ['#4a525c', '#b8c0ca', '#ffffff', '#3a3028'], trim: 0xc8a050, haft: 0x4a2a1a, gem: 0xffa030, kind: 'engr', back: 'spike', top: 'spike', inset: true },
+  { k: 'hex', pal: ['#1e1f26', '#4a4c5a', '#b8b8cc', '#b07aff'], trim: 0x9a9aa8, haft: 0x2a2a30, gem: 0xa060ff, kind: 'runes', glow: 1.2, back: 'hook', top: 'spike', inset: true },
+  { k: 'box', pal: ['#4a1a10', '#a85a32', '#ffd0a0', '#ff6a1a'], trim: 0xffc83a, haft: 0x2a1a14, gem: 0xff4a1a, kind: 'lava', glow: 1.6, back: 'spike', top: 'flame', inset: true, wings: true },
+  { k: 'hex', pal: ['#4a525c', '#c8d0d8', '#ffffff', '#e8f6ff'], trim: 0xe6e8ec, haft: 0x3a3a44, gem: 0xe8f4ff, kind: 'glass', glow: 0.9, back: 'prong', top: 'bolt', inset: true, glassPal: ['#8a96a4', '#e8eef4', '#ffffff', '#ffffff'] },
+  { k: 'box', pal: ['#24262e', '#5e626c', '#d0d4dc', '#ff6a9a'], trim: 0xb08a50, haft: 0x2a1a24, gem: 0xff6a9a, kind: 'coral', glow: 1.3, back: 'fluke', top: 'spike', inset: true },
+  { k: 'hex', pal: ['#5a567a', '#d0ccec', '#ffffff', '#c8a8ff'], trim: 0xffd25a, haft: 0x2a2440, gem: 0xb08aff, kind: 'glass', glow: 1.1, back: 'crescent', top: 'star', inset: true, glassPal: ['#5a4aa8', '#c0b0ff', '#ffffff', '#c8a8ff'], wings: true },
+  { k: 'sun', pal: ['#8a5a2a', '#f0d098', '#fff8e8', '#ffd27a'], trim: 0xffb828, haft: 0x5a1a14, gem: 0xd8202a, kind: 'filigree', glow: 0.8, back: 'spike', top: 'flame', inset: true, wings: true },
+];
+function hammerQB(t, A, M, mode, X) {
+  let D = HMQ[t];
+  if (mode === 'green' || mode === 'unique') D = { ...D, k: 'burl', pal: mode === 'green' ? (t >= 7 ? ['#123a20', '#4a9a5c', '#fff6c8', '#3ad87a'] : ['#1e4a2a', '#6aa878', '#e8fff0', '#3ad87a']) : D.pal, kind: 'leaf', glow: 0, back: 'none', top: 'leaf', trim: mode === 'green' ? (t >= 7 ? 0xffd25a : 0x6a4a2a) : D.trim, wings: t >= 5 };
+  if (mode === 'blue') { const T = Math.max(3, t); D = { k: 'hex', pal: ['#8a9ab0', '#e8f0f8', '#ffffff', '#8ad8ff'], trim: T >= 8 ? 0xfff0c8 : 0xe8eef8, haft: 0x1a2a5a, gem: 0x5ab4ff, kind: 'glass', glow: 1.2, back: 'crescent', top: 'crystal', inset: true, glassPal: T >= 8 ? ['#3a5ad8', '#bfe0ff', '#fffbe8', '#fff0c0'] : T >= 7 ? ['#4a3ab8', '#a89aff', '#f0ecff', '#c8b8ff'] : ['#1a5ad8', '#5ab4ff', '#dff4ff', '#8ad8ff'], ring: T >= 5, wings: T >= 7, T }; }
+  if (mode === 'raid') D = { k: 'box', pal: ['#140c0e', '#3a2224', '#ff9a4a', '#ff5a1a'], trim: 0xffc83a, haft: 0x1a1012, gem: 0xff7a1a, kind: 'lava', glow: 2.0, back: 'fang', top: 'horns', inset: true, wings: true, big: 1.2 };
+  if (mode === 'colo') D = { k: 'hex', pal: ['#b8ac98', '#f4efe4', '#ffffff', '#2ad8c8'], trim: 0xffc83a, haft: 0x8a5a2a, gem: 0x9afcec, kind: 'glass', glow: 1.3, back: 'trident', top: 'trident', inset: true, glassPal: ['#1a8a9a', '#6ae8e0', '#e8fffc', '#7af0e0'], wings: true, big: 1.15 };
+  const S = (D.big || 1) * (1.3 + Math.min(t, 8) * 0.025), HL = HAFT_LEN.hammer, top = HM_BOT + HL, hy = top - 0.18, key = `hm${mode}${t}${D.T || ''}`;
+  const trim = mat(D.trim, { metal: true, metalness: 0.65, rough: 0.25 }), trimD = mat(darken(D.trim, 0.55), { metal: true, metalness: 0.55, rough: 0.35 }), haftM = mat(D.haft, { std: true, rough: 0.6 });
+  // haft like the greataxe: slim, collars, grip wrap at the origin with crossing straps, pommel spike
+  A(haftM, strandGeo([[0, HM_BOT, 0], [0.005, HM_BOT + HL * 0.5, 0], [0, top - 0.05, 0]], 0.03, 0.026, 1, 8, 4));
+  A(mat(mode === 'green' ? 0x2a6a3a : 0x3a2418), C.cyl(0.036, 0.036, 0.32, 8), [0, 0.06, 0]); for (let i = 0; i < 4; i++) A(trimD, C.tor(0.037, 0.007, 4, 10), [0, -0.08 + i * 0.09, 0], [Math.PI / 2, 0, 0]);
+  for (let i = 0; i < 3; i++) for (const k2 of [-1, 1]) A(mat(0x2a1810), C.box(0.012, 0.11, 0.01), [0, -0.04 + i * 0.09, 0.037], [0, 0, k2 * 0.6], 1, true);
+  for (const y of [HM_BOT + 0.06, 0.32, 0.68, hy - 0.26]) { A(trim, C.cyl(0.045, 0.045, 0.05, 10), [0, y, 0]); A(trimD, C.cyl(0.05, 0.05, 0.016, 10), [0, y + 0.03, 0]); A(trimD, C.cyl(0.05, 0.05, 0.016, 10), [0, y - 0.03, 0]); }
+  A(trim, C.cyl(0.05, 0.035, 0.08, 10), [0, HM_BOT - 0.02, 0]); A(trim, C.cone(0.035, 0.14, 6), [0, HM_BOT - 0.12, 0], [Math.PI, 0, 0]); if (D.gem) qbCab(A, trim, trimD, [0, 0.68, 0.045], D.gem, 0.022);
+  // head: core block along x (striking face at +x), painted side plates front + back with raised insets, face plates with a cabochon
+  const hw = 0.2 * S, hh = 0.15 * S, hd = 0.14 * S, x0 = 0.02;
+  if (D.k === 'maul') { A(mat(0x7a5232, { std: true, rough: 0.8 }), C.cyl(hh, hh, hw * 2.2, 9), [0, hy, 0], [0, 0, Math.PI / 2]); for (const s of [-1, 1]) A(trimD, C.cyl(hh * 1.04, hh * 1.04, 0.04, 9), [s * hw * 0.9, hy, 0], [0, 0, Math.PI / 2]); }
+  else if (D.k === 'burl') { A(mat(0x5a3a22, { std: true, rough: 0.85 }), C.ico(hh * 1.25, 1), [0, hy, 0], [0, 0, 0], [1.5, 1, 1]); for (let i = 0; i < 6; i++) A(mat(0x5a3a22, { std: true, rough: 0.85 }), C.ico(hh * 0.45, 0), [Math.cos(i * 1.1) * hw, hy + Math.sin(i * 2.3) * hh * 0.7, Math.sin(i * 1.1) * hd], [i, i, 0]); vineWrap(A, mode === 'green' ? mat(0x2a6a3a) : trimD, 0, hy - hh, hy + hh, hh * 1.3, 2); for (let i = 0; i < 8; i++) A(mode === 'green' ? mat(0x3ad87a) : trim, wleafGeo(), [Math.cos(i * 0.8) * hw * 1.1, hy + Math.sin(i * 1.7) * hh, Math.sin(i * 0.8) * hd * 1.2], [0, i * 0.8, i * 1.3], 1.1); }
+  else {
+    const seg = D.k === 'hex' ? 6 : D.k === 'sun' ? 16 : 4;
+    A(trim, C.cyl(hh * 1.02, hh * 1.02, hw * 2.05, seg), [0, hy, 0], [0, 0, Math.PI / 2], [1, 1, D.k === 'box' ? 0.95 : 1]);
+    const SP = [[-hw, hh * 0.85], [hw, hh * 0.85], [hw, -hh * 0.85], [-hw, -hh * 0.85]], sm = axPanelMat(key + 's', SP, D.pal, D.inset ? (D.kind === 'rust' ? 'rust' : 'plain') : D.kind, 0, 0.55), inP = scaleAbout(SP, 0.62), im = D.inset ? axPanelMat(key + 'i', inP, D.glassPal || D.pal, D.kind, D.glow || 0, D.kind === 'glass' ? 0.1 : 0.4) : null;
+    for (const z of [1, -1]) { A(sm, ptsGeo(key + 'sp', SP, 0.02, 0.006), [0, hy, z * hd * 0.92], [0, z > 0 ? 0 : Math.PI, 0]); if (im) A(im, ptsGeo(key + 'ip', inP, 0.03, 0.004), [0, hy, z * hd * 0.98], [0, z > 0 ? 0 : Math.PI, 0]);
+      for (const [x, y] of SP) A(trimD, C.ico(0.014, 0), [x * 0.9, hy + y * 0.9, z * hd * 1.02], [0, 0, 0], 1, true); }
+    for (const s of [1, -1]) { A(trimD, C.cyl(hh * 1.12, hh * 1.12, 0.035, seg), [s * hw * 0.98, hy, 0], [0, 0, Math.PI / 2]); A(trim, C.cyl(hh * 0.95, hh * 0.95, 0.05, seg), [s * (hw + 0.03), hy, 0], [0, 0, Math.PI / 2]); } // trim bands + striking faces
+    if (D.gem) { qbCab(A, trim, trimD, [0, hy, hd * 1.06], D.gem, 0.04); qbCab(A, trim, trimD, [0, hy, -hd * 1.06], D.gem, 0.04, true); }
+    if (D.k === 'sun') for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; A(trim, C.cone(0.03, 0.1, 4), [hw + 0.06, hy + Math.cos(a) * hh * 1.1, Math.sin(a) * hh * 1.1], [a, 0, -Math.PI / 2], [1, 1, 0.5]); }
+  }
+  // back piece (on the -x side), top finial, wings
+  const bx = -hw - 0.03;
+  if (D.back === 'spike' || D.back === 'prong') { A(trim, C.cone(0.05, 0.26, 6), [bx - 0.12, hy, 0], [0, 0, Math.PI / 2]); if (D.back === 'prong') for (const k of [-1, 1]) A(trim, C.cone(0.025, 0.14, 4), [bx - 0.06, hy + k * 0.08, 0], [0, 0, Math.PI / 2 + k * 0.5], [1, 1, 0.5]); }
+  else if (D.back === 'hook' || D.back === 'fluke' || D.back === 'fang') { A(D.back === 'fang' ? mat(0xf4ecd8) : trim, strandGeo([[0, 0, 0], [-0.12, 0.03, 0], [-0.22, -0.06, 0], [-0.2, -0.18, 0]], 0.05, 0.008, 0.6, 5, 8), [bx, hy + 0.04, 0]); if (D.back === 'fluke') for (const k of [-1, 1]) A(trim, C.cone(0.03, 0.12, 4), [bx - 0.08, hy - 0.04, k * 0.06], [k * 0.6, 0, Math.PI / 2], [1, 1, 0.5]); }
+  else if (D.back === 'crescent') A(trim, crescentGeo(`hmbc${mode}`, 0.2, 0.15, 0.06, 2.4), [bx + 0.02, hy, 0], [0, Math.PI, 0]);
+  else if (D.back === 'trident') { A(trim, C.box(0.12, 0.035, 0.035), [bx - 0.05, hy, 0]); for (const k of [-1, 0, 1]) A(trim, C.cone(0.022, k ? 0.12 : 0.17, 5), [bx - 0.16, hy + k * 0.06, 0], [0, 0, Math.PI / 2 + k * 0.25]); }
+  const ty = hy + hh + 0.02;
+  if (D.top === 'spike') A(trim, C.cone(0.04, 0.2, 6), [0, ty + 0.08, 0]);
+  else if (D.top === 'flame') for (let i = -1; i <= 1; i++) A(i ? trim : mat(D.gem || 0xff5a1a, { metal: true, metalness: 0.4, rough: 0.3 }), wflameGeo(), [i * 0.04, ty - 0.02, 0], [0, 0, -i * 0.5], [1.5, 1.4 - Math.abs(i) * 0.4, 1.4]);
+  else if (D.top === 'bolt') A(trim, wboltGeo(), [-0.04, ty - 0.03, 0], [0, 0, 0.1], [1.2, 1.5, 1.3]);
+  else if (D.top === 'star') A(trim, star4Geo(), [0, ty + 0.08, 0], [0, 0, 0], 1.2);
+  else if (D.top === 'leaf') for (let i = 0; i < 5; i++) A(mode === 'green' ? mat(0x3ad87a) : trim, wleafGeo(), [0, ty - 0.02, 0], [0, i * 1.26, 0.7], 1.3);
+  else if (D.top === 'crystal') A(mat(0xdff4ff, { std: true, flat: true, emissive: 0x5ab4ff, ei: 1.2 }), C.oct(0.06), [0, ty + 0.1, 0], [0, 0.4, 0], [0.8, 2.6, 0.8]);
+  else if (D.top === 'horns') wyrmHead(A, trim, mat(0x3a2a22, { metal: true, rough: 0.5 }), mat(0xffd040, { emissive: 0xffa020, ei: 2 }), [0, ty + 0.02, 0.03], 1.2, [-1.3, 0, 0], true);
+  else if (D.top === 'trident') { for (const k of [-1, 0, 1]) A(trim, C.cone(0.024, k ? 0.16 : 0.22, 5), [k * 0.05, ty + 0.1 + (k ? 0 : 0.03), 0]); }
+  if (D.wings) for (const k of [-1, 1]) A(trim, wingGeo('hmw', 0.45), [k * 0.04, hy - hh - 0.02, 0], [0, k > 0 ? 0 : Math.PI, -1.25]); // drooping wing guards under the head
+  for (const sy of [1, -1]) for (const sx of [1, -1]) A(trim, strandGeo([[0, 0, 0], [sx * 0.05, sy * 0.02, 0], [sx * 0.07, sy * 0.07, 0], [sx * 0.04, sy * 0.09, 0], [sx * 0.025, sy * 0.06, 0]], 0.011, 0.004, 1, 4, 8), [0, hy - hh - 0.06 + (sy > 0 ? 0 : -0.05), 0.04], [0, 0, 0], 1, 'thin'); // neck filigree
+  if (D.ring) { const R2 = X.pv([0, hy, 0]); R2.A(mat(0xe8f4ff, { emissive: 0x5ab4ff, ei: 1.6 }), C.tor(0.34, 0.01, 4, 34), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true); R2.p.rotation.x = 0.5; X.spin(R2.p, 'y', 1.0); }
+  if (mode === 'raid') for (let i = 0; i < 5; i++) A(mat(0x3a2a22, { metal: true }), C.cone(0.03, 0.1, 4), [0, hy - 0.4 - i * 0.12, 0], [0, 0, 0], [1, 1, 0.6]);
+  if (mode === 'colo') { const V = X.pv([0, hy, hd * 1.1]); for (let k = 0; k < 2; k++) { const pts = []; for (let i = 0; i <= 10; i++) { const tt = i / 10, a = tt * Math.PI * 2.5 + k * Math.PI; pts.push([Math.cos(a) * (0.02 + tt * 0.08), Math.sin(a) * (0.02 + tt * 0.08), 0]); } V.A(mat(k ? 0x6ad8ff : 0x9afcec, { emissive: k ? 0x1a9ae8 : 0x2ad8c8, ei: 1.4 }), strandGeo(pts, 0.008, 0.014, 0.5, 4, 20), [0, 0, 0], [0, 0, 0], 1, true); } X.spin(V.p, 'z', -3.0); }
+  return { y0: hy - 0.2, len: 0.4, r: 0.3, halo: [0, hy, 0, mode === 'raid' || mode === 'colo' ? 1.0 : 0.8] };
 }
 // ---------- ENHANCEMENT GLOW (+level reward; thresholds are a small table, effects are cheap) ----------
 // edge = additive fringe behind the blade (1 draw), aura = halo sprite, trail = swing ribbon (tick-updated, 1 draw), spark = sparkle points
@@ -1633,18 +1756,18 @@ export function buildShieldModel(spec, cls = 'fighter', trimC = 0xf2c040) {
 // Returns [{ obj, socket }]; the caller parents obj to the socket bone with an identity transform (after the body merge, so the
 // weapon keeps its own materials, halo and animated parts). Covers every type x tier x rarity, uniques, blue Shardlight and legendaries.
 const GLB_WFRAME = { // scale + grip height (procedural units) per type
-  sword: [0.62, 0.08, [-0.5, 0, 0]], greatsword: [0.72, -0.1, [-1.3, 0, 0]], greataxe: [0.74, 0.0, [-1.3, 0, 0]], mace: [0.66, 0.05, [-0.5, 0, 0]], staff: [0.95, 0.75], bow: [0.92, 0.45], blade: [0.62, 0.05, [-0.5, 0, 0]] }; // [scale, grip y, idle carry rot]: two-handers angle up toward the shoulder, nothing drags on the floor
+  sword: [0.62, 0.08, [-0.5, 0, 0]], greatsword: [0.72, -0.1, [-1.3, 0, 0]], greataxe: [0.74, 0.0, [-1.3, 0, 0]], hammer: [0.74, 0.0, [-1.3, 0, 0]], wand: [0.62, 0.06, [-0.5, 0, 0]], crossbow: [0.8, 0.0, [-1.4, 0, 0]], mace: [0.66, 0.05, [-0.5, 0, 0]], staff: [0.95, 0.75], bow: [0.92, 0.45], blade: [0.62, 0.05, [-0.5, 0, 0]] }; // [scale, grip y, idle carry rot]: two-handers angle up toward the shoulder, nothing drags on the floor
 export function glbWeaponParts(look = {}) {
   const out = [];
   if (!look.weapon) return out;
-  const wkind = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe' || look.gear?.weapon?.wtype === 'greatsword' || look.gear?.weapon?.wtype === 'greataxe') ? (look.wtype && look.wtype !== 'sword_shield' ? look.wtype : look.gear.weapon.wtype) : look.weapon;
+  const WT2 = look.wtype || look.gear?.weapon?.wtype, wkind = ['greatsword', 'greataxe', 'hammer', 'crossbow', 'wand'].includes(WT2) ? WT2 : look.weapon;
   const spec = look.gear?.weapon || null, w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, undefined, spec);
   const [s, gy, rot] = look.__wframe?.[wkind] || GLB_WFRAME[wkind] || GLB_WFRAME.sword, r = new THREE.Group(); r.name = 'procWeapon'; if (rot) r.rotation.set(rot[0], rot[1], rot[2]); // rot: idle carry angle in the socket frame
   if (wkind === 'bow') { w.rotation.y = -Math.PI / 2; w.position.set(0, -gy * s, -0.06 * s); }
   else { w.rotation.y = Math.PI / 2; w.position.y = -gy * s; }
   w.scale.setScalar(s); r.add(w); r.userData.weapon = w;
   out.push({ obj: r, socket: wkind === 'bow' ? 'sock_handL' : 'sock_handR', kind: 'weapon' });
-  const style = look.style || 'fighter', two = wkind === 'greatsword' || wkind === 'greataxe';
+  const style = look.style || 'fighter', two = wkind === 'greatsword' || wkind === 'greataxe' || wkind === 'hammer' || wkind === 'crossbow';
   const off = look.gear ? ((style === 'fighter' || style === 'cleric') && !two ? look.gear.offhand : null) : null;
   if (off) { const sh = buildShieldModel(off, style, look.trim ?? 0xf2c040), q = new THREE.Group(); q.name = 'procShield'; sh.rotation.y = Math.PI / 2; sh.scale.setScalar(0.62); sh.position.set(0.05, 0, 0); q.add(sh); out.push({ obj: q, socket: 'sock_shield', fallback: 'sock_handL', kind: 'shield' }); }
   return out;
@@ -1763,11 +1886,13 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   const spins = []; // animated sub-parts (pivots): spinning rings, orbiting shards, bobbing bubbles
   const X = { pv: (p) => { const o = pivot(p[0], p[1], p[2]); g.add(o); return { p: o, A: (m, geo, pp, r, s, no) => K.add(o, m, geo, pp, r, s, no) }; }, spin: (o, ax, v) => spins.push({ o, ax, v, k: 0 }), bob: (o, a, v) => spins.push({ o, a, v, k: 1, y: o.position.y }) };
   const M0 = { metal, edge, gold, wood, leather, gem };
+  const qbMace = type === 'mace' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_') || wstyle === 'blue'), qbHammer = type === 'hammer';
   const qbAxe = type === 'greataxe' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_') || wstyle === 'blue' || wstyle === 'raid' || wstyle === 'colo');
-  const sfx = qbAxe ? null : wstyle === 'bone' || wstyle === 'rime' ? refLineWeapon(wstyle, type, A, X) : wstyle === 'blue' ? shardlight(type, tier, A, M0, X) : wstyle === 'colo' ? coloWeapon(type, A, M0, X) : wstyle && (wstyle === 'raid' || wstyle.startsWith('ultra_')) ? specialWeapon(wstyle, type, tier, A, M0, X) : null;
+  const sfx = qbAxe || qbMace || qbHammer ? null : wstyle === 'bone' || wstyle === 'rime' ? refLineWeapon(wstyle, type, A, X) : wstyle === 'blue' ? shardlight(type, tier, A, M0, X) : wstyle === 'colo' ? coloWeapon(type, A, M0, X) : wstyle && (wstyle === 'raid' || wstyle.startsWith('ultra_')) ? specialWeapon(wstyle, type, tier, A, M0, X) : null;
   if (wstyle?.startsWith('u_')) ({ metal, edge, gold, wood, gem } = uniqueMats(wstyle, { metal, edge, gold, wood, leather, gem }));
   if (org) OM = wstyle === 'green' ? { vine: mat(0x2a6a3a), leaf: mat(0x3ad87a), gold } : { vine: wood, leaf: gold, gold };
   if (sfx) fx = sfx;
+  else if (qbMace || qbHammer) { const md = !wstyle ? 'white' : wstyle === 'green' ? 'green' : wstyle.startsWith('u_') ? 'unique' : wstyle === 'blue' ? 'blue' : wstyle === 'raid' || wstyle === 'colo' ? wstyle : 'white'; fx = (qbMace ? maceQB : hammerQB)(wstyle === 'raid' || wstyle === 'colo' ? 0 : tier, A, { ...M0, gold, gem }, md, X); g.userData.qb = true; }
   else if (qbAxe) { fx = axeQB(wstyle === 'raid' || wstyle === 'colo' ? 0 : tier, A, { ...M0, gold, gem }, !wstyle ? 'white' : wstyle === 'green' ? 'green' : wstyle.startsWith('u_') ? 'unique' : wstyle, X); g.userData.qb = true; if (X.pts) { g.add(X.pts); const pm = X.pts.material; spins.push({ k: 2, f: (t) => { pm.opacity = 0.55 + 0.45 * Math.sin(t * 3.1); } }); } }
   else if (type === 'greatsword' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_'))) fx = swordQB(tier, A, { ...M0, gold, gem, OM }, org, true); // quality-bar greatsword
   else if (type === 'sword' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_'))) fx = swordQB(tier, A, { ...M0, gold, gem, OM }, org); // quality-bar sword (own design per tier)
@@ -2872,7 +2997,7 @@ export function buildHumanoid(look) {
     body.position.z = 0; parts.stoop = true;
   }
   // ---- weapon ----
-  const wkind = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe') ? look.wtype : look.weapon;
+  const WT2 = look.wtype || look.gear?.weapon?.wtype, wkind = ['greatsword', 'greataxe', 'hammer', 'crossbow', 'wand'].includes(WT2) ? WT2 : look.weapon; // per-class weapon types (data.js wtype keys)
   if (look.weapon) {
     const wspec = look.gear?.weapon || null;
     const w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, look.monster ? undefined : K, wspec);
@@ -2880,7 +3005,7 @@ export function buildHumanoid(look) {
     if (look.weapon === 'bow') { w.rotation.set(0, Math.PI / 2, 0); parts.foreL.add(w); w.position.set(0, -0.33, 0.05); }
     else {
       // idle grips: sword rests angled down-forward-outward so the blade reads; staff is gripped low and held out from the sleeve
-      const k = wkind, two = k === 'greatsword' || k === 'greataxe';
+      const k = wkind, two = k === 'greatsword' || k === 'greataxe' || k === 'hammer';
       w.position.set(k === 'staff' ? 0.03 : 0, k === 'staff' ? -0.75 : -0.33, 0.04);
       parts.wRest = two ? [1.5, 0.15, -0.6] : k === 'sword' || k === 'blade' ? [2.3, 0, -0.55] : k === 'staff' ? [0.08, 0, -0.12] : [0.9, 0, -0.2];
       parts.wAtk = [Math.PI / 2.2, 0, 0]; if (two) parts.twoHand = true; parts.wPos = k === 'staff' ? -0.75 : -0.33;
@@ -2895,7 +3020,7 @@ export function buildHumanoid(look) {
     }
   }
   // shield: its own gear piece (look.gear.offhand). Legacy looks without gear keep the sword-and-board fighter.
-  const two2h = wkind === 'greatsword' || wkind === 'greataxe';
+  const two2h = wkind === 'greatsword' || wkind === 'greataxe' || wkind === 'hammer' || wkind === 'crossbow';
   const offSpec = look.gear ? ((style === 'fighter' || style === 'cleric') && !two2h ? look.gear.offhand : null) : (wkind === 'sword' ? { tier: Math.min(4, Math.max(tier + 1, (look.weaponTier ?? weaponTier(look.weaponColor)) >= 3 ? 3 : 2)), rarity: tier >= 1 ? 'green' : 'white', color: look.shield } : null);
   if (offSpec) {
     const sh = new THREE.Group();

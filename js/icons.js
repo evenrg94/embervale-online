@@ -109,6 +109,39 @@ function pMace(x, o) {
     if (o.t >= 4) halo(x, 32, 15, 18, '#ffe08a', 0.4);
   });
 }
+// ---- new weapon types: war hammer (cleric 2h), wand (mage 1h), crossbow (archer) ----
+function pHammer(x, o) {
+  rot(x, 40, () => {
+    const m = o.metal;
+    shape(x, (x) => rr(x, 30.5, 14, 3, 48, 1.5), soft(x, 30, 0, 34, 0, '#5a3a22')); for (const y of [30, 44, 56]) shape(x, (x) => rr(x, 29, y, 6, 3, 1), metal(x, 0, y, 0, y + 3, '#e8b850'), 1.6);
+    shape(x, (x) => { x.moveTo(32, 62); x.lineTo(29.5, 58); x.lineTo(34.5, 58); x.closePath(); }, metal(x, 29, 58, 35, 62, '#e8b850'), 2);
+    shape(x, (x) => rr(x, 15, 6, 34, 16, 3), metal(x, 15, 0, 49, 0, m), 3.2); // head
+    shape(x, (x) => rr(x, 20, 9, 24, 10, 2), lin(x, 0, 9, 0, 19, [[0, lt(o.accent, 0.5)], [1, dk(o.accent, 0.3)]]), 2); // inset panel
+    for (const xx of [15, 46]) shape(x, (x) => rr(x, xx, 5, 3.5, 18, 1), metal(x, xx, 0, xx + 3, 0, '#e8b850'), 2);
+    shape(x, (x) => { x.moveTo(15, 11); x.lineTo(7, 14); x.lineTo(15, 17); x.closePath(); }, metal(x, 7, 0, 15, 0, '#e8b850'), 2); // back spike
+    if (o.t >= 1) gem(x, 32, 14, 2.8, o.accent); if (o.t >= 4) halo(x, 32, 14, 18, o.accent, 0.35);
+  });
+}
+function pWand(x, o) {
+  rot(x, 40, () => {
+    shape(x, (x) => { x.moveTo(30, 58); x.lineTo(34, 58); x.lineTo(35, 26); x.lineTo(29, 26); x.closePath(); }, soft(x, 29, 0, 35, 0, o.t >= 2 ? '#4a2a5a' : '#6a4a2c'));
+    for (const y of [32, 44, 52]) shape(x, (x) => rr(x, 28, y, 8, 3, 1), metal(x, 0, y, 0, y + 3, '#e8b850'), 1.6);
+    shape(x, (x) => { x.moveTo(24, 26); x.quadraticCurveTo(32, 30, 40, 26); x.lineTo(38, 20); x.quadraticCurveTo(32, 24, 26, 20); x.closePath(); }, metal(x, 24, 0, 40, 0, '#e8b850'), 2.4); // claw cradle
+    halo(x, 32, 15, 16, o.accent, 0.55); shape(x, (x) => { x.moveTo(32, 4); x.lineTo(38, 14); x.lineTo(32, 24); x.lineTo(26, 14); x.closePath(); }, lin(x, 26, 4, 38, 24, [[0, '#ffffff'], [0.5, lt(o.accent, 0.3)], [1, dk(o.accent, 0.2)]]), 2.4); // focus crystal
+    star(x, 30, 10, 2.6, '#fff');
+  });
+}
+function pCrossbow(x, o) {
+  rot(x, 0, () => {
+    const m = o.metal;
+    shape(x, (x) => { x.moveTo(30, 10); x.lineTo(34, 10); x.lineTo(35, 50); x.lineTo(38, 60); x.lineTo(26, 60); x.lineTo(29, 50); x.closePath(); }, soft(x, 26, 0, 38, 0, '#6a4a2c')); // stock
+    shape(x, (x) => { x.moveTo(8, 20); x.quadraticCurveTo(32, 8, 56, 20); x.lineTo(56, 24); x.quadraticCurveTo(32, 13, 8, 24); x.closePath(); }, metal(x, 8, 0, 56, 0, m), 2.6); // prod
+    line(x, [[9, 23], [32, 34], [55, 23]], '#f2ecd8', 1.2); line(x, [[32, 8], [32, 40]], '#2a1a0a', 2.2); // string + bolt
+    shape(x, (x) => { x.moveTo(32, 3); x.lineTo(35, 9); x.lineTo(29, 9); x.closePath(); }, metal(x, 29, 0, 35, 0, '#dfe7ee'), 1.6);
+    shape(x, (x) => rr(x, 27, 16, 10, 6, 1.5), metal(x, 0, 16, 0, 22, '#e8b850'), 2); x.beginPath(); circ(x, 32, 8.5, 3); x.strokeStyle = '#2a2a2a'; x.lineWidth = 1.6; x.stroke(); // stirrup
+    if (o.t >= 1) gem(x, 32, 19, 2.4, o.accent);
+  });
+}
 function pBow(x, o) {
   rot(x, 35, () => {
     const wood = o.t >= 3 ? '#4a2e22' : o.t >= 2 ? '#7a4a24' : '#8a5a2c', tipC = o.t >= 2 ? '#e8b850' : '#c8b48a';
@@ -446,7 +479,7 @@ function paintItem(it) {
     else if (fancyW) { o.t = Math.max(o.t, 3); o.metal = ['#bfe4ff', '#c8b8ff', '#9af0ff'][hashStr(it.name || '') % 3]; o.accent = '#4ab0ff'; o.ultra = true; }
     if (slot === 'offhand' || slot === 'shield') { o.cls = it.cls || 'fighter'; o.cc = CLS[o.cls].c; o.ultra = rar === 'blue'; if (rar === 'orange') o.cc = '#c8401a'; }
     const p = GEAR_PAINT[slot]; if (!p) return null;
-    (typeof p === 'function' ? p : p[o.cls])(x, o);
+    const byType = slot === 'weapon' && { hammer: pHammer, wand: pWand, crossbow: pCrossbow }[it.wtype]; (byType || (typeof p === 'function' ? p : p[o.cls]))(x, o);
   }
   if (fancyW) weaponAura(x, it, false);
   else if (rar === 'orange') { star(x, 52, 10, 4.4, '#fff2c0'); star(x, 10, 50, 3, '#ffb04a'); }
