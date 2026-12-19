@@ -975,10 +975,12 @@ ZONE_MAP_POS['caldera'] = [0.6, 0.22];
 JEWEL_SETS.wyrmforged = { name: 'Wyrmforged', pieces: ['helmet', 'top', 'pants', 'boots'], size: 4, bonus: { 2: { hpPct: 8, dr: 3 }, 4: { dmgPct: 12, crit: 4 } }, raid: true, skill: 'Wyrmfire (4): critical hits erupt in wyrmfire around the target (every 6 s)' };
 JEWEL_SETS.hoard = { name: "Vyrnax's Hoard", pieces: ['necklace', 'earring', 'ring', 'ring'], size: 4, bonus: { 2: { crit: 5, critDmg: 16 }, 4: { dmgPct: 12, dr: 5 } }, raid: true };
 // ---------- Level 60 expansion content (Chapter 5+): zones/mobs/NPCs live in data60.js ----------
+const ZONES_PRE_EXP = new Set(Object.keys(ZONES)); // owner (12-19): zones added by the expansion (Ch5-7) are flagged exp: true
 installLv60({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
 installC6({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
 installPromo2({ ZONES, NPCS, QUESTS, QUEST_ITEMS, qx });
 installC7({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
+for (const k of Object.keys(ZONES)) if (!ZONES_PRE_EXP.has(k) && !ZONES[k].promo && ZONES[k].kind !== 'arena') ZONES[k].exp = true;
 installEnc({ QUESTS, qx });
 // world map with the Lv60 lands: the original continent fills the left ~60%, the Sunward Reaches (Ch5-7) the east
 { const NEW = { solspire: [0.71, 0.36], stormbreak: [0.73, 0.6], thornwild: [0.84, 0.72], bastion: [0.95, 0.86], glasswind: [0.84, 0.46], observatory: [0.95, 0.56], starfall: [0.9, 0.26], voidscar: [0.74, 0.12], ashthrone: [0.9, 0.06] };
