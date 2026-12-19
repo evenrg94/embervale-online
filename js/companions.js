@@ -180,6 +180,20 @@ export function spawn(m) {
   I.scene.add(mesh); G.ents.push(e);
   return e;
 }
+// hero levelled up (or down) while companions are out: they follow the hero's level (stats + nameplate), keeping their HP share
+export function relevel() {
+  if (!I || !G.s) return 0; let n = 0;
+  for (const c of comps()) {
+    const R = ROLES[c.role]; if (!R) continue;
+    const sn = R.legend ? legendSnap(R.legend) : null, lvl = sn ? legendLevel(sn) : G.s.level;
+    if (lvl === c.lvl) continue;
+    const f = c.maxHp ? c.hp / c.maxHp : 1;
+    c.lvl = lvl; c.baseSt = compStats(c.role, lvl); c.maxHp = 0; applyBless(c); c.hp = c.dead ? 0 : Math.max(1, Math.round(c.maxHp * f));
+    if (c.plate) { c.mesh.remove(c.plate); G.disposeTree?.(c.plate); c.plate = I.nameplate(c.name, R.legend ? '#ffb04a' : '#8fe08a', `Lv ${lvl} ${R.legend ? 'Legendary Gladiator' : R.name}`); c.plate.position.y = I.heroPlateY(c.mesh); c.mesh.add(c.plate); }
+    n++;
+  }
+  return n;
+}
 function despawnEnt(e) { I.scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.disposeTree?.(e.mesh); }
 export function onZone() { // after G.loadZone: (re)spawn hired companions near the hero, end expired contracts
   if (!G.s) return;
