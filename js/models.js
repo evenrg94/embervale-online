@@ -3417,7 +3417,7 @@ const POSE_TYPES = ['hammer', 'crossbow', 'wand'];
 const HOLD = {
   greataxe: { hand: [0.1, 1.36, 0.36], dir: [-0.82, -0.38, 0.4], spread: 0.5, roll: 0.25 },
   hammer: { hand: [0.1, 1.36, 0.36], dir: [-0.82, -0.38, 0.4], spread: 0.5, roll: 0.25 }, // long two-handed hammer: same ready guard as the greataxe
-  crossbow: { hand: [0.2, 1.0, 0.3], dir: [-0.05, 0.12, 1], spread: 0.32, roll: 1.57, aim: { hand: [0.14, 1.52, 0.32], dir: [0, 0.03, 1], spread: 0.34, roll: 1.57 } }, // at the hip, stock along the forearm; aim: at the shoulder
+  crossbow: { hand: [0.2, 1.0, 0.3], dir: [-0.05, 0.12, 1], spread: 0.32, roll: 0, up: true, aim: { hand: [0.14, 1.52, 0.32], dir: [0, 0.03, 1], spread: 0.34, roll: 0, up: true } }, // at the hip, stock along the forearm; aim: at the shoulder
 };
 function solveHold(parts, cfg0) {
   const cfg = cfg0 || HOLD[parts.wType]; if (!cfg) return null;
@@ -3440,7 +3440,7 @@ function solveHold(parts, cfg0) {
   const qR = solve(armR, HR, 1, [-0.5, -0.4, 0.1, -1.5]);
   armR.rotation.set(qR[0], qR[1], qR[2]); foreR.rotation.set(qR[3], 0, 0); armR.updateMatrix(); foreR.updateMatrix();
   // weapon orientation: +y along the haft (towards the head), blade plane roughly facing the camera (local z forward), rolled a little
-  const Y = D, Z0 = new THREE.Vector3(0, 0, 1), X = new THREE.Vector3().crossVectors(Y, Z0).normalize(), Z = new THREE.Vector3().crossVectors(X, Y);
+  const Y = D, Z0 = cfg.up ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1), X = new THREE.Vector3().crossVectors(Y, Z0).normalize(), Z = new THREE.Vector3().crossVectors(X, Y);
   M.makeBasis(X, Y, Z); Q.setFromRotationMatrix(M).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), cfg.roll));
   M2.multiplyMatrices(armR.matrix, foreR.matrix); const qf = new THREE.Quaternion().setFromRotationMatrix(M2);
   const wq = qf.invert().multiply(Q); E.setFromQuaternion(wq, 'XYZ'); const wr = [E.x, E.y, E.z];
@@ -3664,6 +3664,7 @@ export function animate(group, st) {
     w.rotation.set(r[0] + (a[0] - r[0]) * wt, r[1] + (a[1] - r[1]) * wt, r[2] + (a[2] - r[2]) * wt);
     // one-handers / staffs keep their carry angle while the arm pumps (no blade or staff sweeping up across the face)
     if (!parts.twoHand && !st.mounted) w.rotation.x += (-0.25 - parts.armR.rotation.x - parts.foreR.rotation.x) * 0.8 * (1 - wt);
+    if (parts.wType === 'wand' && st.cast && st.atk > 0) { const k = Math.sin(st.atk * Math.PI); w.rotation.x += (3.1 - w.rotation.x) * k; } // wand points along the casting arm
   }
   const h = st.hit > 0 ? Math.min(1, st.hit) : 0;
   if (h > 0) { // hit-react: quick flinch backward, head snaps, arms jerk out
