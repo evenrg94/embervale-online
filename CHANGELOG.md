@@ -2,6 +2,15 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-18 — v0.19.2: Pouch, gear rules, tougher expansion
+
+- **Pouch:** potions, Forge Shards and Re-roll Stones now live in a Pouch at the top of your bag and take no bag space. They are picked up even when your bag is full. Tap one in the pouch to use or sell it. Anything already in your bag or storage moves there automatically. Mail can still send them.
+- **Enhancement no longer transfers** when you equip a new item: each item keeps its own +level. Upgrade checks and auto-equip now count the +level.
+- **Re-roll limit:** each item can be re-rolled up to 10 times. The re-roll box shows how many are left.
+- **Tougher expansion:** above Lv 35, monsters, elites, champions and dungeon bosses gain extra HP and damage each level (Lv 60: +75% HP, +50% damage); dungeons get a further +10%.
+- **Bane** (the legendary mercenary) hits for 65% and has 80% HP of before.
+    - Knobs: rerollMax, hardFrom/hardHp/hardDmg/hardDung, baneDmgMult/baneHpMult. hero.pouch = {key: qty}; D.POUCH_KEYS.
+
 ## 2026-12-18 — v0.19.1: Phone layout fixes
 - **World map on phones (portrait):** zones, dungeons and raids no longer pile on top of each other. Every place has its own spot with a readable name, and the map scrolls.
 - **Auto-play banner on phones:** it now sits just below the menu buttons instead of covering the settings button, and no longer says "Hunting — Hunting".

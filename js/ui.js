@@ -76,6 +76,11 @@ const mailRemember = (n) => { try { localStorage.setItem('embervale.mailRecent',
 const mailState = { tab: 'inbox', sugg: null, suggQ: null, suggOpen: false, inbox: null, sent: null, busy: false, err: '', to: '', uid: null, qty: 0, gold: '', cod: '', note: '', confirm: false, count: 0 };
 const mailItems = new Map(); // uid -> item shown in mail, so hover tooltips work for items not in the bag
 function mailHookTips() { if (G.findItem && !G.findItem._mail) { const f = G.findItem; G.findItem = Object.assign((u) => f(u) || mailItems.get(u), { _mail: true }); } }
+const mailPicked = (s) => { const u = mailState.uid; if (!u) return null; if (u.startsWith('pouch:')) { const k = u.slice(6); return +(s.pouch?.[k]) > 0 ? { ...pouchIt(k), uid: u } : null; } return s.bag.find((x) => x && x.uid === u) || null; };
+async function mailSendNow(it) {
+  const s = G.s, r = await Net.mail.send(s, { to: mailState.to.trim(), uid: it?.uid, qty: it && it.qty > 1 && !it._pouch ? clamp(+mailState.qty || it.qty, 1, it.qty) : null, gold: +mailState.gold || 0, cod: it ? +mailState.cod || 0 : 0, note: mailState.note });
+  mailRemember(r.to); G.toast(`Sent to ${r.to} (postage ${fmt(r.fee)}g)`); Object.assign(mailState, { uid: null, qty: 0, gold: '', cod: '', note: '', sent: null }); G.recalc?.();
+}
 const mailFee = (hasItem, gold) => (hasItem ? Math.round(Net.knobs?.mailPostage ?? 100) : 0) + Math.ceil((+gold || 0) * (Net.knobs?.mailGoldFeePct ?? 1) / 100);
 const ago = (t) => { const m = (Date.now() - new Date(t)) / 60000; return m < 60 ? Math.max(1, Math.round(m)) + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd'; };
 function mailLoad(which) {
@@ -114,10 +119,10 @@ function pMail() {
           <button class="btn pri sm" data-act="mailtake" data-id="${m.id}" ${mailState.busy || (m.cod && s.gold < m.cod) ? 'disabled' : ''}>${m.cod ? `Pay ${fmt(m.cod)}g & take` : 'Take'}</button></span></div></div>`; }).join('')}</div>`;
     html += `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="mailrefresh">↻ Refresh</button></div>`;
   } else if (panelTab === 'send') {
-    const it = mailState.uid ? s.bag.find((x) => x && x.uid === mailState.uid) : null; if (mailState.uid && !it) mailState.uid = null;
+    const it = mailPicked(s); if (mailState.uid && !it) mailState.uid = null;
     const stack = it && (it.qty || 1) > 1, qty = it ? (stack ? clamp(+mailState.qty || it.qty, 1, it.qty) : 1) : 0;
     const fee = mailFee(!!it, mailState.gold), total = (+mailState.gold || 0) + fee;
-    const bagItems = s.bag.map((x, i) => [x, i]).filter(([x]) => x);
+    const bagItems = [...(D.POUCH_KEYS || []).filter((k) => +(s.pouch?.[k]) > 0).map((k) => [{ ...pouchIt(k), uid: 'pouch:' + k }, -1]), ...s.bag.map((x, i) => [x, i]).filter(([x]) => x)];
     html = `<div class="mform">
       <label style="position:relative">To (hero name)<input id="mTo" maxlength="40" value="${esc(mailState.to)}" placeholder="Type or pick a hero" autocomplete="off">
         <div id="mSugg" class="msugg ${mailState.suggOpen ? '' : 'hidden'}"></div></label>
@@ -690,6 +695,13 @@ function bagGrid(act, extra = '') {
   const from = bagPage * BAG_PAGE;
   return tabs + `<div class="grid bagswipe">${s.bag.slice(from, from + BAG_PAGE).map((it, k) => slotTile(it, act, `data-i="${from + k}" ${extra}`)).join('')}</div>`;
 }
+// pouch (owner 12-18): potions, Forge Shards and Re-roll Stones, no bag space
+const pouchIt = (k) => ({ type: 'cons', key: k, qty: +(G.s.pouch?.[k]) || 0 });
+function pouchStrip(extra = '') {
+  const P = G.s.pouch || {}, keys = (D.POUCH_KEYS || []).filter((k) => +P[k] > 0);
+  return `<div class="sect" style="margin-top:2px">${ii({ type: 'cons', key: 'hp2' })} Pouch <span class="soft" style="font-size:11px;font-weight:400">potions, shards and re-roll stones · no bag space</span></div>
+    <div class="grid pouchgrid">${keys.map((k) => slotTile(pouchIt(k), 'pouchview', `data-k="${k}" ${extra}`)).join('') || '<span class="soft" style="font-size:12px">Empty</span>'}</div>`;
+}
 function bindBagSwipe() {
   const g = document.querySelector('#pBody .bagswipe'); if (!g || G.s.bag.length <= BAG_PAGE) return;
   let x0 = null;
@@ -699,7 +711,9 @@ function bindBagSwipe() {
 function pBag() {
   const s = G.s;
   setPanel(`${gi('bag')} Bag <span class="soft" style="font-size:13px;font-family:'Nunito Sans'">${s.bag.filter(Boolean).length}/${s.bag.length}</span>`, `
-    <div class="row" style="margin-bottom:10px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span><span class="pill">${ii({ type: 'cons', key: 'shard' })} ${G.count('cons', 'shard')} Forge Shards</span><span class="soft" style="font-size:12px">Tap an item to use or equip it.</span></div>
+    <div class="row" style="margin-bottom:10px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span><span class="soft" style="font-size:12px">Tap an item to use or equip it.</span></div>
+    ${pouchStrip()}
+    <div class="sect">Bag</div>
     ${bagGrid('bagview')}
     ${bulkSheet('salvage')}
     <div class="row" style="margin-top:12px"><button class="btn sm" data-act="sortbag">Sort</button>${G.bulkSalvage ? `<button class="btn sm" data-act="bulksalv">${ii({ type: 'cons', key: 'shard' })} Bulk salvage…</button>` : ''}<span class="soft" style="font-size:11px"><b class="up">▲</b> upgrade · <b style="color:#9a9a9a">▲Lv</b> upgrade at that level · 🔒 locked</span></div>`);
@@ -985,17 +999,17 @@ function compareLine(it) {
   if (it.type !== 'gear' || !canEquip(it, G.s)) return '';
   const slot = eqSlotFor(it, G.s.equip, G.s.cls), cur = G.s.equip[slot];
   if (cur === it) return '';
-  const carried = withCarry(it, cur), eq2 = { ...G.s.equip, [slot]: carried }, notes = [];
-  if (carried !== it) { notes.push(`Your <b>+${cur.plus}</b> carries over (the old item becomes +${it.plus || 0})`); if (cur) eq2[slot] = carried; }
+  const eq2 = { ...G.s.equip, [slot]: it }, notes = [];
+  if ((cur?.plus || 0) > (it.plus || 0)) notes.push(`Your equipped item's <b>+${cur.plus}</b> stays on it (enhancement does not transfer)`);
   if (slot === 'weapon' && TWO_HAND(it) && G.s.equip.offhand) { eq2.offhand = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.offhand))}</b> (two-handed)`); }
   if (slot === 'offhand' && TWO_HAND(G.s.equip.weapon)) { eq2.weapon = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.weapon))}</b> (two-handed)`); }
-  // owner (12-13): base stats vs base stats: both the equipped piece and the new one counted at +0
-  const eqA = { ...G.s.equip }, eqB = { ...eq2 }; eqA[slot] = baseOf(cur) || null; eqB[slot] = baseOf(it);
+  // owner (12-18): no enhancement transfer, so both items are compared as they are (with their own +level)
+  const eqA = { ...G.s.equip }, eqB = { ...eq2 };
   const a = computeStats({ ...G.s, equip: eqA }), b = computeStats({ ...G.s, equip: eqB });
   const keys = [['atk', 'Attack'], ['spell', 'Skill power'], ['def', 'Defense'], ['res', 'Resist'], ['maxHp', 'HP'], ['maxMp', 'MP'], ['crit', 'Crit %']];
   if (a.block != null || b.block != null) keys.push(['block', 'Block %']);
   const diffs = keys.map(([k, l]) => { const d = Math.round((b[k] - a[k]) * 10) / 10; return d ? `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d} ${l}</span>` : ''; }).filter(Boolean);
-  return `<div class="dlg" style="font-style:normal;font-size:13px">Base stats compared to ${cur ? `<b>${esc(itemName(baseOf(cur)))}</b>` : 'nothing equipped'}: ${diffs.length ? diffs.join(' · ') : 'no change'}${notes.length ? `<br><span class="soft">${notes.join(' · ')}</span>` : ''}</div>`;
+  return `<div class="dlg" style="font-style:normal;font-size:13px">Compared to ${cur ? `<b>${esc(itemName(cur))}</b>` : 'nothing equipped'}: ${diffs.length ? diffs.join(' · ') : 'no change'}${notes.length ? `<br><span class="soft">${notes.join(' · ')}</span>` : ''}</div>`;
 }
 // ---- side-by-side compare (G.compareInfo): selected | equipped (both rings) | removed shield / two-hander ----
 function renderCompare() {
@@ -1003,7 +1017,7 @@ function renderCompare() {
   const col = (c) => `<div class="cmpcol"><div class="soft" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">${esc(c.label)}</div>${c.item
     ? `<div class="ibox" style="gap:6px"><div class="slot r-${c.item.rarity || 'white'}">${ico(c.item)}${c.item.plus ? `<span class="pl">+${c.item.plus}</span>` : ''}</div><div style="flex:1;min-width:0"><div class="it-name" style="color:${c.item.unique && c.item.rarity === 'green' ? '#ffd86a' : RAR(c.item.rarity).color}">${esc(itemName(c.item))}</div><div class="soft" style="font-size:12px">Lv ${c.item.lvl} · ${esc(RAR(c.item.rarity).name)}</div>${itemLines(c.item)}</div></div>`
     : '<div class="soft" style="font-size:13px">Nothing equipped</div>'}</div>`;
-  const dl = C.deltas.map((d) => `<div class="it-line">vs <b>${esc(d.label)}</b>: <b class="${d.delta > 0 ? 'up' : d.delta < 0 ? 'down' : ''}">${d.delta > 0 ? '+' : ''}${d.delta}</b> score <span class="soft">(base vs base)</span>${d.carry ? ` · Your <b>+${d.carry}</b> carries over` : ''}${d.notes.length ? ` · <span class="soft">${esc(d.notes.join(' · '))}</span>` : ''}</div>`).join('');
+  const dl = C.deltas.map((d) => `<div class="it-line">vs <b>${esc(d.label)}</b>: <b class="${d.delta > 0 ? 'up' : d.delta < 0 ? 'down' : ''}">${d.delta > 0 ? '+' : ''}${d.delta}</b> score${(d.vs?.plus || 0) > (it.plus || 0) ? ` · <span class="soft">its +${d.vs.plus} stays on it</span>` : ''}${d.notes.length ? ` · <span class="soft">${esc(d.notes.join(' · '))}</span>` : ''}</div>`).join('');
   const btn = [];
   if (o.from === 'bag' && C.canEquip) { if (C.rings) C.deltas.forEach((d) => btn.push(`<button class="btn pri" data-act="cmpequip" data-slot="${d.slot}">Replace ${esc(d.label.toLowerCase())}</button>`)); else btn.push(`<button class="btn pri" data-act="cmpequip">Equip</button>`); }
   else if (o.from !== 'bag') btn.push('<span class="soft" style="font-size:12px">Move it to your bag to equip it.</span>');
@@ -1031,6 +1045,11 @@ function renderItemView() {
     if (it.type === 'gear') btn.push(`<button class="btn" data-act="lock">${it.locked ? '🔓 Unlock' : '🔒 Lock'}</button>`);
     if (it.type === 'gear' && !it.locked && G.salvageInfo) { const si = G.salvageInfo(it.uid); btn.push(`<button class="btn" data-act="salvage" ${si.ok ? '' : `disabled title="${esc(si.reason || '')}"`}>Salvage · +${si.shards || 0} ${ii({ type: 'cons', key: 'shard' })}</button>`); }
     if (it.type !== 'quest' && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`);
+  } else if (o.from === 'pouch') {
+    it.qty = +(s.pouch?.[it.key]) || 0;
+    const c = D.CONSUMABLES[it.key], v = itemValue(it);
+    if (!c.mat) btn.push(`<button class="btn pri" data-act="puse" ${it.qty > 0 ? '' : 'disabled'}>Use</button>`);
+    if (o.npc && G.npcSells && c.sell !== 0 && it.qty > 0) { btn.push(`<button class="btn" data-act="psell" data-n="1">Sell 1 · ${fmt(v)}g</button>`); if (it.qty > 1) btn.push(`<button class="btn" data-act="psell" data-n="all">Sell all ${it.qty} · ${fmt(v * it.qty)}g</button>`); }
   } else if (o.from === 'equip') {
     btn.push(`<button class="btn" data-act="unequip">Unequip</button>`);
     if (it.type === 'gear' && G.rerollItem && !it.locked) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
@@ -1166,6 +1185,8 @@ function tSell() {
   return `<div class="row" style="margin-bottom:8px"><button class="btn pri sm" data-act="bulkopen">${gi('coin')} Bulk sell…</button></div>
     ${bulkSheet('sell')}
     <p class="soft" style="font-size:12px;margin:4px 0 8px">Tap an item in your bag to sell it. Locked items (🔒) are never bulk-sold.</p>
+    ${pouchStrip('data-npc="1"')}
+    <div class="sect">Bag</div>
     ${bagGrid('bagview', 'data-npc="1"')}`;
 }
 function tEnhance() {
@@ -1201,6 +1222,7 @@ function rerollBox(it) {
   return `<div class="dlg" style="font-style:normal"><div class="it-name" style="color:${it.unique && it.rarity === 'green' ? '#ffd86a' : RAR(it.rarity).color}">${esc(itemName(it))}</div>
     <div class="it-line">Current stats: <b>${cur}</b></div>
     <div class="it-line">Cost: <b>${r.cost || G.rerollCost(it)} ${sh} Re-roll Stone${(r.cost || 1) > 1 ? 's' : ''}</b> (you have ${r.have})</div>
+    ${r.max ? `<div class="it-line">Re-rolls left on this item: <b class="${r.left > 0 ? '' : 'down'}">${r.left} / ${r.max}</b></div>` : ''}
     <div class="it-line soft">A new random set of primary stats (same number) with fresh rolls. Damage, armor, Resist, block, buffs, set and +level stay. <b class="down">The new stats replace these; this can't be undone.</b></div>
     ${r.ok ? '' : `<div class="it-line down">${esc(r.reason || '')}</div>`}
     <div class="row" style="margin-top:8px"><button class="btn pri" data-act="rerollgo" data-u="${it.uid}" ${r.ok ? '' : 'disabled'}>${sh} Re-roll stats</button>${sub ? '<button class="btn" data-act="rerollback">Back</button>' : ''}</div></div>`;
@@ -1235,13 +1257,19 @@ function act(a, d) {
     case 'mailpick': mailState.uid = d.u || null; mailState.qty = 0; mailState.confirm = false; renderPanel(); return;
     case 'mailrefresh': mailState.inbox = null; mailState.err = ''; renderPanel(); return;
     case 'mailret': mailDo(async () => { await Net.mail.ret(s, +d.id); mailState.inbox = null; mailState.sent = null; G.toast('Returned to sender.'); }); return;
-    case 'mailtake': mailDo(async () => { const r = await Net.mail.take(s, +d.id); mailState.inbox = null; G.toast(r.item ? `Took ${itemName(r.item)}${r.item.qty > 1 ? ' ×' + r.item.qty : ''}` : 'Gold collected.'); G.recalc?.(); }); return;
+    case 'mailtake': mailDo(async () => { const r = await Net.mail.take(s, +d.id); G.sweepPouch?.(s); mailState.inbox = null; G.toast(r.item ? `Took ${itemName(r.item)}${r.item.qty > 1 ? ' ×' + r.item.qty : ''}` : 'Gold collected.'); G.recalc?.(); }); return;
     case 'mailsend': {
       if (!mailState.confirm) { mailState.confirm = true; renderPanel(); return; }
       mailState.confirm = false;
-      const it = mailState.uid ? s.bag.find((x) => x && x.uid === mailState.uid) : null;
-      mailDo(async () => { const r = await Net.mail.send(s, { to: mailState.to.trim(), uid: it?.uid, qty: it && it.qty > 1 ? clamp(+mailState.qty || it.qty, 1, it.qty) : null, gold: +mailState.gold || 0, cod: it ? +mailState.cod || 0 : 0, note: mailState.note });
-        mailRemember(r.to); G.toast(`Sent to ${r.to} (postage ${fmt(r.fee)}g)`); Object.assign(mailState, { uid: null, qty: 0, gold: '', cod: '', note: '', sent: null }); G.recalc?.(); }); return;
+      let it = mailPicked(s);
+      if (it && it.uid.startsWith('pouch:')) { // pouch stacks are mailed from a bag slot: move the amount into the bag first
+        const n = it.qty > 1 ? clamp(+mailState.qty || it.qty, 1, it.qty) : 1, slot = s.bag.findIndex((x) => !x);
+        if (slot < 0) { G.toast('Free one bag slot to mail from your pouch.'); return; }
+        const st = mkCons(it.key, n); G.removeItems('cons', it.key, n); s.bag[slot] = st; it = st;
+        mailState.qty = 0;
+      }
+      const back = () => { G.sweepPouch?.(s); renderPanel(); };
+      mailDo(async () => { try { await mailSendNow(it); } finally { back(); } }); return;
     }
     case 'compare': sub.compare = true; renderItemView(); return;
     case 'rerollopen': sub.reroll = true; renderItemView(); return;
@@ -1265,6 +1293,9 @@ function act(a, d) {
       const i = s.bag.findIndex((b) => !b); if (i < 0) { G.toast('Your bag is full!'); return; }
       s.bag[i] = s.equip[sub.slot]; s.equip[sub.slot] = null; G.rebuildPlayer(); sub = null; renderPanel(); return;
     }
+    case 'pouchview': { const k = d.k; if (!(+(s.pouch?.[k]) > 0)) return; showItem({ it: pouchIt(k), from: 'pouch', npc: !!d.npc }); return; }
+    case 'puse': { G.useItem(sub.it.key); if (!(+(s.pouch?.[sub.it.key]) > 0)) { sub = null; renderPanel(); } else renderItemView(); return; }
+    case 'psell': { const k = sub.it.key, have = +(s.pouch?.[k]) || 0, n = d.n === 'all' ? have : Math.min(1, have); if (n <= 0) return; const v = itemValue(pouchIt(k)) * n; G.removeItems('cons', k, n); s.gold += v; G.toast(`Sold ${n}× ${D.CONSUMABLES[k].name} for ${fmt(v)}g`); if (!(+(s.pouch?.[k]) > 0)) { sub = null; renderPanel(); } else renderItemView(); return; }
     case 'use': { const it = sub.it; G.useItem(it.key); if (!s.bag.includes(it) || !it.qty) sub = null; renderPanel(); return; }
     case 'sell': { const it = sub.it; const v = itemValue(it) * (it.qty || 1); s.gold += v; s.bag[sub.i] = null; G.toast(`Sold for ${fmt(v)}g`); sub = null; renderPanel(); return; }
     case 'destroy': { if (sub.confirm !== true) { sub.confirm = true; G.toast('Tap Destroy again to confirm'); return; } s.bag[sub.i] = null; sub = null; renderPanel(); return; }
