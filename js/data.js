@@ -248,7 +248,7 @@ export const WEAPON_RARITY = {
 };
 export const ROLL_LEVELS = 5; // cap = value at item level + 5 (max floor x2; floor+2 for single-digit values)
 export const OFFHAND_CLASSES = ['fighter', 'cleric'];
-export const TWO_HANDED = ['greatsword', 'greataxe', 'hammer']; // two-handers that block a shield (archer/mage weapons never use one)
+export const TWO_HANDED = ['greatsword', 'greataxe']; // two-handers that block a shield (archer/mage weapons never use one; the cleric hammer takes a shield since 12-19)
 export const ULTRA_LVL = 25, ULTRA_CHANCE = 0.0005; // ultra-rare blue weapons: per kill from Lv18+ monsters (x5 elites), knob ultraMult
 // named green weapons/shields from dungeon bosses (one per class + a shield per boss)
 export const UNIQUE_WEAPONS = {
@@ -859,8 +859,9 @@ export const WEAPON_TYPES = {
   sword_shield: { cls: 'fighter', hands: 1, shield: true, name: 'Sword & Shield', dmg: 0.75, desc: 'One-handed sword: equip a shield in the off-hand for armor and block chance.', trade: 'Lower damage, but a shield adds armor and block' },
   greatsword: { cls: 'fighter', hands: 2, name: 'Greatsword', dmg: 1.05, crit: 7, desc: 'Balanced two-hander: +7% critical chance.', trade: '+7% critical chance, no shield' },
   greataxe: { cls: 'fighter', hands: 2, name: 'Greataxe', dmg: 1.4, spd: 1.12, desc: 'Highest damage, 12% slower swings.', trade: 'Highest damage, 12% slower swings, no shield' },
-  mace: { cls: 'cleric', hands: 1, shield: true, name: 'Mace', dmg: 1.0, desc: 'One-handed mace: equip a shield in the off-hand for armor and block chance.', trade: 'Steady damage, a shield adds armor and block' },
-  hammer: { cls: 'cleric', hands: 2, name: 'Warhammer', dmg: 1.3, spd: 1.12, desc: 'Two-handed hammer: +30% weapon damage, 12% slower swings.', trade: '+30% weapon damage, 12% slower swings, no shield' },
+  // owner (12-19): both cleric weapons take a shield. Mace = lighter hits, faster swings; Hammer = heavy hits, slow swings (about +7% damage per second)
+  mace: { cls: 'cleric', hands: 1, shield: true, name: 'Mace', dmg: 1.0, desc: 'One-handed mace with a shield: lighter hits, quick swings.', trade: 'Lighter hits, 35% faster swings than the hammer, shield allowed' },
+  hammer: { cls: 'cleric', hands: 1, shield: true, name: 'Warhammer', dmg: 1.45, spd: 1.35, desc: 'One-handed warhammer with a shield: +45% weapon damage per hit, 35% slower swings.', trade: '+45% damage per hit, 35% slower swings, shield allowed' },
   bow: { cls: 'archer', hands: 2, name: 'Composite Bow', dmg: 1.0, desc: 'Composite bow: the longest range and a quick draw.', trade: 'Longest range, quick draw' },
   crossbow: { cls: 'archer', hands: 2, name: 'Crossbow', dmg: 1.25, spd: 1.15, pierce: 15, range: 0.85, desc: 'Crossbow: +25% weapon damage, bolts ignore 15% of armor; 15% slower, 85% of the bow\'s range.', trade: '+25% weapon damage, ignores 15% armor, 15% slower, shorter range' },
   staff: { cls: 'mage', hands: 2, name: 'Staff', dmg: 1.0, desc: 'Two-handed staff: full spell power.', trade: 'Full spell power' },

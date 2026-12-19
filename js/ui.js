@@ -15,7 +15,7 @@ const ii = (it) => itemIconHtml(it, itemIcon(it), 'gi');         // small inline
 // rarity info incl. loot-v2 'orange' (raid) even before data.js defines it
 const RAR = (r) => D.RARITY[r] || ({ orange: { name: 'Raid', color: '#ff9a2a' } })[r] || D.RARITY.white;
 const slotName = (sl) => D.SLOT_NAMES?.[sl] || { offhand: 'Off-hand', shield: 'Shield', ring: 'Ring' }[sl] || 'Ring';
-const TWO_HAND = (w) => !!w && (w.twoHand || w.twoHanded || (D.TWO_HANDED || ['greatsword', 'greataxe', 'hammer']).includes(w.wtype));
+const TWO_HAND = (w) => !!w && (w.twoHand || w.twoHanded || (D.TWO_HANDED || ['greatsword', 'greataxe']).includes(w.wtype));
 const hasOffhand = (s) => 'offhand' in (s.equip || {}) || (D.SLOTS || []).includes('offhand');
 const skillOf = (id) => { if (!id) return null; for (const [c, L] of Object.entries(D.SKILL_TREES || D.SKILLS)) { const f = L.find((x) => x.id === id); if (f) return { ...f, cls: c }; } return Object.values(D.SET_SKILLS).find((x) => x.id === id); };
 const cTitle = (s) => (D.classTitle ? D.classTitle(s) : '') || D.CLASSES[s.cls].name;
