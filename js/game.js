@@ -1989,7 +1989,7 @@ function encSpawn(groups, cx, cz, ringR, mode) {
   for (const [k, lv, n] of groups) for (let j = 0; j < n; j++) {
     const a = Math.random() * Math.PI * 2; let x = cx + Math.cos(a) * ringR, z = cz + Math.sin(a) * ringR;
     if (!world.walkable(x, z)) { x = cx + Math.cos(a) * ringR * 0.6; z = cz + Math.sin(a) * ringR * 0.6; }
-    const e = spawnMob(k, lv, { x, z, r: 1.2 }, { respawn: 1e9 }); e.summoned = true; e.enc = true; e.pos.set(x, groundY(x, z), z);
+    const e = spawnMob(k, lv, { x, z, r: 1.2 }, { respawn: 1e9 }); e.summoned = true; e.enc = true; e.leash = 80; e.pos.set(x, groundY(x, z), z);
     if (mode === 'march') { e.home = { x: cx, z: cz, r: 2.5 }; e.returning = true; } else aggroOn(e, false);
     burst(e.pos, 0x8a6aff, 10, 4, 0.2); out.push(e);
   }
@@ -2046,6 +2046,10 @@ function encTick(dt) {
   const alive = E.mobs.filter((m) => !m.dead);
   if (p.dead) return encEnd(false, 'You fell');
   if (!G.s.quests.active[E.id]) return encEnd(false, 'Quest abandoned');
+  // QA 12-19: survival / ambush monsters keep hunting the hero. They used to drop aggro once the hero was 30 m from where they
+  // spawned (e.g. fighting on the far side of the ring), walk back to their spawn outside aggro range and idle there: the
+  // wave never ended and the survival could not be finished. (Defend waves march at the ward and return to it, that's fine.)
+  if (o.t !== 'defend') for (const m of alive) if (m.target !== 'player') { m.returning = false; aggroOn(m, false); m.aggroPt = null; }
   if (o.t === 'escort') {
     const m = E.mesh, tgt = E.path[E.seg + 1], dx = tgt[0] - m.position.x, dz = tgt[1] - m.position.z, L = Math.hypot(dx, dz);
     const near = Math.hypot(p.pos.x - m.position.x, p.pos.z - m.position.z) < 14, fight = alive.some((x) => Math.hypot(x.pos.x - m.position.x, x.pos.z - m.position.z) < 9);
