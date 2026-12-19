@@ -1029,6 +1029,7 @@ function renderCompare() {
     <div class="cmpgrid">${C.cols.map(col).join('')}</div><div class="dlg" style="font-style:normal;font-size:13px;margin-top:8px">${dl}</div><div class="row" style="margin-top:10px;flex-wrap:wrap">${btn.join('')}</div>`;
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
+const hasPrimary = (it) => Object.keys(it?.stats || {}).some((k) => D.STATS.includes(k)); // re-roll needs primary stats (white items have none)
 function renderItemView() {
   const o = sub, it = o.it, s = G.s;
   if (o.compare && G.compareInfo) return renderCompare();
@@ -1038,7 +1039,7 @@ function renderItemView() {
   if (o.from === 'bag') {
     if (it.type === 'gear') btn.push(`<button class="btn pri" data-act="equip" ${canEquip(it, s) ? '' : 'disabled'}>Equip</button>`);
     if (it.type === 'gear' && G.compareInfo) btn.push(`<button class="btn" data-act="compare">Compare</button>`);
-    if (it.type === 'gear' && G.rerollItem && !it.locked) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
+    if (it.type === 'gear' && G.rerollItem && !it.locked && hasPrimary(it)) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
     if (it.type === 'cons' && !D.CONSUMABLES[it.key].mat) btn.push(`<button class="btn pri" data-act="use">Use</button>`);
     if (o.npc && G.npcSells && !it.locked && it.type !== 'quest') btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
@@ -1052,7 +1053,7 @@ function renderItemView() {
     if (o.npc && G.npcSells && c.sell !== 0 && it.qty > 0) { btn.push(`<button class="btn" data-act="psell" data-n="1">Sell 1 · ${fmt(v)}g</button>`); if (it.qty > 1) btn.push(`<button class="btn" data-act="psell" data-n="all">Sell all ${it.qty} · ${fmt(v * it.qty)}g</button>`); }
   } else if (o.from === 'equip') {
     btn.push(`<button class="btn" data-act="unequip">Unequip</button>`);
-    if (it.type === 'gear' && G.rerollItem && !it.locked) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
+    if (it.type === 'gear' && G.rerollItem && !it.locked && hasPrimary(it)) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
   } else if (o.from === 'raidshop') {
     btn.push(`<button class="btn pri" data-act="raidbuy" data-id="${esc(o.id)}" ${o.ok ? '' : 'disabled'}>Buy · ${o.price} Raid Ember${o.price > 1 ? 's' : ''}</button>`);
     if (!o.ok && o.reason) btn.push(`<span class="down" style="font-size:12px">${esc(o.reason)}</span>`);
