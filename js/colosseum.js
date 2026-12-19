@@ -738,6 +738,8 @@ function css() {
   if (document.getElementById('coloCss')) return;
   const s = document.createElement('style'); s.id = 'coloCss';
   s.textContent = `#coloHud{position:fixed;left:50%;top:calc(max(6px,env(safe-area-inset-top)) + 60px);transform:translateX(-50%);width:min(460px,64vw);z-index:30;pointer-events:none;font:600 12px system-ui;color:#e8fbff;text-shadow:0 1px 2px #000}
+@media (orientation:portrait) and (max-width:600px){#coloHud{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));width:auto;transform:none;top:calc(max(6px,env(safe-area-inset-top)) + 236px)}} /* phones: below the menu buttons and party frames */
+@media (max-height:430px) and (orientation:landscape){#coloHud{left:calc(150px + env(safe-area-inset-left));transform:none;width:min(360px,calc(100vw - 500px));top:calc(max(6px,env(safe-area-inset-top)) + 58px)}} /* landscape phones: between the party frames and the menu row */
 #coloHud .ln{display:flex;justify-content:space-between;gap:6px}#coloHud .bar{height:9px;background:#06202acc;border:1px solid #7ae8ff88;border-radius:5px;overflow:hidden;margin:2px 0}#coloHud .hp{height:100%;background:linear-gradient(90deg,#1aa8b8,#9af4ff)}
 #coloHud .bb .hp{background:linear-gradient(90deg,#c88a1a,#ffe08a)}#coloHud .cb{height:7px;background:#0008;border:1px solid #ffd84a88;border-radius:4px;overflow:hidden}#coloHud .cf{height:100%;background:#ffd84a}
 #coloHud .mods{display:flex;gap:4px;justify-content:center;margin:2px 0 3px;flex-wrap:wrap}#coloHud .md{padding:1px 6px;border-radius:9px;background:#0a2a34aa;border:1px solid #ffffff22;font-size:11px;opacity:.6}#coloHud .md.on{opacity:1;border-color:#ffd84a;background:#3a2a08cc}#coloHud .md.cp{border-color:#ff7a4a}
