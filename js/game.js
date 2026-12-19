@@ -1199,8 +1199,10 @@ const entH = (e) => e.mesh?.userData.height || 2;
 const isAggressive = (e) => e.kind === 'rival' || (!e.def.passive && e.st.aggro > 0 && e.lvl >= (G.s?.level || 1) - 6);
 G.isAggressive = isAggressive;
 function aggroOn(e, social = true) {
-  if (!e || e.dead || e.returning || e.target === 'player') return;
-  e.target = 'player'; e.aggroPt = { x: e.pos.x, z: e.pos.z }; e.wander = null;
+  // QA 12-19: defend-wave monsters march at the ward flagged `returning`; being hit now turns them on the hero (before, they ignored
+  // the hits and healed 50%/s while marching, so they could not be stopped before reaching the ward)
+  if (!e || e.dead || (e.returning && !e.enc) || e.target === 'player') return;
+  e.returning = false; e.target = 'player'; e.aggroPt = { x: e.pos.x, z: e.pos.z }; e.wander = null;
   if (social && e.kind === 'mob' && !e.boss) G.ents.forEach((o) => { if (o !== e && o.kind === 'mob' && o.key === e.key && !o.dead && !o.target && !o.returning && dist2(o.pos, e.pos) < 5) aggroOn(o, false); });
 }
 G.aggroOn = aggroOn;
