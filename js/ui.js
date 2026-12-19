@@ -1,6 +1,6 @@
 // Embervale Online — HUD, panels, NPC services, title screen.
 import * as D from './data.js';
-import { state as G, BLESSINGS, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf } from './items.js';
+import { state as G, HOTBAR_N, BLESSINGS, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf } from './items.js';
 import { Net, VERSION as GAME_VERSION } from './net.js';
 import * as MAP from './mapui.js';
 import * as AUTH from './auth.js';
@@ -332,19 +332,22 @@ export function updateHud() {
   set('potHq', 't', pc('hp')); set('potMq', 't', pc('mp'));
 }
 let hbPage = 0;
+const HB_PAGE = 5; // phones: 5 hotbar slots per page (slots 1-5 / 6-10)
+// keyboard keys: slots 1-9 → '1'-'9', slot 10 → '0', set skill → '-'
+export const hotkeyOf = (i) => (i < 9 ? i + 1 : i === 9 ? 0 : '-');
 function setHotbarPage(p) { hbPage = p; $('actions').classList.toggle('pg2', !!p); const b = $('btnPage'); if (b) b.querySelector('b').textContent = p + 1; }
 export function renderSkillBar() {
   if (!G.skills) return;
-  const hb = Array.isArray(G.s?.hotbar) && G.skills.length >= 9; // new 8-slot hotbar + set skill (slot 8)
+  const hb = Array.isArray(G.s?.hotbar) && G.skills.length > HOTBAR_N; // 10-slot hotbar + set skill (slot 10)
   $('actions').classList.toggle('hb', hb);
   $('btnPage')?.classList.toggle('hidden', !hb);
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i <= HOTBAR_N; i++) {
     const el = $('sk' + i); if (!el) continue;
     const sk = (hb || i < 5) ? G.skills[i] : null;
     el.onclick = null;
-    if (!sk || (sk.empty && (!hb || i === 8))) { el.classList.add('hidden'); el.innerHTML = '<span class="cd"></span><span class="cdt"></span><span class="key"></span>'; continue; }
+    if (!sk || (sk.empty && (!hb || i === HOTBAR_N))) { el.classList.add('hidden'); el.innerHTML = '<span class="cd"></span><span class="cdt"></span><span class="key"></span>'; continue; }
     el.classList.remove('hidden');
-    const key = hb ? (i < 8 ? i + 1 : 9) : i + 1;
+    const key = hb ? hotkeyOf(i) : i + 1;
     if (sk.empty) {
       el.classList.add('empty'); el.classList.remove('lock');
       el.innerHTML = `<span class="cd"></span><span class="cdt"></span><span class="key">${key}</span>`;
@@ -359,12 +362,12 @@ export function renderSkillBar() {
   }
   if (hb) {
     // phones show only one small '+' (first empty slot on the visible page); page flip only when page 2 is in use or page 1 is full
-    const page = (p) => [0, 1, 2, 3].map((k) => G.skills[p * 4 + k]);
+    const page = (p) => [0, 1, 2, 3, 4].map((k) => G.skills[p * HB_PAGE + k]);
     const p2used = page(1).some((x) => x && !x.empty), p1full = page(0).every((x) => x && !x.empty);
     $('btnPage')?.classList.toggle('hidden', !(p2used || p1full));
     if (!p2used && !p1full && hbPage) hbPage = 0;
-    for (let i = 0; i < 8; i++) $('sk' + i)?.classList.remove('firstempty');
-    for (const p of [0, 1]) { const k = page(p).findIndex((x) => !x || x.empty); if (k >= 0) $('sk' + (p * 4 + k))?.classList.add('firstempty'); }
+    for (let i = 0; i < HOTBAR_N; i++) $('sk' + i)?.classList.remove('firstempty');
+    for (const p of [0, 1]) { const k = page(p).findIndex((x) => !x || x.empty); if (k >= 0) $('sk' + (p * HB_PAGE + k))?.classList.add('firstempty'); }
     setHotbarPage(hbPage);
   }
   const best = (pre) => { for (let i = 4; i >= 1; i--) if (G.count('cons', pre + i)) return pre + i; return pre + 1; };
@@ -757,10 +760,10 @@ function pSkills() {
         <button class="btn pri" data-act="sklearn" data-id="${skSel}" ${can.ok ? '' : 'disabled'}>${r ? (r >= max ? 'Max rank' : `Rank up → ${r + 1}`) : 'Learn'}${can.ok ? ` · 1 ${gi('xp')}` : ''}</button>
         ${!can.ok && can.reason && r < max ? `<span class="soft" style="font-size:12px">${esc(can.reason)}</span>` : ''}
       </div>
-      ${!passive && r ? `<div class="hbpick"><span class="rl">Hotbar</span>${Array.from({ length: 8 }, (_, i) => { const id = s.hotbar?.[i], o = id && (tree.find((x) => x.id === id)); return `<button class="hbs ${i === inBar ? 'on' : ''}" data-act="skbar" data-slot="${i}" data-id="${skSel}" aria-label="Slot ${i + 1}">${o ? skillIconHtml({ ...o, cls }, '') : ''}<b>${i + 1}</b></button>`; }).join('')}${inBar >= 0 ? `<button class="btn sm" data-act="skbar" data-slot="${inBar}" data-id="">Remove</button>` : ''}</div>` : passive ? '<p class="soft" style="font-size:12px;margin:6px 0 0">Passive skills work automatically once learned.</p>' : ''}
+      ${!passive && r ? `<div class="hbpick"><span class="rl">Hotbar</span>${Array.from({ length: HOTBAR_N }, (_, i) => { const id = s.hotbar?.[i], o = id && (tree.find((x) => x.id === id)); return `<button class="hbs ${i === inBar ? 'on' : ''}" data-act="skbar" data-slot="${i}" data-id="${skSel}" aria-label="Slot ${i + 1}">${o ? skillIconHtml({ ...o, cls }, '') : ''}<b>${i + 1}</b></button>`; }).join('')}${inBar >= 0 ? `<button class="btn sm" data-act="skbar" data-slot="${inBar}" data-id="">Remove</button>` : ''}</div>` : passive ? '<p class="soft" style="font-size:12px;margin:6px 0 0">Passive skills work automatically once learned.</p>' : ''}
     </div>`;
   }
-  const set = G.skills?.[8], sets = D.SET_SKILLS[cls];
+  const set = G.skills?.[HOTBAR_N], sets = D.SET_SKILLS[cls];
   setPanel(`${gi('skills')} Skills`, `
     <div class="row" style="margin-bottom:8px"><span class="pill ptsb ${s.skillPoints ? 'has' : ''}">${gi('xp')} ${s.skillPoints || 0} skill point${s.skillPoints === 1 ? '' : 's'}</span><span class="soft" style="font-size:12px">Tap a skill to learn it or put it on your hotbar.</span>${G.skillPointsSpent?.() ? `<button class="btn sm bad" data-act="skreset" style="margin-left:auto">Reset · ${fmt(G.resetSkillsCost())}g</button>` : ''}</div>
     ${det}
@@ -917,7 +920,7 @@ function pSys() {
     <div class="sect">Controls</div>
     <div class="soft" style="font-size:13px">
       <b>Phone:</b> drag anywhere on the left half to move · swipe the right side to turn the camera · pinch to zoom · tap a monster to target it · tap an NPC to walk over and talk.<br>
-      <b>Desktop:</b> WASD move · drag to look · scroll to zoom · Space attack · 1–8 hotbar skills · 9 set skill · Tab next target · Q/E potions · Z auto-play · R mount · F talk/enter · C character · B bag · K skills · L quests · M map.
+      <b>Desktop:</b> WASD move · drag to look · scroll to zoom · Space attack · 1–9, 0 hotbar skills (10 slots) · − (minus) or G set skill · Tab next target · Q/E potions · Z auto-play · R mount · F talk/enter · C character · B bag · K skills · L quests · M map.
     </div>`);
 }
 

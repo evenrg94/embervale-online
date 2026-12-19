@@ -507,11 +507,12 @@ export function gearScore(it) {
 }
 
 export const EMPTY_SKILL = Object.freeze({ id: null, empty: true, name: '', icon: '', mp: 0, cd: 1, locked: true, lvl: 0, desc: '' });
-// Hotbar (8) resolved to skill objects + slot 8 = blue set skill (if a full set is worn).
+// Hotbar (HOTBAR_N = 10) resolved to skill objects + slot HOTBAR_N = blue set skill (if a full set is worn).
+export const HOTBAR_N = 10;
 export function skillsFor(s, stats) {
   const hb = s.hotbar || [];
   const list = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < HOTBAR_N; i++) {
     const id = hb[i];
     if (!id || !SKILL_INDEX[id]) { list.push(EMPTY_SKILL); continue; }
     const rank = s.skills?.[id] || 0;
