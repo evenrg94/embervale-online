@@ -1330,7 +1330,7 @@ function act(a, d) {
     }
     case 'bag2store': { const it = bagIt(); if (!it) return; if (it.type === 'quest') { G.toast('Quest items stay in your bag.'); return; } const j = s.storage.findIndex((b) => !b); if (j < 0) { G.toast('Storage is full.'); return; } s.storage[j] = it; s.bag[+d.i] = null; renderPanel(); return; }
     case 'store2bag': { const it = s.storage[+d.i]; if (!it) return; const j = s.bag.findIndex((b) => !b); if (j < 0) { G.toast('Your bag is full!'); return; } s.bag[j] = it; s.storage[+d.i] = null; renderPanel(); return; }
-    case 'travel': { const cost = Math.max(5, s.level * 4); if (s.gold < cost) return; s.gold -= cost; closePanel(); (G.travel || G.loadZone)(d.z, D.ZONES[d.z].spawn); return; }
+    case 'travel': { const cost = Math.max(5, s.level * 4); if (s.gold < cost) return; const gate = G.zoneReq?.(d.z); if (gate && !gate.ok) { G.toast(`🔒 ${D.ZONES[d.z].name}: ${gate.reason}`); return; } s.gold -= cost; closePanel(); (G.travel || G.loadZone)(d.z, D.ZONES[d.z].spawn); return; }
     case 'sortbag': {
       const order = { gear: 0, cons: 1, quest: 2 }, r = { blue: 0, green: 1, white: 2 };
       const items = s.bag.filter(Boolean).sort((a, b) => order[a.type] - order[b.type] || (r[a.rarity] ?? 3) - (r[b.rarity] ?? 3) || (b.lvl || 0) - (a.lvl || 0) || String(a.key || a.slot).localeCompare(b.key || b.slot));
