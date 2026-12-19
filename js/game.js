@@ -2150,7 +2150,9 @@ function mobDest(keys, onlyZone) {
   for (const [zk, Z] of Object.entries(D.ZONES)) {
     if (onlyZone && zk !== onlyZone) continue;
     (Z.spawns || []).forEach(([k, a, b, n, x, z, r]) => { if (!keys || keys.includes(k)) cands.push({ zone: zk, x, z, r, k, lv: (a + b) / 2 }); });
-    (Z.elites || []).forEach(([k, lv, x, z]) => { if (!keys || keys.includes(k)) cands.push({ zone: zk, x, z, r: 6, k, lv }); });
+    // elite / champion spawns only when the quest names them: "any monster" bounties picked the champion's empty spawn as their
+    // hunting ground (closest level) and auto-quest idled there for good (QA 12-19, Thornwild Bounty at the Colossus spot)
+    (Z.elites || []).forEach(([k, lv, x, z]) => { if (keys && keys.includes(k)) cands.push({ zone: zk, x, z, r: 6, k, lv }); });
     if (Z.kind === 'dungeon') Z.mobs.forEach(([k, a, b, room]) => { if (!keys || keys.includes(k)) { const [x, z, r] = Z.rooms[room]; cands.push({ zone: zk, x, z, r: r - 2.5, k, lv: (a + b) / 2, dung: true }); } });
   }
   if (!cands.length) return null;
