@@ -1452,6 +1452,107 @@ function enrichLegend(style, type, fx, A, X) {
   const n = 8, geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) arr.set([hx + Math.sin(i * 2.3) * 0.16, hy + Math.cos(i * 1.7) * 0.16, Math.cos(i * 2.9) * 0.08], i * 3); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
   X.pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: P[2], map: sparkleSprite(), size: 0.07, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
 }
+// ================= ENHANCEMENT FX (+1..+10): every tier / family has its own glow identity; intensity ramps with the + level =================
+// +1-3 edge glint + faint sheen · +4-6 stronger sheen, lit gems/core, light particles · +7-8 full aura, more particles, pulsing ·
+// +9-10 aura + swing trail (weapons) / ward ripple (shields) + the theme's signature ring; +10 the brightest. Cheap: additive sprites,
+// one Points object per item (≤ 40), all buffers preallocated, no per-frame allocation. quality 'low': glow sprites only.
+const ENH_THEME = {
+  w0: { c: 0xff8a3a, c2: 0xffd080, move: 'rise', tex: 'ember', sig: 'flare' }, // iron: forge-ember sparks
+  w1: { c: 0xe8f2ff, c2: 0xffffff, move: 'flicker', tex: 'star', sig: 'flare' }, // steel: cool white sheen
+  w2: { c: 0xffb040, c2: 0xfff0b0, move: 'drift', tex: 'star', sig: 'flare' }, // brass / amber motes
+  w3: { c: 0xb07aff, c2: 0xe8d8ff, move: 'orbit', tex: 'rune', sig: 'runes' }, // violet rune glyphs
+  w4: { c: 0xff5a1a, c2: 0xffc060, move: 'rise', tex: 'ember', sig: 'flame' }, // lava embers + heat
+  w5: { c: 0xbfe8ff, c2: 0xffffff, move: 'flicker', tex: 'bolt', sig: 'storm' }, // storm arcs
+  w6: { c: 0x3ae0d0, c2: 0xff8ab0, move: 'drift', tex: 'bubble', sig: 'wave' }, // abyssal teal wisps + coral
+  w7: { c: 0xc8a8ff, c2: 0xffffff, move: 'orbit', tex: 'star', sig: 'stars' }, // starfield motes + orbiting ring
+  w8: { c: 0xffd070, c2: 0xff7a2a, move: 'rise', tex: 'ember', sig: 'sun' }, // radiant rays + flame corona
+  green: { c: 0x6aff9a, c2: 0xd8ffb0, move: 'drift', tex: 'leaf', sig: 'leaf' }, // living leaf motes + vine light
+  blue: { c: 0x8ad8ff, c2: 0xd0b8ff, move: 'orbit', tex: 'shard', sig: 'prism', prism: true }, // prismatic crystal refractions
+  raid: { c: 0xff4a1a, c2: 0xffd040, move: 'rise', tex: 'ember', sig: 'dragon' }, // Vyrnax dragonfire
+  colo: { c: 0x7af0e0, c2: 0xffd27a, move: 'drift', tex: 'bubble', sig: 'wave' }, // sea-glass tide spray
+  ultra: { c: 0xbfe8ff, c2: 0xfff4d0, move: 'orbit', tex: 'shard', sig: 'prism', prism: true },
+};
+const ENH_N = [0, 0, 0, 0, 8, 12, 16, 22, 28, 34, 40]; // particles per + level
+const enhTheme = (wstyle, tier) => (wstyle === 'raid' || wstyle === 'colo' ? wstyle : wstyle?.startsWith('ultra_') ? 'ultra' : wstyle === 'blue' ? 'blue' : wstyle === 'green' || wstyle?.startsWith('u_') ? 'green' : 'w' + Math.max(0, Math.min(8, tier | 0)));
+const enhTexC = new Map();
+function enhTex(kind) { // particle + signature textures (64 px canvases, cached)
+  if (enhTexC.has(kind)) return enhTexC.get(kind);
+  const S = kind.startsWith('sig_') ? 128 : 64, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), m = S / 2;
+  x.strokeStyle = x.fillStyle = '#fff'; x.lineCap = 'round'; x.lineJoin = 'round';
+  const soft = (r, a = 1) => { const g = x.createRadialGradient(m, m, 0, m, m, r); g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; };
+  const ring = (r, w) => { x.lineWidth = w; x.beginPath(); x.arc(m, m, r, 0, 7); x.stroke(); };
+  switch (kind) {
+    case 'ember': soft(m, 1); x.beginPath(); x.ellipse(m, m, 6, 12, 0, 0, 7); x.fill(); break;
+    case 'star': soft(m * 0.6, 0.8); x.beginPath(); x.moveTo(m, 2); x.quadraticCurveTo(m + 3, m - 3, S - 2, m); x.quadraticCurveTo(m + 3, m + 3, m, S - 2); x.quadraticCurveTo(m - 3, m + 3, 2, m); x.quadraticCurveTo(m - 3, m - 3, m, 2); x.fill(); break;
+    case 'rune': soft(m * 0.5, 0.6); x.lineWidth = 4; x.beginPath(); x.moveTo(m - 12, m + 14); x.lineTo(m, m - 16); x.lineTo(m + 12, m + 14); x.moveTo(m - 8, m + 2); x.lineTo(m + 8, m + 2); x.stroke(); break;
+    case 'bolt': soft(m * 0.4, 0.7); x.lineWidth = 3; x.beginPath(); x.moveTo(m - 4, 4); x.lineTo(m + 6, m - 4); x.lineTo(m - 6, m + 4); x.lineTo(m + 4, S - 4); x.stroke(); break;
+    case 'bubble': soft(m * 0.5, 0.35); ring(m * 0.6, 4); x.beginPath(); x.arc(m - 8, m - 8, 4, 0, 7); x.fill(); break;
+    case 'leaf': soft(m * 0.5, 0.5); x.beginPath(); x.moveTo(m, 6); x.quadraticCurveTo(m + 18, m, m, S - 6); x.quadraticCurveTo(m - 18, m, m, 6); x.fill(); break;
+    case 'shard': soft(m * 0.6, 0.6); x.beginPath(); x.moveTo(m, 4); x.lineTo(m + 10, m); x.lineTo(m, S - 4); x.lineTo(m - 10, m); x.closePath(); x.fill(); break;
+    case 'sig_flare': soft(m, 0.5); for (let i = 0; i < 4; i++) { x.save(); x.translate(m, m); x.rotate(i * Math.PI / 4); const g = x.createLinearGradient(-m, 0, m, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,0.9)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(-m, -2, S, 4); x.restore(); } break;
+    case 'sig_runes': ring(m * 0.82, 4); ring(m * 0.62, 2); x.lineWidth = 3; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, r = m * 0.72; x.save(); x.translate(m + Math.cos(a) * r, m + Math.sin(a) * r); x.rotate(a); x.beginPath(); x.moveTo(-5, 5); x.lineTo(0, -6); x.lineTo(5, 5); x.stroke(); x.restore(); } break;
+    case 'sig_flame': case 'sig_dragon': { soft(m * 0.7, 0.4); const n = kind === 'sig_dragon' ? 9 : 12; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; x.save(); x.translate(m, m); x.rotate(a); x.beginPath(); x.moveTo(-8, -m * 0.45); x.quadraticCurveTo(-10, -m * 0.75, 0, -m * (kind === 'sig_dragon' ? 0.98 : 0.92)); x.quadraticCurveTo(4, -m * 0.7, 8, -m * 0.45); x.closePath(); x.globalAlpha = 0.85; x.fill(); x.restore(); } x.globalAlpha = 1; break; }
+    case 'sig_storm': x.lineWidth = 3; x.beginPath(); for (let i = 0; i <= 24; i++) { const a = i / 24 * Math.PI * 2, r = m * (0.72 + (i % 2 ? 0.12 : -0.06)); i ? x.lineTo(m + Math.cos(a) * r, m + Math.sin(a) * r) : x.moveTo(m + Math.cos(a) * r, m + Math.sin(a) * r); } x.stroke(); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.3; x.beginPath(); x.moveTo(m + Math.cos(a) * m * 0.8, m + Math.sin(a) * m * 0.8); x.lineTo(m + Math.cos(a + 0.1) * m * 0.92, m + Math.sin(a + 0.1) * m * 0.92); x.lineTo(m + Math.cos(a - 0.05) * m * 0.98, m + Math.sin(a - 0.05) * m * 0.98); x.stroke(); } break;
+    case 'sig_wave': x.lineWidth = 4; for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; x.save(); x.translate(m + Math.cos(a) * m * 0.7, m + Math.sin(a) * m * 0.7); x.rotate(a + Math.PI / 2); x.beginPath(); x.arc(0, 0, 10, Math.PI, 0); x.arc(10, -1, 4, 0, Math.PI, true); x.stroke(); x.restore(); } break;
+    case 'sig_stars': ring(m * 0.78, 2); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, px = m + Math.cos(a) * m * 0.78, py = m + Math.sin(a) * m * 0.78, r = i % 2 ? 6 : 10; x.beginPath(); x.moveTo(px, py - r); x.lineTo(px + r * 0.3, py); x.lineTo(px, py + r); x.lineTo(px - r * 0.3, py); x.closePath(); x.fill(); x.beginPath(); x.moveTo(px - r, py); x.lineTo(px, py + r * 0.3); x.lineTo(px + r, py); x.lineTo(px, py - r * 0.3); x.closePath(); x.fill(); } break;
+    case 'sig_sun': soft(m * 0.55, 0.7); for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, L = i % 2 ? 0.7 : 0.98; x.save(); x.translate(m, m); x.rotate(a); x.beginPath(); x.moveTo(-5, -m * 0.42); x.lineTo(0, -m * L); x.lineTo(5, -m * 0.42); x.closePath(); x.globalAlpha = 0.9; x.fill(); x.restore(); } x.globalAlpha = 1; ring(m * 0.42, 3); break;
+    case 'sig_leaf': for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; x.save(); x.translate(m + Math.cos(a) * m * 0.7, m + Math.sin(a) * m * 0.7); x.rotate(a); x.beginPath(); x.moveTo(0, -12); x.quadraticCurveTo(9, 0, 0, 12); x.quadraticCurveTo(-9, 0, 0, -12); x.fill(); x.restore(); } ring(m * 0.7, 2); break;
+    case 'sig_prism': x.lineWidth = 3; for (const r of [0.85, 0.6]) { x.beginPath(); for (let i = 0; i <= 6; i++) { const a = i / 6 * Math.PI * 2 + (r < 0.7 ? Math.PI / 6 : 0); i ? x.lineTo(m + Math.cos(a) * m * r, m + Math.sin(a) * m * r) : x.moveTo(m + Math.cos(a) * m * r, m + Math.sin(a) * m * r); } x.stroke(); } for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; x.beginPath(); x.moveTo(m + Math.cos(a) * m * 0.6, m + Math.sin(a) * m * 0.6); x.lineTo(m + Math.cos(a) * m * 0.85, m + Math.sin(a) * m * 0.85); x.stroke(); } break;
+    default: soft(m, 1);
+  }
+  const t = new THREE.CanvasTexture(c); enhTexC.set(kind, t); return t;
+}
+const enhSpr = (tex, color, op) => new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: op }));
+const hrand = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+// root: weapon or shield group. a: { c:[x,y,z] centre, len: half length (y), w: half width, tip:[x,y,z] glint spot, core:[x,y,z] gem spot, shield }
+export function addEnhFX(root, theme, plus, a) {
+  plus = Math.max(0, Math.min(10, plus | 0)); if (!plus) return null;
+  const T = ENH_THEME[theme] || ENH_THEME.w1, low = globalThis.__G?.settings?.quality === 'low', p = plus, s = a.shield;
+  const lvl = p >= 9 ? 3 : p >= 7 ? 2 : p >= 4 ? 1 : 0, k = p / 10;
+  const objs = [];
+  // 1 sheen / aura: an elongated soft glow over the blade or behind the shield face
+  const aura = enhSpr(glowSprite(), T.c, [0.22, 0.36, 0.52, 0.72][lvl] + 0.04 * (p % 3)); const aS = [1.0, 1.15, 1.45, 1.75][lvl];
+  aura.scale.set(a.w * 2.6 * aS, a.len * 2.3 * (s ? aS : 0.9 + 0.12 * lvl), 1); aura.position.set(...a.c); if (s) aura.position.z -= 0.06; objs.push(aura);
+  // 2 glint at the tip / boss: twinkle
+  const glint = enhSpr(enhTex('star'), T.c2, 0.4 + 0.05 * p); glint.scale.setScalar((s ? 0.26 : 0.2) + 0.02 * p); glint.position.set(...a.tip); objs.push(glint);
+  // 3 core / gem light (+4)
+  let core = null; if (p >= 4) { core = enhSpr(glowSprite(), T.c2, 0.45 + 0.05 * (p - 4)); core.scale.setScalar(0.18 + 0.025 * p); core.position.set(...a.core); objs.push(core); }
+  // 4 particles (+4), one Points object
+  let pts = null, n = low ? 0 : ENH_N[p];
+  if (n) {
+    const geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    if (T.prism) { const col = new Float32Array(n * 3), P3 = [0x8ad8ff, 0xd0b8ff, 0xffffff, 0x8affd8, 0xffd0f0]; for (let i = 0; i < n; i++) { const cc = new THREE.Color(P3[i % P3.length]); col.set([cc.r, cc.g, cc.b], i * 3); } geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
+    pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: T.prism ? 0xffffff : T.c, vertexColors: !!T.prism, map: enhTex(T.tex), size: (T.tex === 'leaf' || T.tex === 'rune' ? 0.11 : 0.08) * (1 + 0.04 * p), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9 }));
+    pts.frustumCulled = false; objs.push(pts);
+  }
+  // 5 signature ring (+9) and the shield ward ripple
+  let sig = null, ward = null;
+  if (p >= 9 && !low) { sig = enhSpr(enhTex('sig_' + T.sig), T.c, p >= 10 ? 0.95 : 0.7); sig.scale.setScalar((s ? 1.05 : Math.max(0.9, a.w * 6)) * (p >= 10 ? 1.25 : 1)); sig.position.set(...(s ? [a.c[0], a.c[1], a.c[2] + 0.12] : [a.c[0], a.c[1] + a.len * 0.35, a.c[2] - 0.08])); objs.push(sig);
+    if (s) { ward = enhSpr(enhTex('sig_' + T.sig), T.c2, 0.6); ward.position.set(a.c[0], a.c[1], a.c[2] + 0.1); objs.push(ward); } }
+  if (s) { aura.material.opacity *= 0.45; glint.material.opacity *= 0.7; if (core) { core.material.opacity *= 0.5; core.scale.multiplyScalar(0.6); } } // shields: keep the face readable under the glow
+  for (const o of objs) { o.renderOrder = 3; o.raycast = () => {}; root.add(o); }
+  const base = objs.map((o) => o.material.opacity), sigOp = s ? 0.6 : 1, cx = a.c[0], cy = a.c[1], cz = a.c[2], L = a.len, W = a.w;
+  let last = -1;
+  const update = (t) => {
+    if (t === last) return; last = t; const pulse = lvl >= 2 ? 0.78 + 0.22 * Math.sin(t * (p >= 9 ? 5 : 3.2)) : 1;
+    aura.material.opacity = base[0] * pulse; glint.material.opacity = base[1] * (0.55 + 0.45 * Math.abs(Math.sin(t * 2.3 + cx))); glint.material.rotation = t * 0.8;
+    if (core) core.material.opacity = base[2] * (0.75 + 0.25 * Math.sin(t * 4.1));
+    if (sig) { sig.material.rotation = t * (T.sig === 'sun' || T.sig === 'flame' || T.sig === 'dragon' ? 0.6 : -0.9); sig.material.opacity = sigOp * (p >= 10 ? 0.95 : 0.7) * (0.75 + 0.25 * Math.sin(t * 2.6)); }
+    if (ward) { const f = (t * 0.7) % 1; ward.scale.setScalar(0.5 + f * 0.9); ward.material.opacity = 0.5 * (1 - f); }
+    if (pts) { const A = pts.geometry.attributes.position, r = A.array, mv = T.move;
+      for (let i = 0; i < n; i++) { const h1 = hrand(i, 1), h2 = hrand(i, 2), h3 = hrand(i, 3), ph = (t * (0.35 + h1 * 0.5) + h2) % 1; let x, y, z;
+        if (mv === 'rise') { x = cx + (h3 - 0.5) * W * 1.8 + Math.sin(t * 3 + i) * 0.02; y = cy - L + ph * L * 2.4; z = cz + (h1 - 0.5) * W; }
+        else if (mv === 'orbit') { const an = t * (0.8 + h1) + h2 * 6.283, rr = W * (1.1 + h3 * 0.9); x = cx + Math.cos(an) * rr; y = cy + (h3 * 2 - 1) * L * 0.9 + Math.sin(t + i) * 0.03; z = cz + Math.sin(an) * rr; }
+        else if (mv === 'flicker') { const j = Math.floor(t * 7 + h1 * 9); x = cx + (hrand(i + j, 4) - 0.5) * W * 2.2; y = cy + (hrand(i + j, 5) * 2 - 1) * L; z = cz + (hrand(i + j, 6) - 0.5) * W * 0.6; }
+        else { x = cx + (h3 - 0.5) * W * 2 + Math.sin(t * 1.7 + i * 1.3) * W * 0.4; y = cy - L * 0.8 + ph * L * 2.2; z = cz + Math.cos(t * 1.3 + i) * W * 0.5; } // drift
+        r[i * 3] = x; r[i * 3 + 1] = y; r[i * 3 + 2] = z; }
+      A.needsUpdate = true; pts.material.opacity = 0.9 * pulse; }
+  };
+  glint.onBeforeRender = () => update(Math.round(performance.now() / 16) * 0.016);
+  update(0.5);
+  root.userData.enhFx = { update, theme, plus };
+  return { update, color: T.c };
+}
 // ---------- ENHANCEMENT GLOW (+level reward; thresholds are a small table, effects are cheap) ----------
 // edge = additive fringe behind the blade (1 draw), aura = halo sprite, trail = swing ribbon (tick-updated, 1 draw), spark = sparkle points
 const ENH_FX = [{ at: 9, edge: 0.75, aura: 0.85, auraS: 1.25, trail: true }, { at: 7, edge: 0.55, aura: 0.55, auraS: 0.9 }, { at: 5, edge: 0.4 }];
@@ -2014,9 +2115,15 @@ function shieldFaceTex(kind, base, emblem, trim) {
 }
 // buildShield(K, parent, spec, ctx): spec {tier, rarity, unique|boss, model}; ctx {trimC, topC, darkLeather, style}
 // standalone shield (icons, previews, drops on the ground): spec = look.gear.offhand, cls 'fighter'|'cleric'
+function shieldEnh(g, spec) { // shield + level: rim/face aura, boss + emblem glow, ward ripple at +9/+10, themed like the weapons
+  const p = Math.min(10, spec?.plus | 0); if (!p) return;
+  const rar = spec.rarity || 'white', th = rar === 'orange' ? (spec.colo || /^colo/.test(spec.nkey || '') || (spec.lvl || 0) > 40 ? 'colo' : 'raid') : rar === 'blue' ? (spec.model ? 'ultra' : 'blue') : rar === 'green' ? 'green' : 'w' + Math.max(0, Math.min(8, spec.tier ?? 1));
+  addEnhFX(g, th, p, { c: [0, 0, 0.02], len: 0.48, w: 0.36, tip: [0, 0.3, 0.1], core: [0, 0, 0.13], shield: true });
+}
 export function buildShieldModel(spec, cls = 'fighter', trimC = 0xf2c040) {
   const g = new THREE.Group(), K = new Kit(); const h = buildShield(K, g, spec || {}, { trimC, topC: 0x8a2a2a, darkLeather: tmat(leatherTex(0x3a2416, 0)), style: cls }); K.bake();
   if (h) { const hs = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: h[4], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 })); hs.position.set(h[0], h[1], h[2]); hs.scale.setScalar(h[3]); g.add(hs); }
+  shieldEnh(g, spec);
   return g;
 }
 // ---------- glTF heroes: the same procedural weapons/shields, built standalone and framed for the rig sockets ----------
@@ -2029,7 +2136,7 @@ export function glbWeaponParts(look = {}) {
   const out = [];
   if (!look.weapon) return out;
   const WT2 = look.wtype || look.gear?.weapon?.wtype, wkind = ['greatsword', 'greataxe', 'hammer', 'crossbow', 'wand'].includes(WT2) ? WT2 : look.weapon;
-  const spec = look.gear?.weapon || null, w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, undefined, spec);
+  const spec = look.gear?.weapon || null, w = buildWeapon(wkind, look.weaponColor, spec ? null : look.weaponGlow, look.weaponTier, undefined, spec);
   const [s, gy, rot] = look.__wframe?.[wkind] || GLB_WFRAME[wkind] || GLB_WFRAME.sword, r = new THREE.Group(); r.name = 'procWeapon'; if (rot) r.rotation.set(rot[0], rot[1], rot[2]); // rot: idle carry angle in the socket frame
   if (wkind === 'bow') { w.rotation.y = -Math.PI / 2; w.position.set(0, -gy * s, -0.06 * s); }
   else { w.rotation.y = Math.PI / 2; w.position.y = -(wkind === 'staff' && !w.userData.qb ? 0.75 : gy) * s; } // legacy (non-QB) staffs are gripped higher up the shaft
@@ -2286,10 +2393,11 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     halo.position.set(type === 'bow' ? -0.1 : 0, fx.y0 + fx.len * (type === 'staff' ? 0.5 : 0.55), 0); halo.scale.setScalar(type === 'staff' ? 0.7 : 0.45); g.add(halo); g.userData.halo = halo;
   }
   // enhancement glow (+5 edge fringe, +7 aura, +9 bright aura + swing trail), coloured by rarity
-  const plus = spec?.plus | 0, EF = ENH_FX.find((e) => plus >= e.at), ec = RARITY_GLOW[spec?.rarity] ?? styleGlow(g.userData.style) ?? 0xdfeaff; let trail = null;
-  if (EF) {
+  const plus = Math.min(10, spec?.plus | 0), eth = enhTheme(wstyle, tier), lowQ = globalThis.__G?.settings?.quality === 'low';
+  const EF = plus ? { edge: fx.outline ? 0.1 + plus * 0.06 : 0, trail: plus >= 9 && !lowQ } : null, ec = (ENH_THEME[eth] || ENH_THEME.w1).c; let trail = null;
+  if (EF) { const bx = type === 'bow' ? -0.08 : 0, h = fx.halo; addEnhFX(g, eth, plus, { c: [bx, fx.y0 + fx.len * 0.5, 0], len: fx.len * 0.55, w: Math.max(0.08, fx.r || 0.1), tip: [bx, fx.y0 + fx.len * (type === 'bow' ? 0.5 : 0.95), 0.03], core: h ? [h[0], h[1], (h[2] || 0) + 0.04] : [bx, fx.y0 + fx.len * 0.5, 0.04] });
     if (EF.edge && fx.outline) { const P = fx.outline, ge = shapeGeo(`sqE${tier}${org ? 'g' : ''}`, (q) => { q.moveTo(P[0][0], P[0][1]); for (const p of P.slice(1)) q.lineTo(p[0], p[1]); q.closePath(); }, 0.01, 0, 2); const em = new THREE.Mesh(ge, new THREE.MeshBasicMaterial({ color: ec, transparent: true, opacity: EF.edge, blending: THREE.AdditiveBlending, depthWrite: false })); em.position.set(0, fx.by - 0.03, -0.03); em.scale.set((fx.sx || fx.scale) * 1.22, fx.scale * 1.06, 1); em.renderOrder = 2; g.add(em); }
-    if (EF.aura) { const s2 = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: ec, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: EF.aura })); s2.position.set(type === 'bow' ? -0.1 : 0, fx.y0 + fx.len * 0.5, 0); s2.scale.set(EF.auraS * 0.7, EF.auraS * (0.5 + fx.len * 0.9), 1); g.add(s2); if (!g.userData.halo) g.userData.halo = s2; }
+    if (false) { const s2 = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: ec, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: EF.aura })); s2.position.set(type === 'bow' ? -0.1 : 0, fx.y0 + fx.len * 0.5, 0); s2.scale.set(EF.auraS * 0.7, EF.auraS * (0.5 + fx.len * 0.9), 1); g.add(s2); if (!g.userData.halo) g.userData.halo = s2; }
     if (EF.trail) { const N = 12, geo = new THREE.BufferGeometry(), pos = new Float32Array(N * 2 * 3), al = new Float32Array(N * 2 * 4); for (let i = 0; i < N; i++) for (let k = 0; k < 2; k++) { const c = new THREE.Color(ec), a = Math.pow(1 - i / N, 1.5) * (k ? 0.6 : 0.0); al.set([c.r * a, c.g * a, c.b * a, 1], (i * 2 + k) * 4); }
       const idx = []; for (let i = 0; i < N - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); geo.setIndex(idx); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(al, 4));
       trail = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); trail.frustumCulled = false; g.add(trail);
@@ -3283,8 +3391,9 @@ export function buildHumanoid(look) {
   const wpose = POSE_TYPES.includes(WT2) ? WT2 : wkind;
   if (look.weapon) {
     const wspec = look.gear?.weapon || null;
-    const w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, look.monster ? undefined : K, wspec);
-    const wst = w.userData.style, autoGlow = !look.weaponGlow && (wst === 'raid' ? 0xff7a2a : wst === 'colo' ? 0xffc84a : wst?.startsWith('ultra_') || wst === 'blue' ? 0x8ad8ff : null);
+    const wGlow = wspec ? null : look.weaponGlow; // gear-driven looks: enhancement FX come from spec.plus (addEnhFX), not the old tint
+    const w = buildWeapon(wkind, look.weaponColor, wGlow, look.weaponTier, look.monster ? undefined : K, wspec);
+    const wst = w.userData.style, autoGlow = !wGlow && !(wspec?.plus > 0) && (wst === 'raid' ? 0xff7a2a : wst === 'colo' ? 0xffc84a : wst?.startsWith('ultra_') || wst === 'blue' ? 0x8ad8ff : null);
     const hs = !look.monster && hero ? HAND_SCALE[wpose] || 1 : 1; if (Array.isArray(hs)) w.scale.set(hs[0], hs[1], hs[0]); else if (hs !== 1) w.scale.setScalar(hs); // readable in-hand size (support classes)
     w.userData.gy = wkind === 'bow' ? 0.45 : wpose === 'hammer' ? -0.32 : 0; w.userData.gx = wkind === 'bow' ? -0.06 : 0; // grip point: bow riser (arrow shelf side), hammer choked up near the pommel
     if (wkind === 'bow') { w.rotation.set(0, Math.PI / 2, 0); parts.foreL.add(w); w.position.set(0, -0.33, 0.05); parts.wType = 'bow'; }
@@ -3312,10 +3421,10 @@ export function buildHumanoid(look) {
         const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: look.weaponGlow || (wd ? 0xd89aff : 0xb8e0ff), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: wd ? 0.75 : 0.25 }));
         fl.position.set(f.halo ? f.halo[0] : 0, wd ? Math.max(ty, HAFT_LEN.wand - 0.1) : ty, f.halo ? f.halo[2] : 0); fl.scale.setScalar(wd ? 0.32 : 0.5); w.add(fl); parts.flare = fl; parts.flareBase = wd ? 0.75 : 0.25; parts.flareS = wd ? 0.32 : 0.5;
       } }
-    if (look.weaponGlow || autoGlow) {
+    if (wGlow || autoGlow) {
       const hot = wst === 'raid' || wst === 'colo', n = hot ? 24 : wst?.startsWith('ultra_') || wst === 'blue' ? 12 : 26, geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3);
       geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: look.weaponGlow || autoGlow, map: hot ? glowSprite() : sparkleSprite(), size: hot ? 0.18 : 0.3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: wGlow || autoGlow, map: hot ? glowSprite() : sparkleSprite(), size: hot ? 0.18 : 0.3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       pts.userData.seed = Math.random() * 10; pts.userData.fx = w.userData.fx; pts.frustumCulled = false; w.add(pts); parts.fx = pts;
     }
   }
@@ -3326,7 +3435,7 @@ export function buildHumanoid(look) {
     const sh = new THREE.Group();
     const shHalo = buildShield(K, sh, offSpec, { trimC, topC, darkLeather, style });
     if (shHalo) { const hs = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: shHalo[4], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 })); hs.position.set(shHalo[0], shHalo[1], shHalo[2]); hs.scale.setScalar(shHalo[3]); sh.add(hs); }
-    sh.position.set(-0.11, -0.2, 0.0); sh.rotation.y = -Math.PI / 2; sh.scale.setScalar(0.85 * (style === 'cleric' ? HAND_SCALE.shield : 1)); parts.foreL.add(sh); parts.shield = sh;
+    shieldEnh(sh, offSpec); sh.position.set(-0.11, -0.2, 0.0); sh.rotation.y = -Math.PI / 2; sh.scale.setScalar(0.85 * (style === 'cleric' ? HAND_SCALE.shield : 1)); parts.foreL.add(sh); parts.shield = sh;
   }
   // ---- class promotions (look.promo 1/2): cosmetic identity layered over gear ----
   const P2_COLORS = { warlord: 0xff6a3a, bastion: 0x6aa8ff, templar: 0xffc84a, sanctifier: 0x9affc8, windrunner: 0x9affe0, deadeye: 0xffd27a, archmage: 0xff8a3a, voidcaller: 0xb06aff };
