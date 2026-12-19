@@ -1536,7 +1536,7 @@ function playerDie(src) {
   if (src?.kind === 'rival') track('pvp', { won: false, rival: src.name, lvl: s.level });
   if (G.Z.pvp && PVPM) { PVPM.deaths++; endMatch('death'); }
   $('deathMsg').textContent = msg;
-  $('btnRespawn').textContent = G.Z.pvp || G.Z.kind === 'raid' ? 'Respawn at camp' : 'Return to Thornwick'; // raids (Caldera camp, Colosseum antechamber) wrap G.respawn
+  $('btnRespawn').textContent = G.Z.pvp || G.Z.kind === 'raid' ? 'Respawn at camp' : `Return to ${D.ZONES[respawnTown()].name}`; // raids (Caldera camp, Colosseum antechamber) wrap G.respawn
   setTimeout(() => $('death').classList.remove('hidden'), 1200);
   G.ents.forEach((e) => { if (e.target === 'player') dropAggro(e); });
 }
@@ -1545,8 +1545,10 @@ G.respawn = () => {
   const p = G.p; p.dead = false; G.buffs = [];
   p.hp = Math.round(p.maxHp * 0.6); p.mp = Math.round(p.maxMp * 0.6);
   if (G.Z.pvp) { p.pos.set(G.Z.spawn[0], groundY(...G.Z.spawn), G.Z.spawn[1]); }
-  else G.travel('town', D.ZONES.town.spawn);
+  else { const t = respawnTown(); G.travel(t, D.ZONES[t].spawn); }
 };
+// owner (12-19): deaths in the expansion's zones respawn in Solspire (once discovered) instead of the long trip back to Thornwick
+function respawnTown() { return G.Z?.exp && D.ZONES.solspire && (G.s.discovered || []).includes('solspire') ? 'solspire' : 'town'; }
 
 // ---- player attacks / skills ----
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
