@@ -1078,7 +1078,8 @@ function pNpc() {
   const id = panelArg, N = D.NPCS[id], s = G.s;
   const tabs = [];
   const sv = N.services;
-  if (sv.includes('quests')) tabs.push(['quests', `${gi('quests')} Quests`]);
+  const qsv = sv.includes('quests') || npcHasQuestStuff(id); // owner (12-19): any NPC who gives or takes a quest shows the Quests tab (Brom, Ilsa had none)
+  if (qsv) tabs.push(['quests', `${gi('quests')} Quests`]);
   if (sv.includes('heal')) tabs.push(['heal', `${gi('heal')} Heal`]);
   if (sv.includes('potions')) tabs.push(['potions', `${ii({ type: 'cons', key: 'hp2' })} Potions`]);
   if (sv.includes('gear')) tabs.push(['gear', `${ii({ type: 'gear', slot: 'weapon', cls: s.cls, lvl: 8, rarity: 'white' })} Buy gear`]);
@@ -1090,7 +1091,7 @@ function pNpc() {
   if (sv.includes('travel')) tabs.push(['travel', `${gi('travel')} Travel`]);
   if (sv.includes('xplock') || (G.toggleXpLock && id === (D.XPLOCK_NPC || 'chronicler'))) tabs.push(['xplock', `🔒 Experience`]);
   if (sv.includes('honor')) tabs.push(['honor', `${gi('honor')} Honor shop`]);
-  if (!panelTab || !tabs.some((t) => t[0] === panelTab)) panelTab = (sv.includes('quests') && npcHasQuestStuff(id)) ? 'quests' : tabs[0][0];
+  if (!panelTab || !tabs.some((t) => t[0] === panelTab)) panelTab = (qsv && npcHasQuestStuff(id)) ? 'quests' : tabs[0][0];
   G.npcSells = true;
   const por = npcPortrait(id);
   const head = `<div class="npcdlg"><div class="npor"><div class="nring">${por ? `<img src="${por}" alt="">` : glyph('quests')}</div><div class="nplate">${esc(N.name)}<small>${esc(N.title)}</small></div></div><div class="nsay"><p>${esc(N.greet)}</p></div></div><div class="row" style="margin-bottom:8px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span>${panelTab === 'honor' ? `<span class="pill" style="color:#ff9a8a">${gi('honor')} ${fmt(s.honor)} Honor</span>` : ''}${panelTab === 'enhance' ? `<span class="pill">${ii({ type: 'cons', key: 'shard' })} ${G.count('cons', 'shard')} Forge Shards</span>` : ''}</div>`;

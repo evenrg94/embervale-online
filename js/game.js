@@ -1436,6 +1436,7 @@ function rollLootInner(e) {
     return;
   }
   if (r() < 0.05) giveLoot(mkCons((Math.random() < 0.6 ? 'hp' : 'mp') + potTier, 1));
+  if (G.Z?.exp && Math.random() < knobOr('recall2Drop', 0.02) * (e.def.elite ? 5 : 1)) giveLoot(mkCons('recall2', 1)); // owner (12-19): Solspire Return Scrolls drop in the expansion (2%, elites 10%)
   if (e.def.elite || r() < (dung ? 0.14 : 0.06)) giveLoot(mkCons('shard', e.def.elite ? 3 : 1));
   if (e.def.champion) { // world champion: elite loot x2 + a good chance at the newest dungeon set + reroll stones
     giveLoot(mkCons('shard', randi(5, 8))); if (Math.random() < 0.5 * knob('dropMult')) giveLoot(mkCons('reroll', 1));
@@ -1536,7 +1537,7 @@ function playerDie(src) {
   if (src?.kind === 'rival') track('pvp', { won: false, rival: src.name, lvl: s.level });
   if (G.Z.pvp && PVPM) { PVPM.deaths++; endMatch('death'); }
   $('deathMsg').textContent = msg;
-  $('btnRespawn').textContent = G.Z.pvp || G.Z.kind === 'raid' ? 'Respawn at camp' : `Return to ${D.ZONES[respawnTown()].name}`; // raids (Caldera camp, Colosseum antechamber) wrap G.respawn
+  $('btnRespawn').textContent = G.Z.pvp || G.Z.kind === 'raid' ? 'Respawn at camp' : respawnSpot().label; // raids (Caldera camp, Colosseum antechamber) wrap G.respawn
   setTimeout(() => $('death').classList.remove('hidden'), 1200);
   G.ents.forEach((e) => { if (e.target === 'player') dropAggro(e); });
 }
@@ -1545,10 +1546,23 @@ G.respawn = () => {
   const p = G.p; p.dead = false; G.buffs = [];
   p.hp = Math.round(p.maxHp * 0.6); p.mp = Math.round(p.maxMp * 0.6);
   if (G.Z.pvp) { p.pos.set(G.Z.spawn[0], groundY(...G.Z.spawn), G.Z.spawn[1]); }
-  else { const t = respawnTown(); G.travel(t, D.ZONES[t].spawn); }
+  else { const r = respawnSpot(); G.travel(r.zone, r.pos); }
 };
-// owner (12-19): deaths in the expansion's zones respawn in Solspire (once discovered) instead of the long trip back to Thornwick
-function respawnTown() { return G.Z?.exp && D.ZONES.solspire && (G.s.discovered || []).includes('solspire') ? 'solspire' : 'town'; }
+// owner (12-19): respawn at the nearest camp instead of Thornwick: field zones -> the zone's camp (nearest friendly NPC, else the
+// zone entrance); dungeons -> the entrance; towns -> the town. The zone reloads, so nothing is still chasing you.
+function respawnSpot() {
+  const Z = G.Z, k = G.s.zone;
+  if (Z && (Z.kind === 'field' || Z.kind === 'dungeon') && Z.spawn) {
+    let pos = Z.spawn, label = Z.kind === 'dungeon' ? 'Respawn at the entrance' : 'Respawn at camp';
+    if (Z.kind === 'field' && Z.npcs?.length) { const p = G.p.pos; let best = null, bd = 1e18;
+      for (const n of Z.npcs) { const d = (n.x - p.x) ** 2 + (n.z - p.z) ** 2; if (d < bd) { bd = d; best = n; } }
+      if (best) pos = [best.x + 3, best.z + 3]; }
+    return { zone: k, pos, label };
+  }
+  if (Z && Z.kind === 'town') return { zone: k, pos: Z.spawn, label: `Return to ${Z.name}` };
+  const t = Z?.exp && D.ZONES.solspire && (G.s.discovered || []).includes('solspire') ? 'solspire' : 'town';
+  return { zone: t, pos: D.ZONES[t].spawn, label: `Return to ${D.ZONES[t].name}` };
+}
 
 // ---- player attacks / skills ----
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
