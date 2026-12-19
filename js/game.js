@@ -930,8 +930,8 @@ G.xpLockCost = () => D.xpLockFee(G.s?.level || 1);
 G.xpLocked = () => !!G.s?.xpLocked;
 G.toggleXpLock = () => {
   const s = G.s; if (!s) return { ok: false, reason: 'No hero' };
-  const near = G.ents.some((e) => e.kind === 'npc' && e.id === D.XPLOCK_NPC && dist2(e.pos, G.p.pos) < 8);
-  if (!near && !G._xpLockAnywhere) return { ok: false, reason: 'Visit the Chronicler in Thornwick.' };
+  const near = G.ents.some((e) => e.kind === 'npc' && (e.id === D.XPLOCK_NPC || D.NPCS[e.id]?.services?.includes('xplock')) && dist2(e.pos, G.p.pos) < 8); // any Chronicler (Thornwick, Tamsin in Solspire)
+  if (!near && !G._xpLockAnywhere) return { ok: false, reason: 'Visit a Chronicler (Thornwick or Solspire).' };
   if (s.xpLocked) { s.xpLocked = false; G.toast('🔓 Experience unlocked'); track('xplock', { on: false, lvl: s.level }); }
   else {
     const fee = G.xpLockCost(); if (s.gold < fee) return { ok: false, reason: `Not enough gold (${fee}g)` };
