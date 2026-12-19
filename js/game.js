@@ -607,7 +607,7 @@ function migrateChar(s) {
   if (s.promo == null) { s.promo = s.level > D.PROMO_CAP_LVL ? 1 : 0; if (s.promo) s.promoPath = D.PROMOTIONS[s.cls][0].key; } // heroes past the cap before promotions existed keep going
   if (s.promo === 1 && s.level > D.PROMO_CAP_LVLS[1]) { s.promo = 2; s.promoPath2 = D.PROMO2[s.cls].paths[0].key; } // (dev) heroes past Lv 50 before the second promotion existed: first path
   if (s.promo >= 2 && !D.promo2Path(s.cls, s.promoPath2)) s.promoPath2 = D.PROMO2[s.cls].paths[0].key;
-  for (const id of Object.keys(s.skills || {})) { const d = skillDef(id); if (d?.path && d.path !== s.promoPath2) { s.skillPoints = (s.skillPoints || 0) + s.skills[id]; delete s.skills[id]; } } // never keep the other path's skills
+  for (const id of Object.keys(s.skills || {})) { const d = skillDef(id); if (!d || (d.path && d.path !== s.promoPath2)) { s.skillPoints = (s.skillPoints || 0) + s.skills[id]; delete s.skills[id]; } } // never keep the other path's skills, nor skills that no longer exist (points refunded)
   if (!Array.isArray(s.hotbar)) s.hotbar = Array(8).fill(null);
   while (s.hotbar.length < 8) s.hotbar.push(null);
   s.hotbar = s.hotbar.slice(0, 8).map((id) => (id && s.skills[id] && skillDef(id) ? id : null));
