@@ -1135,7 +1135,7 @@ function tPotions() {
   const s = G.s;
   const keys = Object.keys(D.CONSUMABLES).filter((k) => D.CONSUMABLES[k].price && D.CONSUMABLES[k].lvl <= s.level + 2);
   return `<div class="list">${keys.map((k) => { const c = D.CONSUMABLES[k]; return `<div class="li"><div class="ic slot">${ico({ type: 'cons', key: k })}</div><div class="tx"><b style="color:${c.color || 'inherit'}">${esc(c.name)}</b><small>${c.hp ? `+${c.hp} HP` : c.mp ? `+${c.mp} MP` : esc(c.desc)} · ${c.price}g each${c.lvl > s.level ? ` · <span class="down">Lv ${c.lvl}</span>` : ''} · you have ${G.count('cons', k)}</small></div>
-    <div class="row" style="flex-wrap:nowrap">${[1, 5, 20].map((n) => `<button class="btn sm" data-act="buypot" data-k="${k}" data-n="${n}" ${s.gold >= c.price * n ? '' : 'disabled'}>×${n}</button>`).join('')}</div></div>`; }).join('')}</div>`;
+    <div class="row" style="flex-wrap:nowrap">${[1, 5, 20].map((n) => `<button class="btn sm" data-act="buypot" data-k="${k}" data-n="${n}" ${s.gold >= c.price * n && !(D.isPotion(k) && (+(s.pouch?.[k]) || 0) + n > D.POTION_CAP) ? '' : 'disabled'}>×${n}</button>`).join('')}</div></div>`; }).join('')}</div>`;
 }
 function stockFor(kind) {
   const s = G.s, key = kind + s.level + s.cls;
@@ -1305,7 +1305,7 @@ function act(a, d) {
       else { if (s.gold < o.price) return; if (!G.addItem(o.it)) return; s.gold -= o.price; const list = stockFor(o.list); list.splice(list.indexOf(o.it), 1); }
       G.toast(`Bought ${itemName(o.it)}`); sub = null; renderPanel(); return;
     }
-    case 'buypot': { const c = D.CONSUMABLES[d.k], n = +d.n; if (s.gold < c.price * n) return; if (!G.addItem(mkCons(d.k, n))) return; s.gold -= c.price * n; G.toast(`Bought ${n}× ${c.name}`); renderPanel(); return; }
+    case 'buypot': { const c = D.CONSUMABLES[d.k], n = +d.n; if (s.gold < c.price * n) return; if (D.isPotion(d.k) && (+(s.pouch?.[d.k]) || 0) + n > D.POTION_CAP) { G.toast(`Your pouch holds up to ${D.POTION_CAP} of each potion.`); return; } if (!G.addItem(mkCons(d.k, n))) return; s.gold -= c.price * n; G.toast(`Bought ${n}× ${c.name}`); renderPanel(); return; }
     case 'selljunk': { let g = 0; s.bag.forEach((it, i) => { if (it && it.type === 'gear' && it.rarity === 'white') { g += itemValue(it); s.bag[i] = null; } }); s.gold += g; G.toast(`Sold for ${fmt(g)}g`); renderPanel(); return; }
     case 'heal': G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp; G.toast('You feel restored.'); renderPanel(); return;
     case 'accept': G.acceptQuest(d.id); renderPanel(); return;

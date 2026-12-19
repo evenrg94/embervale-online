@@ -521,11 +521,14 @@ export const CONSUMABLES = {
   shard: { name: 'Forge Shard', icon: '🔶', price: 0, sell: 6, mat: true, desc: 'Used by the Blacksmith to enhance gear.' },
   reroll: { name: 'Re-roll Stone', icon: '🔷', price: 0, sell: 0, mat: true, desc: 'Re-rolls the primary stats of a piece of gear (new stats, same count). Each item can be re-rolled up to 10 times. From elites, dungeon bosses and Vyrnax.' },
   recall: { name: 'Hearthstone Scroll', icon: '📜', price: 25, lvl: 1, recall: true, desc: 'Return to Thornwick.' },
+  recall2: { name: 'Solspire Return Scroll', icon: '📜', price: 60, lvl: 36, recall: 'solspire', color: '#ffd86a', desc: 'Return to Solspire, the expansion town. Works once you have reached Solspire.' },
 };
 
 // Pouch (owner 12-18): potions, Forge Shards and Re-roll Stones live in the pouch (hero.pouch = {key: qty}) and take no bag space.
 export const POUCH_KEYS = ['hp1', 'hp2', 'hp3', 'hp4', 'mp1', 'mp2', 'mp3', 'mp4', 'shard', 'reroll'];
 export const inPouch = (key) => POUCH_KEYS.includes(key);
+export const POTION_CAP = 999; // owner (12-19): max of each potion in the pouch (shards/re-roll stones uncapped)
+export const isPotion = (key) => /^(hp|mp)\d$/.test(key);
 
 // Quest items (go in bag, no value)
 export const QUEST_ITEMS = {

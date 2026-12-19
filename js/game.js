@@ -89,7 +89,13 @@ G.newChar = newChar;
 // ================= BAG =================
 G.addItem = (it, silent) => {
   const s = G.s;
-  if (it.type === 'cons' && D.inPouch(it.key)) { const P = (s.pouch ||= {}); P[it.key] = (+P[it.key] || 0) + (+it.qty || 1); return true; }
+  if (it.type === 'cons' && D.inPouch(it.key)) {
+    const P = (s.pouch ||= {}), have = +P[it.key] || 0, q = +it.qty || 1;
+    const room = D.isPotion(it.key) ? Math.max(0, D.POTION_CAP - have) : Infinity, take = Math.min(q, room);
+    if (take > 0) P[it.key] = have + take;
+    if (take < q) { it.qty = q - take; if (!silent) G.toast(`Pouch is full: ${D.POTION_CAP} ${D.CONSUMABLES[it.key]?.name || 'potions'} max`); return false; }
+    return true;
+  }
   if (it.type !== 'gear') {
     const ex = s.bag.find((b) => b && b.type === it.type && b.key === it.key && b.qty < 999);
     if (ex) { ex.qty += it.qty; return true; }
@@ -1748,7 +1754,13 @@ G.useItem = (key) => {
   const c = D.CONSUMABLES[key], p = G.p;
   if (c.mat) return;
   if (c.lvl > G.s.level) { G.toast(`Requires level ${c.lvl}`); return; }
-  if (c.recall) { if (G.s.zone === 'town') { G.toast('You are already in Thornwick.'); return; } G.removeItems('cons', key, 1); G.toast('The scroll crumbles to ash…'); G.after(0.8, () => G.travel('town', D.ZONES.town.spawn)); UI.bagChanged(); return; }
+  if (c.recall) {
+    const to = c.recall === true ? 'town' : c.recall, Z = D.ZONES[to];
+    if (!Z) return;
+    if (to !== 'town' && !(G.s.discovered || []).includes(to)) { G.toast(`You have to reach ${Z.name} on foot once before this scroll can take you there.`); return; }
+    if (G.s.zone === to) { G.toast(`You are already in ${Z.name}.`); return; }
+    G.removeItems('cons', key, 1); G.toast('The scroll crumbles to ash…'); G.after(0.8, () => G.travel(to, Z.spawn)); UI.bagChanged(); return;
+  }
   if (G.potCd > now()) return;
   G.potCd = now() + (G.Z?.pvp ? knobOr('pvpPotCd', 8) : 1); // v0.15: PvP potion cooldown
   G.removeItems('cons', key, 1);
@@ -3128,6 +3140,7 @@ function questThink(dt) {
     if (AP.fightBack && G.target && hostile(G.target) && G.target.target === 'player') return;
     // long trips back to town: use a Hearthstone Scroll if we have one
     if (T.zone === 'town' && s.zone !== 'town' && hops(s.zone, 'town') >= 2 && G.count('cons', 'recall') > 0) { G.useItem('recall'); AP.qt = 3; return; }
+    if (T.zone === 'solspire' && s.zone !== 'solspire' && (s.discovered || []).includes('solspire') && hops(s.zone, 'solspire') >= 2 && G.count('cons', 'recall2') > 0) { G.useItem('recall2'); AP.qt = 3; return; }
     G.autoWalkTo({ zone: T.zone, x: T.x, z: T.z, npc: T.npc, stopR: T.npc ? undefined : Math.max(2, T.r * 0.5), label: T.step, quiet: true, noOpen: true, aq: T.key });
     AP.step = T.step.startsWith('Hunting') || T.hunt ? `Walking to ${T.step.replace(/^\w+ /, '')}` : T.npc ? `Walking to ${D.NPCS[T.npc].name}` : T.step;
     return;
