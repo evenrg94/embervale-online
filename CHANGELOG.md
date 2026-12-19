@@ -2,6 +2,12 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-19 — v0.19.3: Smarter auto-play
+
+- **Auto-quest:** while waiting in a quest area for the quest's monsters to respawn, auto-quest now hunts the other monsters in that area instead of standing idle. It switches back to quest monsters as soon as one appears.
+- **Auto-hunt priority:** Champions first, then Elites, then normal monsters. Champions are only taken on when they are at most 1 level above you and you carry 3+ healing potions; if you run out of potions below 25% HP, auto-hunt backs off that champion for 10 minutes.
+    - Knob autoChampLv (default 1); settings autoQuestFill / autoChamp (default on).
+
 ## 2026-12-18 — v0.19.2: Pouch, gear rules, tougher expansion
 
 - **Pouch:** potions, Forge Shards and Re-roll Stones now live in a Pouch at the top of your bag and take no bag space. They are picked up even when your bag is full. Tap one in the pouch to use or sell it. Anything already in your bag or storage moves there automatically. Mail can still send them.

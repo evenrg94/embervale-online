@@ -2520,6 +2520,7 @@ function updateOccluders() {
 // ================= AUTO-PLAY (auto-hunt around an anchor) =================
 let AP = null;
 Object.defineProperty(G, 'autoPlay', { get: () => !!AP, configurable: true });
+G._apState = () => AP; // tests
 G.autoPlayState = () => ({ active: !!AP, mode: AP?.mode || null, step: AP ? (AP.mode === 'quest' ? AP.step || 'Thinking…' : G.target ? `Fighting ${G.target.name}` : AP.hstep || 'Hunting') : '', elite: AP?.elite && !AP.elite.dead ? AP.elite.name : null, quest: AP?.quest || '', anchor: AP ? { ...AP.anchor } : null, radius: AP?.radius || G.settings.autoRadius, retreating: !!AP?.retreat });
 Object.defineProperty(G, 'autoPlayMode', { get: () => AP?.mode || null, configurable: true });
 const potCount = (pre) => [1, 2, 3, 4].reduce((n, t) => n + (D.CONSUMABLES[pre + t].lvl <= G.s.level ? G.count('cons', pre + t) : 0), 0);
@@ -2579,7 +2580,7 @@ function questMobKeys() {
 }
 // dungeon room index (rooms are chained 0-1-2-...), used to rank targets by path order rather than straight-line distance
 function roomOf(x, z) { const R = G.Z.rooms; if (!R) return 0; let b = 0, bd = 1e9; R.forEach(([rx, rz, rr], i) => { const d = Math.hypot(x - rx, z - rz) - rr; if (d < bd) { bd = d; b = i; } }); return b; }
-function apPickTarget() {
+function apPickTarget(filler) { // filler (owner 12-19): quest hunt area has no objective monster up: take the area's normal monsters meanwhile
   const p = G.p, A = AP.anchor, R = AP.radius || G.settings.autoRadius, lv = G.s.level, qk = questMobKeys(), F = AP.focus;
   let best = null, bs = 1e9;
   for (const e of G.ents) {
@@ -2588,7 +2589,7 @@ function apPickTarget() {
     const attacking = e.target === 'player';
     if (AP.mode === 'quest') { // quest-first: objective monsters, or attackers that won't let go
       const obj = !F || F.has(e.key);
-      if (attacking ? !(AP.fightBack || (!AP.fightOnly && dist2(e.pos, p.pos) < 4) || (!AP.fightOnly && obj)) : (AP.fightOnly || !obj)) continue;
+      if (attacking ? !(AP.fightBack || (!AP.fightOnly && dist2(e.pos, p.pos) < 4) || (!AP.fightOnly && obj)) : (AP.fightOnly || (!obj && !filler))) continue;
     }
     if (!attacking) {
       if (AP.fightOnly) continue;
@@ -2676,7 +2677,14 @@ function updateAutoPlay(dt) {
   let t = G.target && hostile(G.target) && G.target.kind === 'mob' ? G.target : null;
   if (quest && t && t !== AP.pick) t = null; // quest-first: only targets the picker chose
   if (t && !AP.dungeon && t.target !== 'player' && Math.hypot(t.pos.x - A.x, t.pos.z - A.z) > G.settings.autoRadius + 8) t = null; // don't chase out of the area
-  if (!t || AP.think <= 0) { AP.think = 0.4; const n = apPickTarget(); if (quest) { if (!n || !t || (n.target === 'player' && t.target !== 'player')) t = n; } else if (!t || (n && n.target === 'player' && t.target !== 'player')) t = n; AP.pick = t; }
+  if (!t || AP.think <= 0) {
+    AP.think = 0.4; let n = apPickTarget(), fill = false;
+    // owner (12-19): waiting in a quest area for objective monsters to respawn: keep hunting the area's other monsters instead of standing idle
+    if (!n && quest && !AP.fightOnly && AP.huntKey && G.settings.autoQuestFill !== false) { n = apPickTarget(true); fill = !!n; }
+    if (quest) { if (!n || !t || (n.target === 'player' && t.target !== 'player') || (AP.pickFill && !fill)) { t = n; AP.pickFill = fill; } }
+    else if (!t || (n && n.target === 'player' && t.target !== 'player')) t = n;
+    AP.pick = t;
+  }
   if (t) { G.target = t; G.selNpc = null; p.auto = true; AP.home = false; apUseSkills(t); return false; }
   G.target = null; p.auto = false;
   apUseSkills(null); // buffs/heals while idle
@@ -2699,13 +2707,19 @@ function eliteRoam(dt) {
   }
   AP.ert = (AP.ert || 0) - dt; // re-evaluated every 2 s
   if (AP.ert > 0 && (!E || !E.dead)) return; AP.ert = 2;
-  if (G.target && G.target.target === 'player' && !G.target.def?.elite) return; // finish the current fight first
-  const cands = G.ents.filter((e) => e.kind === 'mob' && e.def?.elite && !e.def.champion && !e.dead && !e.boss && e.lvl <= lv + 3 && !(AP.black?.get(e) > AP.gt));
-  const best = cands.sort((a, b) => dist2(a.pos, p.pos) - dist2(b.pos, p.pos))[0];
+  if (G.target && G.target.target === 'player' && !G.target.def?.elite && !G.target.def?.champion) return; // finish the current fight first
+  // owner (12-19): priority Champions -> Elites -> normal monsters. Champions (meant for groups) only when the hero is at or above
+  // their level (+ knob autoChampLv) with HP potions; given up for 10 min when the potions run out and HP drops under 25%.
+  const champLv = lv + Math.round(knobOr('autoChampLv', 1)), pots = potCount('hp');
+  if (E && E.def?.champion && !E.dead && p.hp < p.maxHp * 0.25 && potCount('hp') === 0) { (AP.black ||= new Map()).set(E, AP.gt + 600); AP.elite = null; G.target = null; G.toast(`Backing off <b>${E.name}</b>: out of potions`); }
+  const tier = (e) => (e.def.champion ? 0 : 1);
+  const cands = G.ents.filter((e) => e.kind === 'mob' && !e.dead && !e.boss && !(AP.black?.get(e) > AP.gt)
+    && (e.def?.champion ? G.settings.autoChamp !== false && e.lvl <= champLv && pots >= 3 : e.def?.elite && e.lvl <= lv + 3));
+  const best = cands.sort((a, b) => tier(a) - tier(b) || dist2(a.pos, p.pos) - dist2(b.pos, p.pos))[0];
   if (best) {
-    if (AP.elite !== best) { AP.elite = best; AP.anchor = { x: best.pos.x, z: best.pos.z }; G.toast(`⚔️ Hunting elite: <b>${best.name}</b>`); }
+    if (AP.elite !== best) { AP.elite = best; AP.anchor = { x: best.pos.x, z: best.pos.z }; G.toast(`⚔️ Hunting ${best.def.champion ? 'champion' : 'elite'}: <b>${best.name}</b>`); }
     else if (!best.returning && best.target !== 'player') AP.anchor = { x: best.pos.x, z: best.pos.z };
-    AP.radius = 12; AP.focus = new Set([best.key]); AP.roam = null; AP.hstep = `Hunting ${best.name}`; return;
+    AP.radius = best.def.champion ? 16 : 12; AP.focus = new Set([best.key]); AP.roam = null; AP.hstep = `Hunting ${best.name}`; return;
   }
   // no elite alive: roam between camps that suit the hero's level
   AP.focus = null; AP.radius = G.settings.autoRadius;
@@ -2716,7 +2730,7 @@ function eliteRoam(dt) {
     const c = camps.sort((a, b) => Math.hypot(a.x - p.pos.x, a.z - p.pos.z) - Math.hypot(b.x - p.pos.x, b.z - p.pos.z))[0] || (R ? { x: R.x, z: R.z } : { ...AP.start });
     AP.roam = { x: c.x, z: c.z, t: AP.gt, k0: G.s.kills }; AP.anchor = { x: c.x, z: c.z }; AP.home = true;
   }
-  AP.hstep = 'Roaming (no elite up)';
+  AP.hstep = 'Roaming (no champion or elite up)';
 }
 function huntSellTrip() {
   const T = AP.sellTrip, p = G.p;
