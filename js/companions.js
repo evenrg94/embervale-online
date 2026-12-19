@@ -34,7 +34,7 @@ export const ROLES = {
   // Legendary hire (owner 2026-12-14): the real hero Bane with his exact stats, gear and skills. Raid only, hired at the caldera camp, 10x cost.
   bane: { name: 'Legend', icon: '⚔️', cls: 'fighter', wtype: 'greataxe', melee: true, range: 3.2, hpMul: 1, defMul: 1, dmgMul: 1, threatMul: 1.2, alloc: { str: 2, end: 2, dex: 1 },
     legend: 'bane', raidOnly: true, costMul: () => knob('baneCostMult', 10),
-    color: 0x7a1a14, pants: 0x2a1a14, trim: 0xffa040, cape: 0x5a0a08, glow: 0xff7a3a, names: ['Bane'], desc: 'Bane the Gladiator — a real Lv35 hero with his own +10 raid gear. Raid only.' },
+    color: 0x7a1a14, pants: 0x2a1a14, trim: 0xffa040, cape: 0x5a0a08, glow: 0xff7a3a, names: ['Bane'], desc: 'Bane the Gladiator — a real hero with his own +10 raid gear, fighting at your level. Raid only.' },
 };
 // live legend snapshots (fetched from the cloud by I.legend); falls back to the baked copy in legends.js
 const LEG_CACHE = {};
