@@ -548,12 +548,20 @@ export function skillsFor(s, stats) {
 }
 
 // Monster combat stats from level
+// owner (12-18): the expansion zones (above Lv hardFrom) get tougher per level: HP +hardHp, damage +hardDmg per level, dungeons +hardDung more.
+export const HARD = { from: 35, hp: 0.03, dmg: 0.02, dung: 0.1 }; // knobs hardFrom / hardHp / hardDmg / hardDung
+const kOr = (k, d) => (state.knobOr ? state.knobOr(k, d) : d);
+export function hardMul(lv, dung) {
+  const over = Math.max(0, lv - kOr('hardFrom', HARD.from)); if (!over) return { hp: 1, dmg: 1 };
+  const extra = dung ? 1 + kOr('hardDung', HARD.dung) : 1;
+  return { hp: (1 + over * kOr('hardHp', HARD.hp)) * extra, dmg: (1 + over * kOr('hardDmg', HARD.dmg)) * extra };
+}
 export function mobStats(def, lv, zoneKind) {
-  const dung = zoneKind === 'dungeon';
+  const dung = zoneKind === 'dungeon', H = hardMul(lv, dung);
   const k = def.boss ? 28 : def.champion ? 30 : def.elite ? 8 : 1; // field elites: 8x HP (was 5x); world champions ~ a dungeon boss, meant for groups
   return {
-    maxHp: Math.round((40 + lv * 30) * k * (dung ? 1.6 : 1)),
-    dmg: Math.round((6 + lv * 4.4) * (def.boss ? 2.1 : def.champion ? 2.3 : def.elite ? 2.0 : 1) * (dung ? 1.25 : 1)),
+    maxHp: Math.round((40 + lv * 30) * k * (dung ? 1.6 : 1) * H.hp),
+    dmg: Math.round((6 + lv * 4.4) * (def.boss ? 2.1 : def.champion ? 2.3 : def.elite ? 2.0 : 1) * (dung ? 1.25 : 1) * H.dmg),
     def: Math.round(lv * 2.5 * (dung ? 1.3 : 1)),
     speed: def.passive ? 3.2 : def.boss ? 4.2 : 4.8,
     atkCd: def.boss ? 2.0 : 1.8,

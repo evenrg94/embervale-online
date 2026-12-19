@@ -96,7 +96,9 @@ export function compStats(role, lvl) {
     const sn = JSON.parse(JSON.stringify(legendSnap(ROLES[role].legend))); for (const it of Object.values(sn.equip || {})) if (it) migrateEnh(it);
     if (lvl && lvl !== sn.level) mirrorLevel(sn, lvl);
     const s = computeStats(sn);
-    return { maxHp: s.maxHp, def: s.def, atk: s.atk, spell: s.spell, heal: s.heal, crit: s.crit, critDmg: s.critDmg, atkSpd: s.atkSpd, aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: ROLES[role].range * (s.wrange || 1), res: s.res, pierce: s.pierce || 0, wtype: s.wtype };
+    // owner (12-18): Bane was blowing through content; his own maxed gear is scaled down (knobs baneDmgMult / baneHpMult)
+    const dm = knob('baneDmgMult', 0.65), hm = knob('baneHpMult', 0.8);
+    return { maxHp: Math.round(s.maxHp * hm), def: s.def, atk: Math.round(s.atk * dm), spell: Math.round(s.spell * dm), heal: s.heal, crit: s.crit, critDmg: s.critDmg, atkSpd: s.atkSpd, aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: ROLES[role].range * (s.wrange || 1), res: s.res, pierce: s.pierce || 0, wtype: s.wtype };
   }
   const R = ROLES[role], cls = R.cls, b = lvl <= 9 ? 1 : lvl <= 17 ? 2 : lvl <= 25 ? 3 : 4, plus = CFG.gearPlus();
   const equip = { weapon: genItem({ slot: 'weapon', rarity: 'green', lvl, cls, wtype: R.wtype }) };

@@ -516,7 +516,7 @@ export const ENHANCE = {
 };
 
 // Re-roll Stones: cost per re-roll by rarity (knobs rerollCost<Rarity>), drop chances (knobs rerollElite / rerollBoss / rerollRaid = 2nd stone).
-export const REROLL = { cost: { white: 1, green: 1, unique: 2, blue: 3, orange: 5 }, elite: 0.02, boss: 0.25, raid2: 0.5 };
+export const REROLL = { cost: { white: 1, green: 1, unique: 2, blue: 3, orange: 5 }, elite: 0.02, boss: 0.25, raid2: 0.5, max: 10 }; // max: re-rolls per item (owner 12-18; knob rerollMax)
 // Salvage (bag): gear -> Forge Shards. shards = round((1 + lvl/8) x rarity x salvageMult) + 25% of the shards spent enhancing it.
 // white 0.25 (0 below ~Lv 9), green 0.5, unique 1.5, blue 3, orange 6. Lv20: white 1, green 2, unique 5, blue 11; Lv35 orange 32.
 export const SALVAGE = { rar: { white: 0.25, green: 0.5, unique: 1.5, blue: 3, orange: 6 }, perLvl: 1 / 8, plusRefund: 0.25 };
@@ -530,9 +530,13 @@ export const CONSUMABLES = {
   mp3: { name: 'Greater Mana Tonic', icon: '🫙', mp: 420, price: 110, lvl: 20, color: '#5a8cff' },
   mp4: { name: 'Superior Mana Tonic', icon: '🫙', mp: 950, price: 280, lvl: 28, color: '#5a8cff' },
   shard: { name: 'Forge Shard', icon: '🔶', price: 0, sell: 6, mat: true, desc: 'Used by the Blacksmith to enhance gear.' },
-  reroll: { name: 'Re-roll Stone', icon: '🔷', price: 0, sell: 0, mat: true, desc: 'Re-rolls the primary stats of a piece of gear (new stats, same count). From elites, dungeon bosses and Vyrnax.' },
+  reroll: { name: 'Re-roll Stone', icon: '🔷', price: 0, sell: 0, mat: true, desc: 'Re-rolls the primary stats of a piece of gear (new stats, same count). Each item can be re-rolled up to 10 times. From elites, dungeon bosses and Vyrnax.' },
   recall: { name: 'Hearthstone Scroll', icon: '📜', price: 25, lvl: 1, recall: true, desc: 'Return to Thornwick.' },
 };
+
+// Pouch (owner 12-18): potions, Forge Shards and Re-roll Stones live in the pouch (hero.pouch = {key: qty}) and take no bag space.
+export const POUCH_KEYS = ['hp1', 'hp2', 'hp3', 'hp4', 'mp1', 'mp2', 'mp3', 'mp4', 'shard', 'reroll'];
+export const inPouch = (key) => POUCH_KEYS.includes(key);
 
 // Quest items (go in bag, no value)
 export const QUEST_ITEMS = {

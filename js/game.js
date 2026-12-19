@@ -36,8 +36,20 @@ G.normalizeChar = (s) => {
   while (s.storage.length < 48) s.storage.push(null);
   if (s.equip && !('offhand' in s.equip)) s.equip.offhand = null;
   if (!s.focus) s.focus = 'balanced';
+  sweepPouch(s);
   return s;
 };
+// pouch (owner 12-18): potions, shards and re-roll stones move out of the bag and storage into hero.pouch {key: qty}
+function sweepPouch(s) {
+  if (!s || !Array.isArray(s.bag)) return 0;
+  const P = (s.pouch && typeof s.pouch === 'object' && !Array.isArray(s.pouch)) ? s.pouch : (s.pouch = {});
+  let moved = 0;
+  for (const arr of [s.bag, s.storage || []]) arr.forEach((it, i) => { if (it && it.type === 'cons' && D.inPouch(it.key)) { P[it.key] = (+P[it.key] || 0) + (+it.qty || 0); arr[i] = null; moved++; } });
+  for (const k of Object.keys(P)) if (!(+P[k] > 0)) delete P[k];
+  return moved;
+}
+G.sweepPouch = (s = G.s) => sweepPouch(s);
+G.pouch = () => (G.s.pouch ||= {});
 (G.store.chars || []).forEach((c) => G.normalizeChar(c));
 G.store.settings ||= {};
 G.settings = Object.assign({ newModels: false, quality: 'high', shadows: true, camDist: 13, autoAttack: true, autoRadius: 30, autoSkills: true, autoHpPct: 40, autoSpendPoints: false, autoRestock: true, autoRevive: true, autoMode: 'quest', autoAcceptQuests: true }, G.store.settings);
@@ -74,7 +86,7 @@ function newChar(name, cls) {
   s.equip.top = genItem({ slot: 'top', rarity: 'white', lvl: 1, cls }); s.equip.top.stats = {}; pruneRoll(s.equip.top);
   if (D.OFFHAND_CLASSES.includes(cls)) s.equip.offhand = genShield({ lvl: 1, rarity: 'white' }); // fighter one-hander + cleric mace: starter shield
   s.loot2 = 1;
-  s.bag[0] = mkCons('hp1', 8); s.bag[1] = mkCons('mp1', 8); s.bag[2] = mkCons('recall', 2);
+  s.pouch = { hp1: 8, mp1: 8 }; s.bag[0] = mkCons('recall', 2);
   return s;
 }
 G.newChar = newChar;
@@ -82,6 +94,7 @@ G.newChar = newChar;
 // ================= BAG =================
 G.addItem = (it, silent) => {
   const s = G.s;
+  if (it.type === 'cons' && D.inPouch(it.key)) { const P = (s.pouch ||= {}); P[it.key] = (+P[it.key] || 0) + (+it.qty || 1); return true; }
   if (it.type !== 'gear') {
     const ex = s.bag.find((b) => b && b.type === it.type && b.key === it.key && b.qty < 999);
     if (ex) { ex.qty += it.qty; return true; }
@@ -92,8 +105,10 @@ G.addItem = (it, silent) => {
   if (it.type === 'gear' && G.settings.autoEquip !== false && G.p && !G._noAutoEquip) queueMicrotask(() => { try { G.autoEquip?.(it); } catch (e) { console.warn('autoEquip', e); } });
   return true;
 };
-G.count = (type, key) => G.s.bag.reduce((n, b) => n + (b && b.type === type && b.key === key ? b.qty : 0), 0);
+G.count = (type, key) => (type === 'cons' && D.inPouch(key) ? +(G.s.pouch?.[key]) || 0 : 0) + G.s.bag.reduce((n, b) => n + (b && b.type === type && b.key === key ? b.qty : 0), 0);
 G.removeItems = (type, key, n) => {
+  const P = G.s.pouch;
+  if (type === 'cons' && P && +P[key] > 0) { const t = Math.min(n, +P[key]); P[key] -= t; n -= t; if (P[key] <= 0) delete P[key]; }
   for (let i = 0; i < G.s.bag.length && n > 0; i++) {
     const b = G.s.bag[i];
     if (b && b.type === type && b.key === key) { const t = Math.min(n, b.qty); b.qty -= t; n -= t; if (b.qty <= 0) G.s.bag[i] = null; }
@@ -463,13 +478,7 @@ G.equipItem = (bagIndex, opts = {}) => {
   const s = G.s, it = s.bag[bagIndex]; if (!it || it.type !== 'gear') return { ok: false, reason: 'Not equippable' };
   if (!canEquip(it, s)) return { ok: false, reason: it.lvl > s.level ? `Requires Lv ${it.lvl}` : 'Your class can\'t use this' };
   const slot = it.slot === 'ring' && (opts.slot === 'ring1' || opts.slot === 'ring2') ? opts.slot : eqSlotFor(it, s.equip, s.cls, s.focus), old = s.equip[slot];
-  // enhancement transfer: the item coming off (same slot) gives its higher +level (and stat gains) to the new one, and takes the new one's
-  if (old && (old.plus || 0) > (it.plus || 0)) {
-    migrateEnh(old); migrateEnh(it);
-    // the + LEVEL moves; each item's stat gains are its own (its rarity's range, its own stats), worked out for its new level
-    const p = old.plus; old.plus = it.plus || 0; it.plus = p; it.enhGains = enhGainsFor(it, it.plus); old.enhGains = enhGainsFor(old, old.plus);
-    G.toast(`+${p} transferred to <b>${itemName(it)}</b>`); track('enh_transfer', { plus: p, slot });
-  }
+  // owner (12-18): enhancement no longer transfers: each item keeps its own +level
   s.equip[slot] = it; s.bag[bagIndex] = old || null;
   if (slot === 'weapon' && wtypeOf(it, s.cls) !== wtypeOf(old, s.cls)) track('wtype_equip', { wtype: wtypeOf(it, s.cls), from: old ? wtypeOf(old, s.cls) : null, cls: s.cls, rarity: it.rarity, lvl: it.lvl }); // weapon type switches
   if (slot === 'offhand' && isTwoHanded(s.equip.weapon)) G._eqLast = { w: s.equip.weapon.uid, o: null };
@@ -1123,7 +1132,7 @@ G.turnInQuest = (id, opts = {}) => {
   // slots: gear + reward potions that can't stack (quest items handed in free their slots); potions that don't fit go to storage
   const freed = q.obj.reduce((n, o) => n + (o.t === 'collect' && G.count('quest', o.i) <= o.n ? G.s.bag.filter((x) => x && x.type === 'quest' && x.key === o.i).length : 0), 0);
   const stacks = (arr, it) => arr.some((x) => x && x.type === it.type && x.key === it.key && x.qty < 999);
-  const gearCount = items.filter((i) => i.type === 'gear').length, newCons = items.filter((i) => i.type !== 'gear' && !stacks(G.s.bag, i));
+  const gearCount = items.filter((i) => i.type === 'gear').length, newCons = items.filter((i) => i.type !== 'gear' && !(i.type === 'cons' && D.inPouch(i.key)) && !stacks(G.s.bag, i));
   const free = G.freeSlots() + freed;
   if (free < gearCount) { G.toast('Make room in your bag first.'); return false; }
   const overflow = newCons.slice(Math.max(0, free - gearCount));
@@ -1192,6 +1201,7 @@ G.buffSum = buffSum;
 function inCombat() { return now() - G.p.lastCombat < 5; }
 const knob = (k) => { const v = Net.knobs?.[k]; return typeof v === 'number' && isFinite(v) && v >= 0 ? v : 1; };
 const knobOr = (k, def) => { const v = Net.knobs?.[k]; return typeof v === 'number' && isFinite(v) && v >= 0 ? v : def; };
+G.knobOr = knobOr; // items.js mobStats reads the difficulty knobs through this
 const track = (type, data) => { try { Net.track?.(type, data); } catch (e) { /* telemetry must never break play */ } };
 G.hitChance = hitChance;
 G.track = track;
@@ -2760,11 +2770,11 @@ G.upgradeScore = (it) => {
   if (slot === 'ring') { const a = s.equip.ring1, b = s.equip.ring2; slot = !a ? 'ring1' : !b ? 'ring2' : classItemScore(a, s.cls, s.focus) <= classItemScore(b, s.cls, s.focus) ? 'ring1' : 'ring2'; }
   const vs = s.equip[slot] || null;
   // two-handers replace weapon + shield; a shield can't be used next to the current two-hander
-  // owner (12-13): compare BASE stats vs BASE stats (enhancement ignored on both sides; the + level carries over anyway)
-  const vsc = classItemScore(baseOf(vs), s.cls, s.focus) + (slot === 'weapon' && isTwoHanded(it) && s.equip.offhand ? classItemScore(baseOf(s.equip.offhand), s.cls, s.focus) : 0);
+  // owner (12-18): enhancement no longer transfers, so compare the items as they are (with their own +level and gains)
+  const vsc = classItemScore(vs, s.cls, s.focus) + (slot === 'weapon' && isTwoHanded(it) && s.equip.offhand ? classItemScore(s.equip.offhand, s.cls, s.focus) : 0);
   const blocked2h = slot === 'offhand' && isTwoHanded(s.equip.weapon);
-  const carry = vs && (vs.plus || 0) > (it.plus || 0) ? vs.plus : 0; // enhancement transfer: judge the new item at the carried-over +level
-  const sc = classItemScore(baseOf(it), s.cls, s.focus) - (blocked2h ? classItemScore(baseOf(s.equip.weapon), s.cls, s.focus) : 0), delta = Math.round((sc - vsc) * 10) / 10;
+  const carry = 0;
+  const sc = classItemScore(it, s.cls, s.focus) - (blocked2h ? classItemScore(s.equip.weapon, s.cls, s.focus) : 0), delta = Math.round((sc - vsc) * 10) / 10;
   const levelOk = it.lvl <= s.level;
   const relevant = usable && (!isAcc(it.slot) || statFit(it, s.cls) >= 0.5);
   // weapon types: switching type (mace <-> hammer, bow <-> crossbow, ...) needs a clear win (gt_wtSwitch, 10%) so auto-equip doesn't flip-flop
@@ -2772,10 +2782,10 @@ G.upgradeScore = (it) => {
   return { slot, delta, carry, better: usable && levelOk && delta > need, typeSwitch, wtype: it.slot === 'weapon' ? wtypeOf(it, s.cls) : null, vs, score: sc, vsScore: vsc, usable, levelOk, upgradeAt: usable && !levelOk && delta > 0 ? it.lvl : null, relevant };
 };
 // Compare view data: the item next to what it would replace (both rings for a ring; the shield a two-hander removes; the
-// two-hander a shield removes). deltas: base-vs-base (both at +0, like G.upgradeScore) per replaceable slot, + carry-over.
+// two-hander a shield removes). deltas: item vs item, each with its own +level (no carry-over since 12-18).
 G.compareInfo = (it) => {
   const s = G.s; if (!s || !it || it.type !== 'gear') return null;
-  const sc = (x) => (x ? classItemScore(baseOf(x), s.cls, s.focus) : 0), e = s.equip;
+  const sc = (x) => (x ? classItemScore(x, s.cls, s.focus) : 0), e = s.equip;
   const targets = it.slot === 'ring' ? ['ring1', 'ring2'] : [it.slot];
   const cols = [{ role: 'new', label: 'Selected', item: it }], deltas = [];
   for (const slot of targets) {
@@ -2783,7 +2793,7 @@ G.compareInfo = (it) => {
     cols.push({ role: 'equipped', slot, label: it.slot === 'ring' ? (slot === 'ring1' ? 'Ring 1' : 'Ring 2') : 'Equipped', item: cur });
     if (slot === 'weapon' && isTwoHanded(it) && e.offhand) { lost = sc(e.offhand); notes.push(`also unequips ${itemName(e.offhand)} (two-handed)`); }
     if (slot === 'offhand' && isTwoHanded(e.weapon)) { lost = sc(e.weapon); notes.push(`unequips ${itemName(e.weapon)} (two-handed)`); }
-    const carry = cur && (cur.plus || 0) > (it.plus || 0) ? cur.plus : 0;
+    const carry = 0;
     deltas.push({ slot, label: cols[cols.length - 1].label, vs: cur, delta: Math.round((sc(it) - sc(cur) - lost) * 10) / 10, carry, notes });
   }
   if (it.slot === 'weapon' && isTwoHanded(it) && e.offhand) cols.push({ role: 'removed', slot: 'offhand', label: 'Shield (removed)', item: e.offhand });
@@ -2803,10 +2813,12 @@ G.rerollInfo = (uidv) => {
   if (it.type !== 'gear') return { ok: false, have, reason: 'Only gear can be re-rolled' };
   const stats = Object.fromEntries(Object.entries(it.stats || {}).filter(([k]) => D.STATS.includes(k)));
   const cost = G.rerollCost(it);
-  if (it.locked) return { ok: false, have, cost, stats, reason: 'Unlock it first' };
+  const max = Math.max(1, Math.round(knobOr('rerollMax', D.REROLL.max ?? 10))), used = Math.min(max, it.rerolls || 0), left = max - used;
+  if (it.locked) return { ok: false, have, cost, stats, max, left, reason: 'Unlock it first' };
+  if (left <= 0) return { ok: false, have, cost, stats, max, left, reason: `No re-rolls left: this item has used all ${max}` };
   if (!Object.keys(stats).length) return { ok: false, have, cost, stats, reason: 'This item has no primary stats to re-roll' };
-  if (have < cost) return { ok: false, have, cost, stats, reason: `Needs ${cost} Re-roll Stone${cost > 1 ? 's' : ''}` };
-  return { ok: true, have, cost, stats, equipped: !!inEq };
+  if (have < cost) return { ok: false, have, cost, stats, max, left, reason: `Needs ${cost} Re-roll Stone${cost > 1 ? 's' : ''}` };
+  return { ok: true, have, cost, stats, max, left, equipped: !!inEq };
 };
 G.rerollItem = (uidv) => {
   const inf = G.rerollInfo(uidv); if (!inf.ok) return inf;
@@ -2814,8 +2826,8 @@ G.rerollItem = (uidv) => {
   G.removeItems('cons', 'reroll', inf.cost);
   const before = { ...inf.stats }, after = rerollStats(it, s.cls);
   const txt = Object.entries(after).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' · ');
-  G.toast(`🔷 Re-rolled <b>${itemName(it)}</b>: ${txt}`, true);
-  track('reroll', { rarity: it.rarity, lvl: it.lvl, slot: it.slot, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it) } : {}), cost: inf.cost, from: Object.keys(before), to: Object.keys(after) });
+  G.toast(`🔷 Re-rolled <b>${itemName(it)}</b>: ${txt} <span style="opacity:.75">(${Math.max(0, inf.left - 1)} re-roll${inf.left - 1 === 1 ? '' : 's'} left)</span>`, true);
+  track('reroll', { rarity: it.rarity, lvl: it.lvl, slot: it.slot, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it) } : {}), cost: inf.cost, n: it.rerolls, from: Object.keys(before), to: Object.keys(after) });
   if (inf.equipped) G.rebuildPlayer(); else G.recalc();
   UI.bagChanged?.(); G.saveNow();
   return { ok: true, before, after, cost: inf.cost };
