@@ -30,11 +30,21 @@ G.store = loadStore();
 // Any hero that enters the game (local list, cloud copy, transfer import) is normalised: bag padded to D.BAG_SIZE, storage to 48.
 G.normalizeChar = (s) => {
   if (!s || typeof s !== 'object') return s;
+  // very old / hand-edited / partially synced saves: make sure every container the game reads exists
+  if (!D.CLASSES[s.cls]) s.cls = 'fighter';
+  s.level = Math.max(1, Math.floor(+s.level || 1)); s.xp = Math.max(0, +s.xp || 0); s.gold = Math.max(0, Math.floor(+s.gold || 0));
+  if (!s.quests || typeof s.quests !== 'object') s.quests = { active: {}, done: {} };
+  s.quests.active ||= {}; s.quests.done ||= {};
+  if (!Array.isArray(s.discovered)) s.discovered = ['town'];
+  if (!s.discovered.includes('town')) s.discovered.unshift('town');
+  if (!s.equip || typeof s.equip !== 'object') s.equip = {};
+  for (const k of ['weapon', 'offhand', 'helmet', 'top', 'pants', 'boots', 'necklace', 'earring', 'ring1', 'ring2']) if (!(k in s.equip)) s.equip[k] = null;
+  if (!s.bossTimers || typeof s.bossTimers !== 'object') s.bossTimers = {};
+  s.kills ||= 0; s.deaths ||= 0; s.name = String(s.name || 'Hero'); s.id ||= uid();
   if (!Array.isArray(s.bag)) s.bag = [];
   while (s.bag.length < D.BAG_SIZE) s.bag.push(null);
   if (!Array.isArray(s.storage)) s.storage = [];
   while (s.storage.length < 48) s.storage.push(null);
-  if (s.equip && !('offhand' in s.equip)) s.equip.offhand = null;
   if (!s.focus) s.focus = 'balanced';
   sweepPouch(s);
   return s;
@@ -603,7 +613,7 @@ function migrateChar(s) {
   if (s.promo == null) { s.promo = s.level > D.PROMO_CAP_LVL ? 1 : 0; if (s.promo) s.promoPath = D.PROMOTIONS[s.cls][0].key; } // heroes past the cap before promotions existed keep going
   if (s.promo === 1 && s.level > D.PROMO_CAP_LVLS[1]) { s.promo = 2; s.promoPath2 = D.PROMO2[s.cls].paths[0].key; } // (dev) heroes past Lv 50 before the second promotion existed: first path
   if (s.promo >= 2 && !D.promo2Path(s.cls, s.promoPath2)) s.promoPath2 = D.PROMO2[s.cls].paths[0].key;
-  for (const id of Object.keys(s.skills || {})) { const d = skillDef(id); if (d?.path && d.path !== s.promoPath2) { s.skillPoints = (s.skillPoints || 0) + s.skills[id]; delete s.skills[id]; } } // never keep the other path's skills
+  for (const id of Object.keys(s.skills || {})) { const d = skillDef(id); if (!d || (d.path && d.path !== s.promoPath2)) { s.skillPoints = (s.skillPoints || 0) + s.skills[id]; delete s.skills[id]; } } // never keep the other path's skills, nor skills that no longer exist (points refunded)
   if (!Array.isArray(s.hotbar)) s.hotbar = Array(8).fill(null);
   while (s.hotbar.length < 8) s.hotbar.push(null);
   s.hotbar = s.hotbar.slice(0, 8).map((id) => (id && s.skills[id] && skillDef(id) ? id : null));
@@ -835,7 +845,7 @@ function syncPlayerMesh(moving, t) {
 // Brackets / rank thresholds come from net.js (Net.BRACKETS, Net.HONOR_RANKS, Net.rankTitle, Net.bracketOf); local fallbacks.
 const FALLBACK_RANKS = [[0, 'Recruit'], [100, 'Skirmisher'], [400, 'Vanguard'], [1200, 'Warden'], [3000, 'Champion'], [7500, 'Warlord']];
 const honorRanks = () => Net.HONOR_RANKS || FALLBACK_RANKS;
-const bracketOf = (lv) => (Net.bracketOf ? Net.bracketOf(lv) : lv <= 9 ? 1 : lv <= 17 ? 2 : lv <= 25 ? 3 : 4);
+const bracketOf = (lv) => (Net.bracketOf ? Net.bracketOf(lv) : (D.PVP_BRACKETS.find((b) => (+lv || 1) <= b.max) || D.PVP_BRACKETS[D.PVP_BRACKETS.length - 1]).id);
 const bracketDef = (b) => (Net.BRACKETS || D.PVP_BRACKETS).find((x) => x.id === b) || D.PVP_BRACKETS[b - 1];
 const rankIdx = (h) => { let k = 0; honorRanks().forEach(([n], i) => { if ((h || 0) >= n) k = i; }); return k; };
 G.bracketOf = bracketOf;
@@ -1486,7 +1496,7 @@ function levelCheck() {
     track('levelup', { level: s.level, cls: s.cls });
   }
   if (s.level >= D.LEVEL_CAP) s.xp = 0;
-  if (leveled) { syncRank(); if (PVPM && PVPM.b !== bracketOf(s.level)) { endMatch('bracket'); startMatch(); } }
+  if (leveled) { syncRank(); try { G.companions?.relevel?.(); } catch (e) { console.warn('relevel', e); } if (PVPM && PVPM.b !== bracketOf(s.level)) { endMatch('bracket'); startMatch(); } }
   if (leveled && G.p) {
     G.recalc(); G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp;
     pillar(G.p.pos, 0xffd84a, 8); burst(G.p.pos, 0xffd84a, 24, 7, 1);
@@ -1526,7 +1536,7 @@ function playerDie(src) {
   if (src?.kind === 'rival') track('pvp', { won: false, rival: src.name, lvl: s.level });
   if (G.Z.pvp && PVPM) { PVPM.deaths++; endMatch('death'); }
   $('deathMsg').textContent = msg;
-  $('btnRespawn').textContent = G.Z.pvp ? 'Respawn at camp' : 'Return to Thornwick';
+  $('btnRespawn').textContent = G.Z.pvp || G.Z.kind === 'raid' ? 'Respawn at camp' : 'Return to Thornwick'; // raids (Caldera camp, Colosseum antechamber) wrap G.respawn
   setTimeout(() => $('death').classList.remove('hidden'), 1200);
   G.ents.forEach((e) => { if (e.target === 'player') dropAggro(e); });
 }

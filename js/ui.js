@@ -290,7 +290,7 @@ export function updateHud() {
   set('meLv', 't', s.level); set('meName', 't', s.name); set('meCls', 't', cTitle(s));
   const capped = !!(G.xpCapped?.() || (G.promoRequired?.() && s.xp >= D.xpToNext(s.level) - 1));
   let sc = null; try { sc = G.softCap?.(); } catch { sc = null; }
-  const story = !capped && !!sc?.capped && !!sc.quest;
+  const story = !capped && !!sc?.capped && !!sc.quest && s.level < D.LEVEL_CAP; // no XP to gain at the level cap: no story-cap banner
   set('xpPromo', 'c', capped || story);
   if (capped) { const P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)]; set('xpPromoT', 't', `Promotion required — visit ${D.NPCS[P?.trainer]?.name || 'your trainer'}`); }
   else if (story) set('xpPromoT', 't', `Story cap Lv ${sc.cap} — finish “${sc.quest.name}” for full XP`);
@@ -1029,6 +1029,7 @@ function renderCompare() {
     <div class="cmpgrid">${C.cols.map(col).join('')}</div><div class="dlg" style="font-style:normal;font-size:13px;margin-top:8px">${dl}</div><div class="row" style="margin-top:10px;flex-wrap:wrap">${btn.join('')}</div>`;
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
+const hasPrimary = (it) => Object.keys(it?.stats || {}).some((k) => D.STATS.includes(k)); // re-roll needs primary stats (white items have none)
 function renderItemView() {
   const o = sub, it = o.it, s = G.s;
   if (o.compare && G.compareInfo) return renderCompare();
@@ -1038,9 +1039,9 @@ function renderItemView() {
   if (o.from === 'bag') {
     if (it.type === 'gear') btn.push(`<button class="btn pri" data-act="equip" ${canEquip(it, s) ? '' : 'disabled'}>Equip</button>`);
     if (it.type === 'gear' && G.compareInfo) btn.push(`<button class="btn" data-act="compare">Compare</button>`);
-    if (it.type === 'gear' && G.rerollItem && !it.locked) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
+    if (it.type === 'gear' && G.rerollItem && !it.locked && hasPrimary(it)) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
     if (it.type === 'cons' && !D.CONSUMABLES[it.key].mat) btn.push(`<button class="btn pri" data-act="use">Use</button>`);
-    if (o.npc && G.npcSells && !it.locked) btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
+    if (o.npc && G.npcSells && !it.locked && it.type !== 'quest') btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
     if (it.type === 'gear') btn.push(`<button class="btn" data-act="lock">${it.locked ? '🔓 Unlock' : '🔒 Lock'}</button>`);
     if (it.type === 'gear' && !it.locked && G.salvageInfo) { const si = G.salvageInfo(it.uid); btn.push(`<button class="btn" data-act="salvage" ${si.ok ? '' : `disabled title="${esc(si.reason || '')}"`}>Salvage · +${si.shards || 0} ${ii({ type: 'cons', key: 'shard' })}</button>`); }
@@ -1052,7 +1053,7 @@ function renderItemView() {
     if (o.npc && G.npcSells && c.sell !== 0 && it.qty > 0) { btn.push(`<button class="btn" data-act="psell" data-n="1">Sell 1 · ${fmt(v)}g</button>`); if (it.qty > 1) btn.push(`<button class="btn" data-act="psell" data-n="all">Sell all ${it.qty} · ${fmt(v * it.qty)}g</button>`); }
   } else if (o.from === 'equip') {
     btn.push(`<button class="btn" data-act="unequip">Unequip</button>`);
-    if (it.type === 'gear' && G.rerollItem && !it.locked) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
+    if (it.type === 'gear' && G.rerollItem && !it.locked && hasPrimary(it)) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
   } else if (o.from === 'raidshop') {
     btn.push(`<button class="btn pri" data-act="raidbuy" data-id="${esc(o.id)}" ${o.ok ? '' : 'disabled'}>Buy · ${o.price} Raid Ember${o.price > 1 ? 's' : ''}</button>`);
     if (!o.ok && o.reason) btn.push(`<span class="down" style="font-size:12px">${esc(o.reason)}</span>`);
@@ -1297,7 +1298,7 @@ function act(a, d) {
     case 'puse': { G.useItem(sub.it.key); if (!(+(s.pouch?.[sub.it.key]) > 0)) { sub = null; renderPanel(); } else renderItemView(); return; }
     case 'psell': { const k = sub.it.key, have = +(s.pouch?.[k]) || 0, n = d.n === 'all' ? have : Math.min(1, have); if (n <= 0) return; const v = itemValue(pouchIt(k)) * n; G.removeItems('cons', k, n); s.gold += v; G.toast(`Sold ${n}× ${D.CONSUMABLES[k].name} for ${fmt(v)}g`); if (!(+(s.pouch?.[k]) > 0)) { sub = null; renderPanel(); } else renderItemView(); return; }
     case 'use': { const it = sub.it; G.useItem(it.key); if (!s.bag.includes(it) || !it.qty) sub = null; renderPanel(); return; }
-    case 'sell': { const it = sub.it; const v = itemValue(it) * (it.qty || 1); s.gold += v; s.bag[sub.i] = null; G.toast(`Sold for ${fmt(v)}g`); sub = null; renderPanel(); return; }
+    case 'sell': { const it = sub.it; if (it.type === 'quest' || it.locked) return; const v = itemValue(it) * (it.qty || 1); s.gold += v; s.bag[sub.i] = null; G.toast(`Sold for ${fmt(v)}g`); sub = null; renderPanel(); return; }
     case 'destroy': { if (sub.confirm !== true) { sub.confirm = true; G.toast('Tap Destroy again to confirm'); return; } s.bag[sub.i] = null; sub = null; renderPanel(); return; }
     case 'buy': {
       const o = sub;
@@ -1330,7 +1331,7 @@ function act(a, d) {
     }
     case 'bag2store': { const it = bagIt(); if (!it) return; if (it.type === 'quest') { G.toast('Quest items stay in your bag.'); return; } const j = s.storage.findIndex((b) => !b); if (j < 0) { G.toast('Storage is full.'); return; } s.storage[j] = it; s.bag[+d.i] = null; renderPanel(); return; }
     case 'store2bag': { const it = s.storage[+d.i]; if (!it) return; const j = s.bag.findIndex((b) => !b); if (j < 0) { G.toast('Your bag is full!'); return; } s.bag[j] = it; s.storage[+d.i] = null; renderPanel(); return; }
-    case 'travel': { const cost = Math.max(5, s.level * 4); if (s.gold < cost) return; s.gold -= cost; closePanel(); (G.travel || G.loadZone)(d.z, D.ZONES[d.z].spawn); return; }
+    case 'travel': { const cost = Math.max(5, s.level * 4); if (s.gold < cost) return; const gate = G.zoneReq?.(d.z); if (gate && !gate.ok) { G.toast(`🔒 ${D.ZONES[d.z].name}: ${gate.reason}`); return; } s.gold -= cost; closePanel(); (G.travel || G.loadZone)(d.z, D.ZONES[d.z].spawn); return; }
     case 'sortbag': {
       const order = { gear: 0, cons: 1, quest: 2 }, r = { blue: 0, green: 1, white: 2 };
       const items = s.bag.filter(Boolean).sort((a, b) => order[a.type] - order[b.type] || (r[a.rarity] ?? 3) - (r[b.rarity] ?? 3) || (b.lvl || 0) - (a.lvl || 0) || String(a.key || a.slot).localeCompare(b.key || b.slot));
@@ -1840,7 +1841,7 @@ function pRaid() {
     const C = G.companions; if (!C) { setPanel('Companions', '<p class="soft">Companions are not available yet.</p>'); return; }
     const L = C.list(), R = C.roster(), max = C.CFG?.maxHires?.() ?? 3;
     setPanel(`${gi('honor')} Companions <span class="soft" style="font-size:13px;font-family:'Nunito Sans'">${L.length}/${max}</span>`, `${head}
-      <div class="row" style="margin-bottom:8px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span><span class="soft" style="font-size:12px">Hire up to ${max}. They fight at your level${C.CFG?.contractMin ? ` for ${C.CFG.contractMin()} min or one Vyrnax fight` : ''}.</span></div>
+      <div class="row" style="margin-bottom:8px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span><span class="soft" style="font-size:12px">Hire up to ${max}. They fight at your level${C.CFG?.contractMin ? ` for ${C.CFG.contractMin()} min${G.s.zone === 'caldera' ? ' or one Vyrnax fight' : ''}` : ''}.</span></div>
       <div class="list">${R.map((r) => { const m = L.find((x) => x.role === r.role); return `<div class="li" style="${r.hired ? 'border-color:#5ad84a' : ''}"><div class="ic round">${roleIcon(r.role)}</div><div class="tx"><b>${esc(r.name)}${m ? ` <span class="up" style="font-size:12px">· ${esc(m.name)}${m.dead ? ' (fallen)' : ''}</span>` : ''}</b><small>${esc(r.desc)}</small>${m ? `<small>${m.raid ? 'Contract: this raid' : `${m.minsLeft} min left`}${m.here ? ` · HP ${fmt(m.hp)}/${fmt(m.maxHp)}` : ' · waiting outside'}</small>` : ''}</div>${r.hired ? `<button class="btn sm bad" data-act="mdismiss" data-r="${r.role}">Dismiss</button>` : `<button class="btn sm ${r.ok ? 'pri' : ''}" data-act="mhire" data-r="${r.role}" ${r.ok ? '' : 'disabled'}>${fmt(r.cost)} ${gi('coin')}</button>`}</div>`; }).join('')}</div>
       ${L.some((m) => m.dead) ? '<div class="row" style="margin-top:8px"><button class="btn" data-act="mrevive">Revive fallen companions</button></div>' : ''}
       <p class="soft" style="font-size:12px">A balanced party is a Guardian to hold the boss, a Lightbinder to heal and one damage dealer. Companions wait outside the Warfront.</p>`);

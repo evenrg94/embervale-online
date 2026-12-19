@@ -698,7 +698,7 @@ export const ZONES = {
     perRoom: 5, boss: { key: 'hollowfrost', lvl: 37, room: 5 }, setTier: 2,
   },
   warfront: {
-    name: 'The Warfront', kind: 'pvp', size: 200, lvl: '1–35 (brackets)', pvp: true,
+    name: 'The Warfront', kind: 'pvp', size: 200, lvl: '1–60 (brackets)', pvp: true,
     sky: 0xb08a6a, fog: 0x9a7a62, ground: [0x7a6a4a, 0x8e7a52, 0x5e4e3a], seed: 77,
     spawn: [0, 76],
     portals: [{ to: 'town', x: 0, z: 86, label: 'Thornwick Village' }],
