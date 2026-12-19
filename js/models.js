@@ -909,8 +909,9 @@ function axPanelTex(key, P, pal, kind, emOnly) {
     if (kind === 'coral') { x.strokeStyle = A; x.lineWidth = 3; for (let i = 0; i < 4; i++) { const cy = h * (0.2 + i * 0.2); x.beginPath(); x.arc(w * 0.45, cy, 10, Math.PI, 0); x.arc(w * 0.45 + 10, cy - 1, 4, 0, Math.PI, true); x.stroke(); } }
     if (kind === 'filigree') { x.strokeStyle = emOnly ? A : '#8a5a1a'; x.lineWidth = 2.5; for (let i = 0; i < 4; i++) { const cy = h * (0.2 + i * 0.2); for (const k of [-1, 1]) { x.beginPath(); x.moveTo(w * 0.3, cy); x.bezierCurveTo(w * 0.45, cy + k * 12, w * 0.62, cy + k * 2, w * 0.6, cy - k * 10); x.stroke(); } } }
     if (kind === 'leaf') { x.strokeStyle = 'rgba(20,80,40,0.75)'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(0, h / 2); x.quadraticCurveTo(w * 0.5, h * 0.45, w, h * 0.5); x.stroke(); for (let i = 1; i < 6; i++) for (const k of [-1, 1]) { x.beginPath(); x.moveTo(w * i / 6, h / 2); x.quadraticCurveTo(w * (i / 6 + 0.06), h / 2 + k * h * 0.15, w * (i / 6 + 0.14), h / 2 + k * h * 0.4); x.stroke(); } }
-    if (!emOnly) { x.lineJoin = 'round'; path(); x.strokeStyle = 'rgba(15,12,18,0.5)'; x.lineWidth = 14; x.stroke(); path(); x.strokeStyle = pal[2]; x.lineWidth = 6; x.stroke(); path(); x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = 2; x.stroke();
-      x.strokeStyle = 'rgba(255,255,255,0.65)'; x.lineWidth = 3; x.beginPath(); x.moveTo(w * 0.55, h * 0.25); x.lineTo(w * 0.68, h * 0.15); x.stroke(); }
+    if (!emOnly) { x.lineJoin = 'round'; path(); x.strokeStyle = 'rgba(8,6,10,0.7)'; x.lineWidth = 20; x.stroke(); path(); x.strokeStyle = pal[2]; x.lineWidth = 7; x.stroke(); path(); x.strokeStyle = '#ffffff'; x.lineWidth = 2.5; x.stroke();
+      x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineCap = 'round'; for (const [a, b, l, lw] of [[0.5, 0.3, 0.16, 6], [0.62, 0.62, 0.1, 4], [0.36, 0.5, 0.06, 3]]) { x.lineWidth = lw; x.beginPath(); x.moveTo(w * a, h * b); x.lineTo(w * (a + l), h * (b - l * 0.8)); x.stroke(); }
+      const rg = x.createRadialGradient(w * 0.55, h * 0.35, 2, w * 0.55, h * 0.35, w * 0.45); rg.addColorStop(0, 'rgba(255,255,255,0.28)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = rg; x.fillRect(0, 0, w, h); }
     x.restore();
   }, (t) => { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; });
 }
@@ -954,12 +955,25 @@ function axeQB(t, A, M, mode, X) { // mode: 'white' | 'green' | 'unique' | 'blue
   // head: socket collar
   A(trim, C.cyl(0.06, 0.055, 0.42, 8), [0, hy, 0]); for (const y of [hy - 0.2, hy + 0.2]) A(trimD, C.cyl(0.07, 0.07, 0.04, 8), [0, y, 0]);
   // layered bit(s): trim rim plate behind, painted core plate, inset panel, rivets, cabochon
-  const P = D.bs ? D.P.map(([x, y]) => [x * D.bs, y * D.bs]) : D.P, rimP = scaleAbout(P, 1.08, 0.012, 0), coreMat = axPanelMat(`${mode}${t}c`, P, D.pal, D.kind === 'lava' && mode !== 'raid' ? 'plain' : D.inset ? (D.kind === 'rust' ? 'rust' : 'plain') : D.kind, D.inset ? 0 : D.glow || 0, mode === 'colo' ? 0.2 : 0.55);
-  const inP = D.inset ? scaleAbout(P, D.inset, 0.03, 0) : null, inMat = inP ? axPanelMat(`${mode}${D.bs ? t : ''}${t}i`, inP, D.glassPal || D.pal, D.kind, D.glow || 0, D.kind === 'glass' ? 0.1 : 0.4) : null;
-  const sides = D.dbl ? [1, -1] : [1];
+  // tier growth for the green/unique leaf family and the blue family (more plates, extra crescent, finial, colour shift)
+  if (mode === 'green' && t >= 7) D = { ...D, pal: ['#123a20', '#4a9a5c', '#fff6c8', '#3ad87a'], trim: 0xffd25a };
+  if (mode === 'blue' && t >= 7) D = { ...D, glassPal: t >= 8 ? ['#3a5ad8', '#bfe0ff', '#fffbe8', '#fff0c0'] : ['#4a3ab8', '#a89aff', '#f0ecff', '#c8b8ff'], trim: t >= 8 ? 0xfff0c8 : D.trim };
+  // layered bit(s), back to front: dark outer trim, gold trim rim, bright steel edge band, painted core plate, raised inset panel, socket strap, rivets, cabochon
+  const P = D.bs ? D.P.map(([x, y]) => [x * D.bs, y * D.bs]) : D.P, rimP = scaleAbout(P, 1.08, 0.012, 0), rim2P = scaleAbout(P, 1.15, 0.02, 0), coreP = scaleAbout(P, 0.86, -0.012, 0);
+  const coreMat = axPanelMat(`${mode}${t}${D.bs || ''}c2`, coreP, D.pal, D.kind === 'lava' && mode !== 'raid' ? 'plain' : D.inset ? (D.kind === 'rust' ? 'rust' : 'plain') : D.kind, D.inset ? 0 : D.glow || 0, mode === 'colo' ? 0.2 : 0.55);
+  const edgeM = mat(mode === 'raid' ? 0x4a3a3a : lighten(new THREE.Color(D.pal[2]).getHex(), 0.2), { metal: true, metalness: 0.75, rough: 0.12 });
+  const sunDisc = t === 8 && mode === 'white', inP = !D.inset ? null : sunDisc ? Array.from({ length: 14 }, (_, i) => [0.3 + Math.cos(i / 14 * Math.PI * 2) * 0.15, Math.sin(i / 14 * Math.PI * 2) * 0.15]) : scaleAbout(coreP, D.inset / 0.86, 0.03, 0);
+  const inMat = inP ? axPanelMat(`${mode}${D.bs ? t : ''}${t}i2`, inP, D.glassPal || D.pal, D.kind, D.glow || 0, D.kind === 'glass' ? 0.1 : 0.4) : null;
+  const sides = D.dbl ? [1, -1] : [1], key = `${mode}${t}${D.bs || ''}`;
+  const extra = []; // additional plates for tier growth: [outline, offset y, rot z, scale]
+  if ((mode === 'green' || mode === 'unique') && t >= 5) extra.push([P, 0.3, 0.55, 0.5]); if ((mode === 'green' || mode === 'unique') && t >= 7) extra.push([P, -0.3, -0.55, 0.45]);
+  if (mode === 'blue' && t >= 5) extra.push([P, 0.0, 0.0, 1.28]);
   for (const s of sides) { const R = [0, s > 0 ? 0 : Math.PI, 0], k = s > 0 ? 1 : 0.86;
-    A(trim, ptsGeo(`axr${mode}${t}${D.bs || ''}`, rimP, 0.03, 0.01), [0, hy, 0], R, [k, k, 1]); A(coreMat, ptsGeo(`axc${mode}${t}${D.bs || ''}`, P, 0.05, 0.014), [0, hy, 0], R, [k, k, 1]);
-    if (inP) A(inMat, ptsGeo(`axi${mode}${t}${D.bs || ''}`, inP, 0.084, 0.008), [0, hy, 0], R, [k, k, 1]); // inset panel proud of the plate on both faces
+    A(trimD, ptsGeo(`axr2${key}`, rim2P, 0.022, 0.008), [0, hy, 0], R, [k, k, 1]); A(trim, ptsGeo(`axr${key}`, rimP, 0.032, 0.01), [0, hy, 0], R, [k, k, 1]);
+    A(edgeM, ptsGeo(`axe${key}`, P, 0.042, 0.01), [0, hy, 0], R, [k, k, 1]); A(coreMat, ptsGeo(`axc2${key}`, coreP, 0.058, 0.012), [0, hy, 0], R, [k, k, 1]);
+    if (inP) A(inMat, ptsGeo(`axi2${key}`, inP, 0.086, 0.008), [0, hy, 0], R, [k, k, 1]); // inset panel proud of the plate on both faces
+    A(trim, C.box(0.05, 0.34 * k, 0.09), [s * 0.075, hy, 0]); for (const yy of [0.12, 0, -0.12]) A(trimD, C.ico(0.016, 0), [s * 0.075, hy + yy * k, 0.048], [0, 0, 0], 1, true); // socket strap with rivets
+    for (const [EP, oy, rz, sc] of extra) { const sk = sc * k, kk = `axx${key}${sc}`; if (mode === 'blue') A(mat(D.glassPal[1], { std: true, emissive: D.glassPal[3], ei: 0.6, opacity: 0.55 }), ptsGeo(kk, scaleAbout(EP, 1, 0.06, 0), 0.02, 0.004), [0, hy + oy, -0.03], [0, R[1], rz], [sk, sk, 1]); else { A(trim, ptsGeo(kk + 'r', rimP, 0.03, 0.01), [0, hy + oy, -0.02], [0, R[1], s * rz], [sk, sk, 1]); A(coreMat, ptsGeo(`axc2${key}`, coreP, 0.058, 0.012), [0, hy + oy, -0.02], [0, R[1], s * rz], [sk, sk, 1]); } }
     const cx = P.reduce((a, p) => a + p[0], 0) / P.length; if (D.gem) cab([s * cx * k * 0.75, hy + 0.0, 0.04], D.gem, mode === 'raid' || mode === 'colo' ? 0.05 : 0.038);
     for (const yy of [0.08, -0.08]) A(trimD, C.ico(0.014, 0), [s * 0.08, hy + yy, 0.034], [0, 0, 0], 1, true); }
   // back piece
@@ -984,6 +998,9 @@ function axeQB(t, A, M, mode, X) { // mode: 'white' | 'green' | 'unique' | 'blue
   // legendary extras
   if (mode === 'raid') { for (const [x, y] of [[0.5, 0.46], [0.66, 0.24], [0.7, -0.06], [0.62, -0.34], [0.4, -0.52]]) segXY(A, trim, [0.12, hy], [x, hy + y], 0.016, 0.035); for (let i = 0; i < 6; i++) A(mat(0x3a2a22, { metal: true }), C.cone(0.03, 0.1, 4), [0, hy - 0.5 - i * 0.12, 0.0], [0, 0, 0], [1, 1, 0.6]); } // gold wing spars + spine ridge
   if (mode === 'colo') { const V = X.pv([0.36, hy, 0.05]); for (let k = 0; k < 2; k++) { const pts = []; for (let i = 0; i <= 10; i++) { const tt = i / 10, a = tt * Math.PI * 2.5 + k * Math.PI; pts.push([Math.cos(a) * (0.02 + tt * 0.1), Math.sin(a) * (0.02 + tt * 0.1), 0]); } V.A(mat(k ? 0x6ad8ff : 0x9afcec, { emissive: k ? 0x1a9ae8 : 0x2ad8c8, ei: 1.4 }), strandGeo(pts, 0.008, 0.016, 0.5, 4, 20), [0, 0, 0], [0, 0, 0], 1, true); } X.spin(V.p, 'z', -3.0); for (let i = 0; i < 5; i++) for (const k of [-1, 1]) A(trim, wleafGeo(), [k * (0.05 + i * 0.012), hy - 0.42 + i * 0.03, 0.03], [0, 0, k * (2.2 - i * 0.2)], 0.9); }
+  if ((mode === 'green' || mode === 'unique') && t >= 7) { for (let i = 0; i < 5; i++) A(mode === 'green' ? mat(0x3ad87a) : trim, wleafGeo(), [0, top + 0.06, 0], [0, i * 1.26, 0.9], 1.4); cab([0, top + 0.1, 0.0], D.gem || 0xffd25a, 0.035); }
+  if (mode === 'blue' && t >= 7) { const R2 = X.pv([0, hy, 0]); R2.A(mat(0xe8e0ff, { emissive: 0x9a8aff, ei: 1.6 }), C.tor(0.42, 0.01, 4, 36), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true); R2.p.rotation.x = -0.7; X.spin(R2.p, 'y', -0.8); }
+  if (mode === 'blue' && t >= 8) for (let i = 0; i < 5; i++) A(mat(0xfff8e0, { std: true, flat: true, emissive: 0xffe0a0, ei: 1.4 }), C.oct(0.03), [Math.sin((i - 2) * 0.45) * 0.1, top + 0.14 + Math.cos((i - 2) * 0.45) * 0.06, 0], [0, 0, -(i - 2) * 0.45], [0.6, 2.6, 0.6]);
   if (mode === 'blue') { const R = X.pv([0.0, hy, 0]); R.A(mat(0xbfe8ff, { emissive: 0x5ab4ff, ei: 1.6 }), C.tor(0.34, 0.012, 4, 36), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true); R.p.rotation.x = 0.5; X.spin(R.p, 'y', 1.1); const O = X.pv([0.3, hy, 0]); for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2; O.A(mat(0xcfeeff, { emissive: 0x5ab4ff, ei: 0.9 }), C.oct(0.035), [Math.cos(a) * 0.42, Math.sin(a) * 0.06, Math.sin(a) * 0.42], [0, a, 0], [0.7, 2.2, 0.7], true); } X.spin(O.p, 'y', 0.8); }
   return { y0: hy - 0.3, len: 0.6, r: 0.4, halo: [0.3, hy, 0, mode === 'raid' || mode === 'colo' ? 1.0 : 0.8] };
 }
