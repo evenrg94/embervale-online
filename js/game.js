@@ -3180,7 +3180,7 @@ function questThink(dt) {
     // long trips back to town: use a Hearthstone Scroll if we have one
     if (T.zone === 'town' && s.zone !== 'town' && hops(s.zone, 'town') >= 2 && G.count('cons', 'recall') > 0) { G.useItem('recall'); AP.qt = 3; return; }
     G.autoWalkTo({ zone: T.zone, x: T.x, z: T.z, npc: T.npc, stopR: T.npc ? undefined : Math.max(2, T.r * 0.5), label: T.step, quiet: true, noOpen: true, aq: T.key });
-    AP.step = T.step.startsWith('Hunting') || T.hunt ? `Walking to ${T.step.replace(/^\w+ /, '')}` : T.npc ? `Walking to ${D.NPCS[T.npc].name}` : T.step;
+    AP.step = T.step.startsWith('Training') ? `Walking to ${D.ZONES[T.zone].name}` : T.step.startsWith('Hunting') || T.hunt ? `Walking to ${T.step.replace(/^\w+ /, '')}` : T.npc ? `Walking to ${D.NPCS[T.npc].name}` : T.step;
     return;
   }
   if (T.npc) { G.cancelAutoWalk(); AP.fightOnly = true; AP.huntKey = null; G.selNpc = ent; T.act(ent); updateMarkers(); return; }
