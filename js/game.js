@@ -1520,7 +1520,7 @@ function playerDie(src) {
   if (src?.kind === 'rival') track('pvp', { won: false, rival: src.name, lvl: s.level });
   if (G.Z.pvp && PVPM) { PVPM.deaths++; endMatch('death'); }
   $('deathMsg').textContent = msg;
-  $('btnRespawn').textContent = G.Z.pvp ? 'Respawn at camp' : 'Return to Thornwick';
+  $('btnRespawn').textContent = G.Z.pvp || G.Z.kind === 'raid' ? 'Respawn at camp' : 'Return to Thornwick'; // raids (Caldera camp, Colosseum antechamber) wrap G.respawn
   setTimeout(() => $('death').classList.remove('hidden'), 1200);
   G.ents.forEach((e) => { if (e.target === 'player') dropAggro(e); });
 }
