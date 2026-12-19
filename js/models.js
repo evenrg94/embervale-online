@@ -1029,13 +1029,74 @@ const SHQ = [ // per tier: outline, face palette [dark, mid, bright, accent], ri
   { P: [[0, 0.46], [0.3, 0.4], [0.34, 0.1], [0.24, -0.22], [0, -0.5], [-0.24, -0.22], [-0.34, 0.1], [-0.3, 0.4]], pal: ['#3a3e46', '#8a9098', '#d8dce2', '#40444c'], rim: 0x6a6a72, kind: 'plain', gem: null },
   { P: [[-0.34, 0.4], [0.34, 0.4], [0.34, 0.0], [0.2, -0.3], [0, -0.48], [-0.2, -0.3], [-0.34, 0]], pal: ['#4a525c', '#b8c0ca', '#ffffff', '#3a3028'], rim: 0xc8a050, kind: 'engr', gem: 0xffa030, inset: 0.55 },
   { P: [[-0.32, 0.52], [0, 0.58], [0.32, 0.52], [0.35, -0.36], [0, -0.56], [-0.35, -0.36]], pal: ['#1e1f26', '#4a4c5a', '#b8b8cc', '#b07aff'], rim: 0x9a9aa8, kind: 'runes', glow: 1.2, gem: 0xa060ff, inset: 0.6 },
-  { P: circPts(0.4, 24), pal: ['#4a1a10', '#a85a32', '#ffd0a0', '#ff6a1a'], rim: 0xffc83a, kind: 'lava', glow: 1.6, gem: 0xff4a1a, inset: 0.55, ears: true },
+  { P: circPts(0.4, 16), pal: ['#4a1a10', '#a85a32', '#ffd0a0', '#ff6a1a'], rim: 0xffc83a, kind: 'lava', glow: 1.6, gem: 0xff4a1a, inset: 0.55, ears: true },
   { P: [[0, 0.48], [0.18, 0.44], [0.3, 0.4], [0.33, 0.18], [0.26, 0.12], [0.34, 0.02], [0.24, -0.2], [0.14, -0.26], [0.16, -0.34], [0, -0.52], [-0.16, -0.34], [-0.14, -0.26], [-0.24, -0.2], [-0.34, 0.02], [-0.26, 0.12], [-0.33, 0.18], [-0.3, 0.4], [-0.18, 0.44]], pal: ['#4a525c', '#c8d0d8', '#ffffff', '#e8f6ff'], rim: 0xe6e8ec, kind: 'glass', glow: 0.8, gem: 0xe8f4ff, inset: 0.55, glassPal: ['#8a96a4', '#e8eef4', '#ffffff', '#ffffff'] },
   { P: [[-0.36, 0.42], [-0.2, 0.36], [0.2, 0.36], [0.36, 0.42], [0.34, 0.0], [0.22, -0.3], [0, -0.5], [-0.22, -0.3], [-0.34, 0.0]], pal: ['#24262e', '#5e626c', '#d0d4dc', '#ff6a9a'], rim: 0xb08a50, kind: 'coral', glow: 1.3, gem: 0xff6a9a, inset: 0.55, horns: true },
   { P: [[0, 0.3], [0.14, 0.38], [0.24, 0.54], [0.34, 0.32], [0.33, 0.0], [0.2, -0.3], [0, -0.52], [-0.2, -0.3], [-0.33, 0.0], [-0.34, 0.32], [-0.24, 0.54], [-0.14, 0.38]], pal: ['#5a567a', '#d0ccec', '#ffffff', '#c8a8ff'], rim: 0xffd25a, kind: 'glass', glow: 1.0, gem: 0xb08aff, inset: 0.58, glassPal: ['#5a4aa8', '#c0b0ff', '#ffffff', '#c8a8ff'], star: true },
-  { P: Array.from({ length: 24 }, (_, i) => { const a = i / 24 * Math.PI * 2, r = i % 2 ? 0.4 : 0.47; return [Math.cos(a) * r, Math.sin(a) * r]; }), pal: ['#8a5a2a', '#f0d098', '#fff8e8', '#ffd27a'], rim: 0xffb828, kind: 'filigree', glow: 0.7, gem: 0xd8202a, inset: 0.6, flame: true },
+  { P: Array.from({ length: 20 }, (_, i) => { const a = i / 20 * Math.PI * 2, r = i % 2 ? 0.4 : 0.47; return [Math.cos(a) * r, Math.sin(a) * r]; }), pal: ['#8a5a2a', '#f0d098', '#fff8e8', '#ffd27a'], rim: 0xffb828, kind: 'filigree', glow: 0.7, gem: 0xd8202a, inset: 0.6, flame: true },
 ];
-function shieldQB(A, spec, t, rar, style, darkLeather) {
+// shield face painter: lit from the top-left, an engraved border band with a repeating tier pattern, grime in the recesses,
+// battle wear (chips + scratches) on low tiers, bark relief for green, glints
+function shFaceTex(key, P, pal, t, mode) {
+  return paint(`shf${key}`, 160, 160, (x, w, h) => {
+    const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const M = ([px, py]) => [(px - x0) / (x1 - x0) * w, h - (py - y0) / (y1 - y0) * h];
+    const path = (s = 1) => { x.beginPath(); P.forEach((p, i) => { const [a, b] = M(p), cx = w / 2, cy = h / 2, q = [cx + (a - cx) * s, cy + (b - cy) * s]; i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); }); x.closePath(); };
+    const g = x.createRadialGradient(w * 0.35, h * 0.3, 4, w * 0.5, h * 0.55, w * 0.75); g.addColorStop(0, pal[2]); g.addColorStop(0.45, pal[1]); g.addColorStop(1, pal[0]); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    const r = rng(key.length * 13 + t * 7);
+    if (mode === 'green') { x.strokeStyle = 'rgba(20,40,16,0.55)'; for (let i = 0; i < 16; i++) { x.lineWidth = 2 + r() * 3; const xx = r() * w; x.beginPath(); x.moveTo(xx, 0); x.bezierCurveTo(xx + 10, h * 0.3, xx - 10, h * 0.6, xx + (r() - 0.5) * 16, h); x.stroke(); } for (let i = 0; i < 4; i++) { x.beginPath(); x.ellipse(r() * w, r() * h, 6, 10, r(), 0, 7); x.stroke(); } } // bark grain + knots
+    if (mode === 'wood') for (let i = 0; i < 6; i++) { x.fillStyle = i % 2 ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.06)'; x.fillRect(i * w / 6, 0, w / 6, h); x.fillStyle = 'rgba(30,16,6,0.6)'; x.fillRect(i * w / 6, 0, 2, h); }
+    // border band: dark recess + light lip, repeating pattern marks along it
+    x.save(); path(); x.clip();
+    x.lineJoin = 'round'; path(0.86); x.strokeStyle = 'rgba(10,8,12,0.55)'; x.lineWidth = 16; x.stroke(); path(0.86); x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 2; x.stroke(); path(0.74); x.strokeStyle = 'rgba(10,8,12,0.45)'; x.lineWidth = 2; x.stroke();
+    const pts = P.map((p) => { const [a, b] = M(p); return [w / 2 + (a - w / 2) * 0.8, h / 2 + (b - h / 2) * 0.8]; }); x.fillStyle = pal[3]; x.strokeStyle = 'rgba(255,255,255,0.4)';
+    for (let i = 0; i < pts.length; i++) { const [a, b] = pts[i], [c, d] = pts[(i + 1) % pts.length]; for (let k = 0; k < 3; k++) { const f = (k + 0.5) / 3, px = a + (c - a) * f, py = b + (d - b) * f; x.beginPath(); if (t % 3 === 0) x.arc(px, py, 2.4, 0, 7); else if (t % 3 === 1) { x.moveTo(px - 3, py + 3); x.lineTo(px, py - 3); x.lineTo(px + 3, py + 3); } else { x.moveTo(px, py - 3.5); x.lineTo(px + 3, py); x.lineTo(px, py + 3.5); x.lineTo(px - 3, py); } x.closePath(); x.fill(); } }
+    // grime in the recess, battle wear, glints
+    const gr = x.createRadialGradient(w / 2, h / 2, w * 0.25, w / 2, h / 2, w * 0.6); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(20,14,10,0.35)'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    if (t <= 1 || mode === 'wood') { x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 1; for (let i = 0; i < 9; i++) { const a = r() * w, b = r() * h; x.beginPath(); x.moveTo(a, b); x.lineTo(a + (r() - 0.5) * 30, b + (r() - 0.5) * 12); x.stroke(); } x.fillStyle = 'rgba(15,10,8,0.7)'; for (let i = 0; i < 5; i++) { const a = r() * w, b = r() * h; x.beginPath(); x.moveTo(a, b); x.lineTo(a + 6, b + 2); x.lineTo(a + 2, b + 6); x.fill(); } }
+    x.strokeStyle = 'rgba(255,255,255,0.8)'; x.lineCap = 'round'; for (const [a, b, l, lw] of [[0.28, 0.32, 0.12, 6], [0.4, 0.22, 0.06, 4]]) { x.lineWidth = lw; x.beginPath(); x.moveTo(w * a, h * b); x.lineTo(w * (a + l), h * (b - l * 0.6)); x.stroke(); }
+    x.restore();
+  }, (tt) => { tt.wrapS = tt.wrapT = THREE.ClampToEdgeWrapping; });
+}
+const shFaceMat = (key, P, pal, t, mode) => refMat('shf' + key, () => new THREE.MeshStandardMaterial({ map: shFaceTex(key, P, pal, t, mode), metalness: mode === 'green' || mode === 'wood' ? 0.05 : 0.5, roughness: 0.35, envMap: metalEnv(), envMapIntensity: 0.9 }));
+// sculpted relief emblem per tier (sits on the face, under the boss); cleric = holy cross/sun on every tier
+function shieldEmblem(A, t, trim, trimD, style, mode, gemC) {
+  const z = 0.08;
+  if (mode === 'blue') { const cm = mat(0xdff4ff, { std: true, flat: true, emissive: 0x5ab4ff, ei: 1.1 }); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; A(cm, C.oct(0.04), [Math.cos(a) * 0.1, Math.sin(a) * 0.1, z], [0, 0, a - Math.PI / 2], [0.7, 2.2, 0.6]); } A(cm, C.oct(0.07), [0, 0, z + 0.02], [0, 0.4, 0], [1, 1.4, 0.7]); return; } // faceted crystal star
+  if (mode === 'green') { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; A(mat(0x3a6a2a), wleafGeo(), [Math.cos(a) * 0.05, Math.sin(a) * 0.05, z], [0, 0, a - Math.PI / 2], 1.6); } return; } // leaf rosette
+  if (style === 'cleric') { A(trim, C.box(0.06, 0.5, 0.03), [0, 0, z - 0.01]); A(trim, C.box(0.38, 0.06, 0.03), [0, 0.06, z - 0.01]); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; A(trim, C.cone(0.02, i % 2 ? 0.06 : 0.1, 4), [Math.cos(a) * 0.15, Math.sin(a) * 0.15, z - 0.005], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } return; }
+  if (t === 0) return;
+  if (t === 1) { A(trim, shapeGeo('shchev', (q) => { q.moveTo(-0.2, 0.1); q.lineTo(0, -0.08); q.lineTo(0.2, 0.1); q.lineTo(0.2, 0.0); q.lineTo(0, -0.18); q.lineTo(-0.2, 0.0); q.closePath(); }, 0.02, 0.006, 2), [0, 0.14, z - 0.01]); }
+  else if (t === 2) for (const k of [-1, 1]) { A(trim, C.box(0.03, 0.34, 0.02), [0, 0, z], [0, 0, k * 0.7]); A(trim, C.box(0.1, 0.025, 0.02), [k * 0.09, -0.1, z], [0, 0, k * 0.7]); } // crossed swords
+  else if (t === 3) { A(trim, C.tor(0.15, 0.016, 4, 24), [0, 0, z]); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; A(mat(0xb07aff, { emissive: 0xb07aff, ei: 1.3 }), C.box(0.025, 0.05, 0.02), [Math.cos(a) * 0.15, Math.sin(a) * 0.15, z + 0.012], [0, 0, a], 1, true); } } // rune circle
+  else if (t === 4) wyrmHead(A, trim, trimD, mat(0xffd040, { emissive: 0xffa020, ei: 2 }), [0, 0.12, z], 1.2, [0, 0, 0], true); // beast head
+  else if (t === 5) A(trim, wboltGeo(), [-0.08, -0.14, z], [0, 0, 0], 2.4);
+  else if (t === 6) for (const k of [-1, 1]) A(trim, strandGeo([[0, 0, 0], [k * 0.1, 0.04, 0], [k * 0.14, -0.04, 0], [k * 0.09, -0.09, 0], [k * 0.05, -0.05, 0]], 0.022, 0.006, 0.5, 5, 8), [k * 0.04, 0.12, z]); // wave curls
+  else if (t === 7) { A(trim, star4Geo(), [0, 0, z], [0, 0, 0.785], 2.4); A(trim, C.tor(0.2, 0.012, 4, 26), [0, 0, z - 0.01]); }
+  else if (t === 8) { A(trim, C.cyl(0.16, 0.16, 0.02, 20), [0, 0, z - 0.01], [Math.PI / 2, 0, 0]); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; A(trim, C.cone(0.02, i % 2 ? 0.06 : 0.11, 4), [Math.cos(a) * 0.21, Math.sin(a) * 0.21, z - 0.005], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } }
+}
+// rim + edge detail: riveted rim segments, per-tier corner ornaments, side buckles (strap hints), hanging details, sparkles
+function shieldEdge(A, parent, P, t, trim, trimD, mode, D) {
+  P.forEach((p, i) => { if (P.length > 10 && i % (P.length > 16 ? 3 : 2)) return; const q = P[(i + 1) % P.length], a = Math.atan2(q[1] - p[1], q[0] - p[0]); A(trimD, C.box(0.016, 0.06, 0.07), [p[0] * 1.04, p[1] * 1.04, -0.005], [0, 0, a + Math.PI / 2]); A(trim, C.ico(0.012, 0), [p[0] * 1.04, p[1] * 1.04, 0.033], [0, 0, 0], 1, true); }); // riveted rim joints
+  const top = P.reduce((m, p) => (p[1] > m[1] ? p : m)), bot = P.reduce((m, p) => (p[1] < m[1] ? p : m));
+  const corners = P.filter((p) => Math.abs(p[0]) > 0.2 && Math.abs(p[1]) > 0.1).slice(0, 4);
+  for (const c of corners) { const k = Math.sign(c[0]) || 1, up = c[1] > 0;
+    if (t === 1 || mode === 'blue') A(trim, C.box(0.06, 0.06, 0.06), [c[0] * 1.02, c[1] * 1.02, 0.02], [0, 0, 0.785]);
+    else if (t === 2) A(trim, wleafGeo(), [c[0], c[1], 0.03], [0, 0, Math.atan2(c[1], c[0]) - Math.PI / 2], 1.2);
+    else if (t === 3) A(trim, C.cone(0.025, 0.12, 4), [c[0] * 1.08, c[1] * 1.08, 0], [0, 0, Math.atan2(c[1], c[0]) - Math.PI / 2], [1, 1, 0.5]);
+    else if (t === 5) A(trim, C.cone(0.022, 0.14, 4), [c[0] * 1.1, c[1] * 1.05, 0], [0, 0, Math.atan2(c[1], c[0]) - Math.PI / 2 + 0.4 * k], [1, 1, 0.4]);
+    else if (t === 6) A(trim, strandGeo([[0, 0, 0], [k * 0.05, up ? 0.05 : -0.05, 0], [k * 0.02, up ? 0.1 : -0.1, 0]], 0.022, 0.005, 1, 4, 6), [c[0] * 1.05, c[1] * 1.05, 0]);
+    else if (t === 7) A(trim, star4Geo(), [c[0] * 1.08, c[1] * 1.08, 0.01], [0, 0, 0], 0.55);
+    else if (t >= 4 && up) A(trim, wflameGeo(), [c[0] * 1.06, c[1] * 1.06, 0], [0, 0, Math.atan2(c[1], c[0]) - Math.PI / 2], [1.2, 1, 1]); }
+  for (const k of [-1, 1]) { const ex = P.reduce((m, p) => (k * p[0] > k * m[0] ? p : m)); A(darkLeatherBuckle(), C.box(0.05, 0.08, 0.04), [ex[0] * 1.08, 0.05, -0.06]); A(trimD, C.tor(0.02, 0.005, 4, 8), [ex[0] * 1.12, 0.05, -0.06], [0, Math.PI / 2, 0]); } // strap buckles at the silhouette
+  if (t === 3 || t === 6 || t === 8 || (mode === 'green' && t === 5)) { for (let i = 0; i < 4; i++) A(trimD, C.tor(0.018, 0.005, 4, 8), [bot[0], bot[1] - 0.04 - i * 0.032, 0.02], [i % 2 ? 0 : Math.PI / 2, 0, 0], 1, true); A(mode === 'green' ? mat(0x3ad87a) : trim, C.oct(0.03), [bot[0], bot[1] - 0.19, 0.02], [0, 0, 0], [1, 1.5, 0.6]); } // hanging chain + charm
+  if (t === 4 || t === 7 || mode === 'blue') for (const k of [-1, 1]) { const ex = P.reduce((m, p) => (k * p[0] > k * m[0] ? p : m)); for (let i = 0; i < 3; i++) A(mat(mode === 'blue' ? 0x8ad8ff : t === 4 ? 0xd8202a : 0xffd25a), strandGeo([[0, 0, 0], [(i - 1) * 0.01, -0.07, 0.01], [(i - 1) * 0.016, -0.16, 0.015]], 0.01, 0.005, 1, 3, 4), [ex[0] * 1.02, -0.06, 0.03], [0, 0, 0], 1, 'thin'); } // tassels
+  if (D.glow && (D.kind === 'lava' || D.kind === 'glass') && parent) { const n = 8, geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) arr.set([Math.sin(i * 2.3) * 0.16, Math.cos(i * 1.7) * 0.2, 0.09], i * 3); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3)); const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: new THREE.Color((D.glassPal || D.pal)[3]), map: sparkleSprite(), size: 0.07, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); parent.add(pts); }
+  if (t <= 1 && mode === 'white') for (let i = 0; i < 3; i++) A(mat(0x1a1410), C.box(0.03, 0.012, 0.075), [Math.sin(i * 2.1) * 0.2, Math.cos(i * 1.3) * 0.25, 0], [0, 0, i], 1, true); // chips in the edge
+  if (mode === 'green') { for (let i = 0; i < 4; i++) A(mat(0x5a3a22), strandGeo([[0, 0, 0], [0.02, 0.12, 0], [-0.01, 0.24, 0]], 0.014, 0.008, 0.5, 4, 6), [-0.15 + i * 0.06, -0.3 + (i % 2) * 0.04, 0.05], [0, 0, (i - 2.5) * 0.08], 1, 'thin'); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 0.6; A(mat(i % 2 ? 0x2a8a4a : 0x4aa85a), wleafGeo(), [Math.cos(a) * 0.3, Math.sin(a) * 0.36, 0.04], [0, 0, a - Math.PI / 2], 0.9); } } // bark ridges + second leaf ring
+}
+let _buckleM = null; const darkLeatherBuckle = () => (_buckleM ||= mat(0x3a2414));
+function shieldQB(A, spec, t, rar, style, darkLeather, parent) {
   let D = SHQ[t]; const green = rar === 'green', blue = rar === 'blue';
   if (green) D = { P: [[0, 0.56], [0.2, 0.42], [0.34, 0.16], [0.34, -0.1], [0.22, -0.34], [0, -0.52], [-0.22, -0.34], [-0.34, -0.1], [-0.34, 0.16], [-0.2, 0.42]], pal: t >= 7 ? ['#123a20', '#4a9a5c', '#fff6c8', '#3ad87a'] : ['#1e4a2a', '#5a9a6a', '#e8fff0', '#3ad87a'], rim: t >= 7 ? 0xffd25a : 0x6a4a2a, kind: 'leaf', gem: SHQ[t].gem || 0x3ad87a, leafy: true };
   if (blue) { const T = Math.max(3, t); D = { P: [[0, 0.52], [0.3, 0.42], [0.36, 0.08], [0.24, -0.26], [0, -0.56], [-0.24, -0.26], [-0.36, 0.08], [-0.3, 0.42]], pal: ['#8a9ab0', '#e8f0f8', '#ffffff', '#8ad8ff'], rim: T >= 8 ? 0xfff0c8 : 0xe8eef8, kind: 'glass', glow: 1.2, gem: 0x5ab4ff, inset: 0.7, glassPal: T >= 8 ? ['#3a5ad8', '#bfe0ff', '#fffbe8', '#fff0c0'] : T >= 7 ? ['#4a3ab8', '#a89aff', '#f0ecff', '#c8b8ff'] : ['#1a5ad8', '#5ab4ff', '#dff4ff', '#8ad8ff'], shards: T >= 5 ? (T >= 8 ? 8 : 5) : 3, T }; }
@@ -1043,12 +1104,12 @@ function shieldQB(A, spec, t, rar, style, darkLeather) {
   const trim = mat(D.rim, { metal: true, metalness: 0.65, rough: 0.25 }), trimD = mat(darken(D.rim, 0.55), { metal: true, metalness: 0.55, rough: 0.35 }), P = D.P;
   const key = `sh${green ? 'g' : blue ? 'b' + D.T : cleric ? 'c' : ''}${t}`;
   const faceKind = D.inset ? (D.kind === 'wood' ? 'wood' : 'plain') : D.kind;
-  const face = axPanelMat(key + 'f', scaleAbout(P, 0.9), D.pal, faceKind === 'wood' ? 'rust' : faceKind, D.inset ? 0 : D.glow || 0, D.kind === 'wood' || green ? 0.05 : 0.5);
+  const mode = green ? 'green' : blue ? 'blue' : D.kind === 'wood' ? 'wood' : 'white', face = shFaceMat(key + 'f2', scaleAbout(P, 0.9), D.pal, t, mode);
   A(trimD, ptsGeo(key + 'r2', scaleAbout(P, 1.1), 0.03, 0.01), [0, 0, -0.02]); A(trim, ptsGeo(key + 'r', scaleAbout(P, 1.04), 0.05, 0.014), [0, 0, -0.005]);
   A(face, ptsGeo(key + 'c', scaleAbout(P, 0.9), 0.07, 0.014), [0, 0, 0.0]);
   if (D.inset) A(axPanelMat(key + 'i', scaleAbout(P, D.inset), D.glassPal || D.pal, D.kind, D.glow || 0, D.kind === 'glass' ? 0.1 : 0.4), ptsGeo(key + 'i', scaleAbout(P, D.inset), 0.1, 0.008), [0, 0, 0]);
   // stud ring along the rim, boss with prong-set gem, engraved cross straps for low tiers
-  P.forEach((p, i) => { if (i % 2) return; A(trimD, C.ico(0.016, 0), [p[0] * 0.97, p[1] * 0.97, 0.04], [0, 0, 0], 1, true); });
+  P.forEach((p, i) => { if (i % (P.length > 16 ? 4 : 2)) return; A(trimD, C.ico(0.016, 0), [p[0] * 0.97, p[1] * 0.97, 0.04], [0, 0, 0], 1, true); });
   const br = t === 0 ? 0.07 : 0.085; A(trim, C.sph(br, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), [0, 0, 0.05], [Math.PI / 2, 0, 0], [1, 0.75, 1]); A(trimD, C.tor(br, 0.014, 4, 18), [0, 0, 0.05]);
   if (D.gem) { A(mat(D.gem, { std: true, emissive: D.gem, ei: 0.9, rough: 0.1 }), C.sph(0.045, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), [0, 0, 0.1], [Math.PI / 2, 0, 0], [1, 0.6, 1]); A(mat(0xffffff, { emissive: 0xffffff, ei: 1 }), C.sph(0.012, 6, 4), [-0.016, 0.016, 0.125], [0, 0, 0], 1, true); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; A(trim, C.cone(0.01, 0.03, 4), [Math.cos(a) * 0.045, Math.sin(a) * 0.045, 0.115], [0, 0, a - Math.PI / 2], [1, 1, 0.6], true); } }
   if (t <= 1 && !green && !blue) for (const y of [0.18, -0.18]) A(mat(0x4a4a52, { metal: true }), C.box(0.62, 0.04, 0.02), [0, y, 0.045]); // iron bands
@@ -1059,9 +1120,10 @@ function shieldQB(A, spec, t, rar, style, darkLeather) {
   if (t >= 4 && !green && !blue) for (const sy of [1, -1]) for (const sx of [1, -1]) A(trim, strandGeo([[0, 0, 0], [sx * 0.06, sy * 0.02, 0], [sx * 0.08, sy * 0.08, 0], [sx * 0.05, sy * 0.1, 0], [sx * 0.03, sy * 0.07, 0]], 0.012, 0.004, 1, 4, 8), [sx * 0.06, sy * 0.06, 0.06], [0, 0, 0], 1, 'thin'); // filigree round the boss
   if (cleric && t >= 1) { const gm = mat(0xffd25a, { metal: true, metalness: 0.6, rough: 0.25 }); A(gm, C.box(0.05, 0.62, 0.02), [0, 0, 0.075]); A(gm, C.box(0.46, 0.05, 0.02), [0, 0.06, 0.075]); if (t >= 3) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; A(gm, C.cone(0.022, 0.09, 4), [Math.cos(a) * 0.15, Math.sin(a) * 0.15, 0.075], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } } // holy cross + sun rays relief
   if (D.leafy && t >= 5) for (const k of [-1, 1]) A(mat(t >= 7 ? 0x3ad87a : 0x2a8a4a), wleafGeo(), [k * 0.32, 0.1, -0.01], [0, 0, -k * 1.1], 2.8); // leaf wings
-  if (D.leafy && t >= 7) { for (let i = 0; i < 5; i++) A(mat(0xffd25a, { metal: true, metalness: 0.5, rough: 0.3 }), wleafGeo(), [(i - 2) * 0.06, 0.56, 0.0], [0, 0, -(i - 2) * 0.35], 1.4); qbCab(A, trim, trimD, [0, 0.5, 0.04], 0xffd25a, 0.03); }
-  if (D.leafy) { for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; A(mat(t >= 7 ? 0x3ad87a : 0x2a8a4a), wleafGeo(), [Math.cos(a) * 0.36, Math.sin(a) * 0.4, 0.03], [0, 0, a - Math.PI / 2], 1.1); } vineWrap(A, mat(0x2a6a3a), 0, -0.44, 0.44, 0.02, 0); }
+  if (D.leafy && t >= 7) { for (let i = 0; i < 3; i++) A(mat(0xffd25a, { metal: true, metalness: 0.5, rough: 0.3 }), wleafGeo(), [(i - 1) * 0.07, 0.56, 0.0], [0, 0, -(i - 1) * 0.45], 1.5); qbCab(A, trim, trimD, [0, 0.5, 0.04], 0xffd25a, 0.03); }
+  if (D.leafy) { for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; A(mat(t >= 7 ? 0x3ad87a : 0x2a8a4a), wleafGeo(), [Math.cos(a) * 0.36, Math.sin(a) * 0.4, 0.03], [0, 0, a - Math.PI / 2], 1.1); } vineWrap(A, mat(0x2a6a3a), 0, -0.44, 0.44, 0.02, 0); }
   if (D.shards) for (let i = 0; i < D.shards; i++) { const a = i / D.shards * Math.PI * 2 + 0.3; A(mat(0xdff4ff, { std: true, flat: true, emissive: 0x5ab4ff, ei: 1.0 }), C.oct(0.04), [Math.cos(a) * 0.46, Math.sin(a) * 0.54, -0.02], [0, 0, a - Math.PI / 2], [0.6, 2.4, 0.6]); }
+  shieldEmblem(A, t, trim, trimD, style, mode, D.gem); shieldEdge(A, parent, P, t, trim, trimD, mode, D);
   // back: plank + straps
   A(mat(0x5a3a22), ptsGeo(key + 'bk', scaleAbout(P, 0.95), 0.02, 0), [0, 0, -0.06]); for (const y of [0.14, -0.12]) A(darkLeather, C.cyl(0.018, 0.018, 0.4, 6), [0, y, -0.08], [0, 0, Math.PI / 2]); A(darkLeather, C.cap(0.025, 0.1, 6), [0, 0.01, -0.105]);
   return D.glow || blue ? [0, 0, 0.12, blue ? 0.6 : 0.4, blue ? 0x8ad8ff : new THREE.Color(D.pal[3]).getHex()] : null;
@@ -2013,7 +2075,7 @@ function buildShield0(K, parent, spec, ctx) {
     shape = 'kite'; A(tmat(themeTex('ice', 0x9ad0f0)), bentShield(shape, 0.06, 0.03, bow));
     const fi = mat(0x5a6a7a, { metal: true, metalness: 0.4, rough: 0.45 }); for (let i = -2; i <= 2; i++) A(fi, C.cyl(0.012, 0.012, 0.7 - Math.abs(i) * 0.12, 5), [i * 0.1, -0.02, 0.06]); for (const y of [0.18, -0.12]) A(fi, C.cyl(0.012, 0.012, 0.52, 5), [0, y, 0.065], [0, 0, Math.PI / 2]);
     const ice = mat(0xd8f8ff, { emissive: 0x6ad8ff, ei: 0.6 }); for (const [x, y, a] of [[-0.3, 0.38, 0.6], [0.3, 0.38, -0.6], [0, -0.46, Math.PI]]) A(ice, C.oct(0.04), [x, y, 0], [0, 0, a], [0.7, 2.6, 0.7]); halo = [0, 0.05, 0.08, 0.45, 0x8ae8ff];
-  } else if (!spec.legacy) { halo = shieldQB(A, spec, t, rar, style, darkLeather); shape = null; // quality-bar shields (white tiers, green leaf, blue Shardlight)
+  } else if (!spec.legacy) { halo = shieldQB(A, spec, t, rar, style, darkLeather, parent); shape = null; // quality-bar shields (white tiers, green leaf, blue Shardlight)
   } else { // legacy white tier shapes: Buckler -> Kite -> Heater -> Tower -> Aegis; green adds an emblem + green enamel
     shape = ['round', 'kite', 'heater', 'tower', 'aegis', 'kite', 'tower', 'round', 'aegis'][t]; bow = shape === 'round' || shape === 'aegis' ? 0.15 : 0.11;
     const green = rar === 'green' || rar === 'blue', emblem = green ? (style === 'cleric' ? 'sun' : 'swords') : null;
@@ -2031,6 +2093,12 @@ function buildShield0(K, parent, spec, ctx) {
       else if (t === 8) { for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; A(rim, C.cone(0.04, i % 2 ? 0.1 : 0.16, 4), [Math.cos(a) * 0.45, Math.sin(a) * 0.45, -0.01], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } A(rim, wflameGeo(), [0, 0.42, 0.0], [0, 0, 0], [2.2, 1.6, 1.2]); }
       A(M_.gem, C.oct(0.04), [0, 0, 0.11], [0, 0, 0], [1, 1.3, 0.6]); }
     if (green) { const en = mat(0x3ad87a, { metal: true, metalness: 0.25, rough: 0.35 }); if (shape === 'round' || shape === 'aegis') A(en, C.tor(shape === 'aegis' ? 0.37 : 0.31, 0.02, 5, 30), [0, 0, 0.045]); else rimGlow(shape, bow, en, 1.09); } // green enamel rim
+  }
+  if (shape && (model || boss)) { // raise the named / legendary / boss-unique shields: riveted rim joints, per-tier ornaments, buckles, hanging charm, sparkles
+    const SP = { round: circPts(0.34, 12), aegis: circPts(0.4, 12), kite: SHQ[1].P, heater: SHQ[2].P, tower: SHQ[3].P, moon: SHQ[1].P }[shape] || circPts(0.36, 12);
+    const hc = halo ? halo[4] : 0xffc83a, lt = model && /^(raid|colo)/.test(model) ? 8 : model ? 7 : 6, tm = mat(model && /^ultra/.test(model) ? 0xe8eef8 : 0xffc83a, { metal: true, metalness: 0.65, rough: 0.25 });
+    shieldEdge(A, parent, SP.map(([x, y]) => [x * 0.97, y * 0.97]), lt, tm, mat(darken(hc, 0.4), { metal: true, metalness: 0.5, rough: 0.4 }), 'legend', { glow: 1, kind: 'glass', pal: ['#000', '#000', '#000', '#' + new THREE.Color(hc).getHexString()] });
+    SP.forEach((p, i) => { if (i % 2) return; A(tm, C.ico(0.014, 0), [p[0] * 0.9, p[1] * 0.9, 0.06], [0, 0, 0], 1, true); });
   }
   if (shape) back(shape, bow);
   return halo;
