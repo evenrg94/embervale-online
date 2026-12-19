@@ -2154,8 +2154,16 @@ function mobDest(keys, onlyZone) {
   return { zone: c.zone, x: c.x, z: c.z, stopR: Math.max(3, Math.min(8, c.r * 0.45)), label: `${onlyZone && !keys ? 'Hunting grounds' : D.MONSTERS[c.k].name} · ${D.ZONES[c.zone].name}` };
 }
 function bossDest(key) {
-  for (const [zk, Z] of Object.entries(D.ZONES)) if (Z.boss?.key === key) { const [x, z, r] = Z.rooms[Z.boss.room]; return { zone: zk, x, z, stopR: r * 0.5, label: `${D.MONSTERS[key].name} · ${Z.name}` }; }
+  for (const [zk, Z] of Object.entries(D.ZONES)) if (Z.boss?.key === key) { const [x, z, r] = Z.rooms[Z.boss.room]; return { zone: zk, x, z, stopR: r * 0.5, lvl: Z.boss.lvl, label: `${D.MONSTERS[key].name} · ${Z.name}` }; }
+  // QA 12-19: expansion story/side bosses are field elites and world champions (Z.elites), not dungeon bosses: without this the
+  // quest tracker had no destination for them and auto-quest skipped the main story (The Storm-Caller, The Colossus Wakes, ...)
+  for (const [zk, Z] of Object.entries(D.ZONES)) { const el = Z.kind !== 'dungeon' && (Z.elites || []).find((x) => x[0] === key); if (el) return { zone: zk, x: el[2], z: el[3], stopR: 5, lvl: el[1], field: true, label: `${D.MONSTERS[key].name} · ${Z.name}` }; }
   return null;
+}
+// seconds until a field elite / world champion of `key` is up again (0 = up, or unknown: elites respawn with the zone)
+function fieldBossWait(key, zone) {
+  if (G.s.zone === zone) { const e = G.ents.find((x) => x.kind === 'mob' && x.key === key); return e && e.dead ? Math.max(0, (e.respawnAt || 0) - now()) : 0; }
+  return D.MONSTERS[key]?.champion ? Math.max(0, (((G.s.bossTimers || {})['ch_' + key] || 0) - Date.now()) / 1000) : 0;
 }
 G.questDest = (id) => {
   const q = D.QUESTS[id]; if (!q || !G.s) return null;
@@ -2178,7 +2186,7 @@ G.questDanger = (id) => {
   const q = D.QUESTS[id], a = G.s?.quests.active[id]; if (!q || !a || G.questReady(id)) return null;
   const i = q.obj.findIndex((o, k) => questObjProgress(id, k) < (o.n || 1)), o = q.obj[i]; if (!o) return null;
   let lvl = 0, name = '';
-  if (o.t === 'boss') { const d = bossDest(o.m); if (d) { lvl = D.ZONES[d.zone].boss.lvl; name = D.MONSTERS[o.m].name; } }
+  if (o.t === 'boss') { const d = bossDest(o.m); if (d) { lvl = d.lvl; name = D.MONSTERS[o.m].name; } }
   else if (o.t === 'kill' || o.t === 'collect') { const k = o.t === 'kill' ? (o.m === '*' ? null : [o.m]) : o.from; const h = huntArea(k, o.m === '*' ? NPC_ZONE[q.giver] : null); if (h) { lvl = Math.round(h.lv); name = k ? D.MONSTERS[k[0]].name : 'monsters'; } }
   return lvl && lvl >= G.s.level + 3 ? { lvl, name, hero: G.s.level } : null;
 };
@@ -3033,9 +3041,13 @@ function objTask(id) {
   if (o.t === 'mirror') return { skip: 'manual' }; // the Trial of the Mirror is never auto-played
   if (o.t === 'boss') {
     const d = bossDest(o.m); if (!d) return { skip: 'none' };
-    const B = D.ZONES[d.zone].boss; if (lv < B.lvl - 1) return { skip: 'level', need: B.lvl - 1, zone: d.zone };
+    if (lv < d.lvl - 1) return { skip: 'level', need: d.lvl - 1, zone: d.zone };
     const gs = gateSkip(d.zone); if (gs) return gs;
-    return { key, ...d, r: D.ZONES[d.zone].rooms[B.room][2], hunt: true, keys: new Set([o.m]), step: `Fighting ${D.MONSTERS[o.m].name}`, quest: id };
+    if (d.field) { // field elite / world champion: hunt at its spawn; while it is down, other quests first (planQuest), else wait there
+      const wait = fieldBossWait(o.m, d.zone), nm = D.MONSTERS[o.m].name;
+      return { key, zone: d.zone, x: d.x, z: d.z, r: 16, hunt: true, keys: new Set([o.m]), wait, step: wait > 5 ? `Waiting for ${nm} (back in ~${Math.max(1, Math.round(wait / 60))} min)` : `Fighting ${nm}`, quest: id };
+    }
+    return { key, ...d, r: D.ZONES[d.zone].rooms[D.ZONES[d.zone].boss.room][2], hunt: true, keys: new Set([o.m]), step: `Fighting ${D.MONSTERS[o.m].name}`, quest: id };
   }
   const keys = o.t === 'kill' ? (o.m === '*' ? null : [o.m]) : o.from;
   const a = huntArea(keys, o.t === 'kill' && o.m === '*' ? NPC_ZONE[q.giver] : null); if (!a) return { skip: 'none' };
@@ -3069,7 +3081,7 @@ function planQuest() {
   const midHunt = !!AP.huntKey && String(AP.huntKey).startsWith('q:') && active.some((id) => { const t = objTask(id); return t && !t.skip && t.key === AP.huntKey; });
   if (hereQ && !midHunt && !(sc.capped && active.some((x) => Q[x].main))) return npcTask(Q[hereQ].giver, `Accepting ${Q[hereQ].name}`, () => offerQuests(Q[hereQ].giver, offeredBy(Q[hereQ].giver)), hereQ);
   // 3. progress active quests (main first, then lowest level); remember level gates
-  const skipped = [];
+  const skipped = []; let bossWait = null;
   // main story first; then objectives in this zone; then lowest level. Grey side quests last.
   const tzone = (id) => { const t = objTask(id); return t && !t.skip ? t.zone : null; };
   const ord = active.map((id) => [id, here(tzone(id)) ? 0 : 1]).sort((a, b) => (Q[b[0]].main ? 1 : 0) - (Q[a[0]].main ? 1 : 0) || (greyQuest(a[0]) ? 1 : 0) - (greyQuest(b[0]) ? 1 : 0) || a[1] - b[1] || Q[a[0]].lvl - Q[b[0]].lvl).map((x) => x[0]);
@@ -3079,11 +3091,13 @@ function planQuest() {
     if (capped && !Q[id].promo) continue;
     const t = objTask(id); if (!t) continue;
     if (t.skip) { if (t.skip === 'level') skipped.push(t); continue; }
+    if (t.wait > 90) { bossWait ||= t; continue; } // field boss down for a while: other work first
     return t;
   }
-  if (capped) return { stop: 'cap' };
+  if (capped) return bossWait || { stop: 'cap' };
   // 4. accept elsewhere
   if (avail.length) { const id = avail[0]; return npcTask(Q[id].giver, `Accepting ${Q[id].name}`, () => offerQuests(Q[id].giver, offeredBy(Q[id].giver)), id); }
+  if (bossWait) return bossWait; // nothing else to do: wait at its spawn (the hunt filler keeps killing the area's monsters)
   // 5. repeatable bounty for this level band
   const bounty = Object.keys(Q).filter((id) => Q[id].repeat && G.questForMe(id) && Q[id].obj.every((o) => o.t === 'kill') && Q[id].lvl <= lv).sort((a, b) => Q[b].lvl - Q[a].lvl)[0];
   if (bounty && G.questAvailable(bounty) && !s.quests.active[bounty] && !AP.declined?.has(bounty)) return npcTask(Q[bounty].giver, `Accepting ${Q[bounty].name}`, () => offerQuests(Q[bounty].giver, [bounty]), bounty);
