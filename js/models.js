@@ -1070,7 +1070,7 @@ function shieldEmblem(A, t, trim, trimD, style, mode, gemC) {
   const z = 0.08;
   if (mode === 'blue') { const cm = mat(0xdff4ff, { std: true, flat: true, emissive: 0x5ab4ff, ei: 1.1 }); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; A(cm, C.oct(0.04), [Math.cos(a) * 0.1, Math.sin(a) * 0.1, z], [0, 0, a - Math.PI / 2], [0.7, 2.2, 0.6]); } A(cm, C.oct(0.07), [0, 0, z + 0.02], [0, 0.4, 0], [1, 1.4, 0.7]); return; } // faceted crystal star
   if (mode === 'green') { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; A(mat(0x3a6a2a), wleafGeo(), [Math.cos(a) * 0.05, Math.sin(a) * 0.05, z], [0, 0, a - Math.PI / 2], 1.6); } return; } // leaf rosette
-  if (style === 'cleric') { A(trim, C.box(0.06, 0.5, 0.03), [0, 0, z - 0.01]); A(trim, C.box(0.38, 0.06, 0.03), [0, 0.06, z - 0.01]); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; A(trim, C.cone(0.02, i % 2 ? 0.06 : 0.1, 4), [Math.cos(a) * 0.15, Math.sin(a) * 0.15, z - 0.005], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } return; }
+  if (style === 'cleric') { A(trim, C.box(0.06, 0.5, 0.03), [0, 0, z - 0.01]); A(trim, C.box(0.38, 0.06, 0.03), [0, 0.06, z - 0.01]); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; A(trim, C.cone(0.02, i % 2 ? 0.06 : 0.1, 4), [Math.cos(a) * 0.15, Math.sin(a) * 0.15, z - 0.005], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } return; }
   if (t === 0) return;
   if (t === 1) { A(trim, shapeGeo('shchev', (q) => { q.moveTo(-0.2, 0.1); q.lineTo(0, -0.08); q.lineTo(0.2, 0.1); q.lineTo(0.2, 0.0); q.lineTo(0, -0.18); q.lineTo(-0.2, 0.0); q.closePath(); }, 0.02, 0.006, 2), [0, 0.14, z - 0.01]); }
   else if (t === 2) for (const k of [-1, 1]) { A(trim, C.box(0.03, 0.34, 0.02), [0, 0, z], [0, 0, k * 0.7]); A(trim, C.box(0.1, 0.025, 0.02), [k * 0.09, -0.1, z], [0, 0, k * 0.7]); } // crossed swords
@@ -1099,7 +1099,7 @@ function shieldEdge(A, parent, P, t, trim, trimD, mode, D) {
   if (t === 4 || t === 7 || mode === 'blue') for (const k of [-1, 1]) { const ex = P.reduce((m, p) => (k * p[0] > k * m[0] ? p : m)); for (let i = 0; i < 3; i++) A(mat(mode === 'blue' ? 0x8ad8ff : t === 4 ? 0xd8202a : 0xffd25a), strandGeo([[0, 0, 0], [(i - 1) * 0.01, -0.07, 0.01], [(i - 1) * 0.016, -0.16, 0.015]], 0.01, 0.005, 1, 3, 4), [ex[0] * 1.02, -0.06, 0.03], [0, 0, 0], 1, 'thin'); } // tassels
   if (D.glow && (D.kind === 'lava' || D.kind === 'glass') && parent) { const n = 8, geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) arr.set([Math.sin(i * 2.3) * 0.16, Math.cos(i * 1.7) * 0.2, 0.09], i * 3); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3)); const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: new THREE.Color((D.glassPal || D.pal)[3]), map: sparkleSprite(), size: 0.07, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); parent.add(pts); }
   if (t <= 1 && mode === 'white') for (let i = 0; i < 3; i++) A(mat(0x1a1410), C.box(0.03, 0.012, 0.075), [Math.sin(i * 2.1) * 0.2, Math.cos(i * 1.3) * 0.25, 0], [0, 0, i], 1, true); // chips in the edge
-  if (mode === 'green') { for (let i = 0; i < 4; i++) A(mat(0x5a3a22), strandGeo([[0, 0, 0], [0.02, 0.12, 0], [-0.01, 0.24, 0]], 0.014, 0.008, 0.5, 4, 6), [-0.15 + i * 0.06, -0.3 + (i % 2) * 0.04, 0.05], [0, 0, (i - 2.5) * 0.08], 1, 'thin'); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 0.6; A(mat(i % 2 ? 0x2a8a4a : 0x4aa85a), wleafGeo(), [Math.cos(a) * 0.3, Math.sin(a) * 0.36, 0.04], [0, 0, a - Math.PI / 2], 0.9); } } // bark ridges + second leaf ring
+  if (mode === 'green') { for (let i = 0; i < 3; i++) A(mat(0x5a3a22), strandGeo([[0, 0, 0], [0.02, 0.12, 0], [-0.01, 0.24, 0]], 0.014, 0.008, 0.5, 4, 6), [-0.15 + i * 0.06, -0.3 + (i % 2) * 0.04, 0.05], [0, 0, (i - 2.5) * 0.08], 1, 'thin'); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 0.6; A(mat(i % 2 ? 0x2a8a4a : 0x4aa85a), wleafGeo(), [Math.cos(a) * 0.3, Math.sin(a) * 0.36, 0.04], [0, 0, a - Math.PI / 2], 0.9); } } // bark ridges + second leaf ring
 }
 let _buckleM = null; const darkLeatherBuckle = () => (_buckleM ||= mat(0x3a2414));
 function shieldQB(A, spec, t, rar, style, darkLeather, parent) {
@@ -1127,7 +1127,7 @@ function shieldQB(A, spec, t, rar, style, darkLeather, parent) {
   if (cleric && t >= 1) { const gm = mat(0xffd25a, { metal: true, metalness: 0.6, rough: 0.25 }); A(gm, C.box(0.05, 0.62, 0.02), [0, 0, 0.075]); A(gm, C.box(0.46, 0.05, 0.02), [0, 0.06, 0.075]); if (t >= 3) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; A(gm, C.cone(0.022, 0.09, 4), [Math.cos(a) * 0.15, Math.sin(a) * 0.15, 0.075], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } } // holy cross + sun rays relief
   if (D.leafy && t >= 5) for (const k of [-1, 1]) A(mat(t >= 7 ? 0x3ad87a : 0x2a8a4a), wleafGeo(), [k * 0.32, 0.1, -0.01], [0, 0, -k * 1.1], 2.8); // leaf wings
   if (D.leafy && t >= 7) { for (let i = 0; i < 3; i++) A(mat(0xffd25a, { metal: true, metalness: 0.5, rough: 0.3 }), wleafGeo(), [(i - 1) * 0.07, 0.56, 0.0], [0, 0, -(i - 1) * 0.45], 1.5); qbCab(A, trim, trimD, [0, 0.5, 0.04], 0xffd25a, 0.03); }
-  if (D.leafy) { for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; A(mat(t >= 7 ? 0x3ad87a : 0x2a8a4a), wleafGeo(), [Math.cos(a) * 0.36, Math.sin(a) * 0.4, 0.03], [0, 0, a - Math.PI / 2], 1.1); } vineWrap(A, mat(0x2a6a3a), 0, -0.44, 0.44, 0.02, 0); }
+  if (D.leafy) { for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; A(mat(t >= 7 ? 0x3ad87a : 0x2a8a4a), wleafGeo(), [Math.cos(a) * 0.36, Math.sin(a) * 0.4, 0.03], [0, 0, a - Math.PI / 2], 1.1); } }
   if (D.shards) for (let i = 0; i < D.shards; i++) { const a = i / D.shards * Math.PI * 2 + 0.3; A(mat(0xdff4ff, { std: true, flat: true, emissive: 0x5ab4ff, ei: 1.0 }), C.oct(0.04), [Math.cos(a) * 0.46, Math.sin(a) * 0.54, -0.02], [0, 0, a - Math.PI / 2], [0.6, 2.4, 0.6]); }
   shieldEmblem(A, t, trim, trimD, style, mode, D.gem); shieldEdge(A, parent, P, t, trim, trimD, mode, D);
   // back: plank + straps
@@ -2121,6 +2121,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   const g = new THREE.Group(), K = KK || new Kit();
   const wstyle = weaponStyle(type, spec);
   tier = wstyle === 'raid' ? 4 : wstyle === 'colo' ? 8 : wstyle?.startsWith('ultra_') ? Math.max(3, tier ?? 3) : tier ?? (spec?.tier != null ? spec.tier : weaponTier(color, glow));
+  if (wstyle === 'blue' && /^ultra_/.test(spec?.model || '')) tier = Math.max(tier ?? 0, 7); // named ultras without their own model (hammer/crossbow/wand): high-tier Shardlight
   tier = Math.max(0, Math.min(8, tier | 0));
   const TP = TIER_PAL[tier];
   if (TP) color = TP.metal; // Lv36+ tiers: the metal colour belongs to the tier
