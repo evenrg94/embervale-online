@@ -91,7 +91,7 @@ function newChar(name, cls) {
   s.equip.top = genItem({ slot: 'top', rarity: 'white', lvl: 1, cls }); s.equip.top.stats = {}; pruneRoll(s.equip.top);
   if (D.OFFHAND_CLASSES.includes(cls)) s.equip.offhand = genShield({ lvl: 1, rarity: 'white' }); // fighter one-hander + cleric mace: starter shield
   s.loot2 = 1;
-  s.pouch = { hp1: 8, mp1: 8 }; s.bag[0] = mkCons('recall', 2);
+  s.pouch = { hp1: 8, mp1: 8, recall: 2 };
   return s;
 }
 G.newChar = newChar;

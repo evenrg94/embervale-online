@@ -524,8 +524,8 @@ export const CONSUMABLES = {
   recall2: { name: 'Solspire Return Scroll', icon: '📜', price: 60, lvl: 36, recall: 'solspire', color: '#ffd86a', desc: 'Return to Solspire, the expansion town. Works once you have reached Solspire.' },
 };
 
-// Pouch (owner 12-18): potions, Forge Shards and Re-roll Stones live in the pouch (hero.pouch = {key: qty}) and take no bag space.
-export const POUCH_KEYS = ['hp1', 'hp2', 'hp3', 'hp4', 'mp1', 'mp2', 'mp3', 'mp4', 'shard', 'reroll'];
+// Pouch (owner 12-18): potions, Forge Shards, Re-roll Stones and return scrolls live in the pouch (hero.pouch = {key: qty}) and take no bag space.
+export const POUCH_KEYS = ['hp1', 'hp2', 'hp3', 'hp4', 'mp1', 'mp2', 'mp3', 'mp4', 'shard', 'reroll', 'recall', 'recall2']; // + return scrolls (owner 12-19)
 export const inPouch = (key) => POUCH_KEYS.includes(key);
 export const POTION_CAP = 999; // owner (12-19): max of each potion in the pouch (shards/re-roll stones uncapped)
 export const isPotion = (key) => /^(hp|mp)\d$/.test(key);

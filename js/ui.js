@@ -699,7 +699,7 @@ function bagGrid(act, extra = '') {
 const pouchIt = (k) => ({ type: 'cons', key: k, qty: +(G.s.pouch?.[k]) || 0 });
 function pouchStrip(extra = '') {
   const P = G.s.pouch || {}, keys = (D.POUCH_KEYS || []).filter((k) => +P[k] > 0);
-  return `<div class="sect" style="margin-top:2px">${ii({ type: 'cons', key: 'hp2' })} Pouch <span class="soft" style="font-size:11px;font-weight:400">potions, shards and re-roll stones · no bag space</span></div>
+  return `<div class="sect" style="margin-top:2px">${ii({ type: 'cons', key: 'hp2' })} Pouch <span class="soft" style="font-size:11px;font-weight:400">potions, shards, re-roll stones, scrolls · no bag space</span></div>
     <div class="grid pouchgrid">${keys.map((k) => slotTile(pouchIt(k), 'pouchview', `data-k="${k}" ${extra}`)).join('') || '<span class="soft" style="font-size:12px">Empty</span>'}</div>`;
 }
 function bindBagSwipe() {

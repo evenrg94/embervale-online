@@ -6,6 +6,7 @@ Newest first. Each entry lists what changed for players; technical notes are ind
 
 - **Expansion difficulty rebalanced:** the doubled monster damage from v0.19.3 is reverted (it let bosses one-shot archers and mages). Ch5-7 monsters keep double HP and now have 50% more armor. Knobs expHp (2), expDmg (1), expDef (1.5).
 - **Potions cap at 999** of each kind in the pouch.
+- **Return scrolls in the pouch:** Hearthstone and Solspire Return Scrolls now live in the pouch too (no bag space).
 - **Solspire Return Scroll:** takes you back to Solspire once you have been there; sold by Solspire's healer (and potion sellers) and dropped by expansion monsters (2%, elites 10%). Auto-quest uses it.
 - **Respawn nearby:** dying in a field zone now respawns you at that zone's camp (nearest friendly NPC), in a dungeon at its entrance, instead of back in Thornwick.
 - **Blacksmith and jeweler quests:** Brom and Ilsa in Solspire had quests you could only get on auto-quest (their menu had no Quests tab). Every quest NPC now shows the Quests tab.
