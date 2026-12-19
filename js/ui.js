@@ -846,7 +846,7 @@ function pQuests() {
   const doneMain = Object.keys(D.QUESTS).filter((id) => D.QUESTS[id].main && s.quests.done[id]).length;
   const totalMain = Object.keys(D.QUESTS).filter((id) => D.QUESTS[id].main).length;
   setPanel(`${gi('quests')} Quest Log`, `
-    <div class="soft" style="margin-bottom:8px;font-size:13px">Main story: Chapter I · ${doneMain}/${totalMain} complete</div>
+    <div class="soft" style="margin-bottom:8px;font-size:13px">Main story: ${storyChapter()} · ${doneMain}/${totalMain} complete</div>
     ${ids.length ? '' : '<p class="soft">No active quests. NPCs with a <b style="color:#ffd54f">!</b> have work for you.</p>'}
     <div class="list">${ids.map((id) => { const q = D.QUESTS[id], ready = G.questReady(id); const z = D.ZONES[G.NPC_ZONE[G.questTurnInNpc(id)]];
       return `<div class="li" style="align-items:flex-start;${q.main ? 'border-color:#e0b25a' : ''}"><div class="ic round">${q.main ? `<img class="gly" src="${crestURL(G.s.cls, 72)}" alt="">` : glyph(q.repeat ? 'coin' : 'quests')}</div><div class="tx"><b style="${q.main ? 'color:#f5d58a' : ''}">${esc(q.name)}</b> <span class="soft" style="font-size:12px">Lv ${q.lvl}${q.main ? ' · Main story' : ''}</span><small>${esc(q.text)}</small>
@@ -854,6 +854,8 @@ function pQuests() {
       ${ready ? `<div class="up" style="font-size:13px;font-weight:800">Return to ${esc(D.NPCS[G.questTurnInNpc(id)].name)} (${esc(z.name)})</div>` : ''}
       <small>Reward: ${rewardText(q)}</small></div><div style="display:flex;flex-direction:column;gap:6px;flex:none">${G.autoWalkQuest ? `<button class="btn sm" data-act="autowalk" data-id="${id}">🧭 Go</button>` : ''}${q.main ? '' : `<button class="btn sm bad" data-act="abandon" data-id="${id}">✕</button>`}</div></div>`; }).join('')}</div>`, qTabs(ids.length, L.now.length));
 }
+// the chapter the hero is in (first one whose finale is not turned in); was hard-coded "Chapter I"
+function storyChapter() { const C = D.CHAPTERS || [], ch = C.find((c) => !G.s.quests.done[c.finale]) || C[C.length - 1]; if (!ch) return 'Chapter I'; const R = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']; return `Chapter ${R[ch.n] || ch.n} · ${esc(ch.name)}`; }
 function qTabs(a, n) { panelTab = qTab; return [['active', `Active <span class="tcount">${a}</span>`], ['available', `Available <span class="tcount ${n ? 'hot' : ''}">${n}</span>`], ['done', 'Completed']]; }
 function rewardText(q) {
   const r = q.reward, parts = [];
@@ -1131,7 +1133,7 @@ function tQuests(id) {
 }
 function tHeal() {
   const p = G.p;
-  return `<div class="list"><div class="li"><div class="ic round">${glyph('heal')}</div><div class="tx"><b>Restore health and mana</b><small>${fmt(p.hp)}/${fmt(p.maxHp)} HP · ${fmt(p.mp)}/${fmt(p.maxMp)} MP · Free for Thornwick's defenders.</small></div><button class="btn pri sm" data-act="heal">Heal</button></div></div>`;
+  return `<div class="list"><div class="li"><div class="ic round">${glyph('heal')}</div><div class="tx"><b>Restore health and mana</b><small>${fmt(p.hp)}/${fmt(p.maxHp)} HP · ${fmt(p.mp)}/${fmt(p.maxMp)} MP · Free for ${esc(D.ZONES[G.s.zone]?.safe ? D.ZONES[G.s.zone].name : 'Thornwick')}'s defenders.</small></div><button class="btn pri sm" data-act="heal">Heal</button></div></div>`;
 }
 function tPotions() {
   const s = G.s;
