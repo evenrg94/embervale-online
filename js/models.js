@@ -1284,6 +1284,82 @@ function crossbowQB(t, A, M, mode, X) {
   if (D.ring) { const R2 = X.pv([0, fy, 0]); R2.A(mat(0xe8f4ff, { emissive: 0x5ab4ff, ei: 1.6 }), C.tor(0.2, 0.01, 4, 26), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true); X.spin(R2.p, 'y', 1.2); }
   return { y0: 0.3, len: 0.7, r: 0.2, halo: [0, fy, 0, 0.6] };
 }
+// ================= QUALITY BAR · MAGE: STAFF + WAND (new) =================
+HAFT_LEN.staff = 2.0; HAFT_LEN.wand = 0.62; // the grip stays at y = 0 (staff: gripped about a third of the way up)
+// per tier: head plate outline (right half, mirrored), palette, trim, shaft, orb colour, inset kind, extras
+const STQ = [
+  { W: null, pal: ['#4a2e18', '#8a6038', '#c89a62', '#3a2414'], trim: 0x5a5048, shaft: 0x6a4a2a, orb: null, kind: 'rust' },
+  { W: [[0.03, -0.06], [0.1, 0.0], [0.12, 0.14], [0.06, 0.24], [0.03, 0.12]], pal: ['#3a3e46', '#8a9098', '#d8dce2', '#40444c'], trim: 0x6a6a72, shaft: 0x5a3a22, orb: 0xdff0ff, kind: 'plain' },
+  { W: [[0.03, -0.08], [0.14, -0.02], [0.2, 0.14], [0.16, 0.3], [0.1, 0.36], [0.12, 0.22], [0.06, 0.08]], pal: ['#4a525c', '#b8c0ca', '#ffffff', '#3a3028'], trim: 0xc8a050, shaft: 0x4a2a1a, orb: 0xffb040, kind: 'engr', inset: true },
+  { W: [[0.03, -0.08], [0.16, -0.04], [0.24, 0.1], [0.16, 0.16], [0.22, 0.3], [0.1, 0.4], [0.08, 0.2]], pal: ['#1e1f26', '#4a4c5a', '#b8b8cc', '#b07aff'], trim: 0x9a9aa8, shaft: 0x2a2a30, orb: 0xb07aff, kind: 'runes', glow: 1.2, inset: true, crystal: true },
+  { W: [[0.03, -0.08], [0.12, -0.04], [0.16, 0.06], [0.24, 0.04], [0.2, 0.16], [0.28, 0.22], [0.18, 0.3], [0.2, 0.42], [0.08, 0.34], [0.06, 0.16]], pal: ['#4a1a10', '#a85a32', '#ffd0a0', '#ff6a1a'], trim: 0xffc83a, shaft: 0x2a1a14, orb: 0xff6a1a, kind: 'lava', glow: 1.6, inset: true, top: 'flame' },
+  { W: [[0.03, -0.08], [0.16, 0.0], [0.12, 0.08], [0.24, 0.14], [0.16, 0.2], [0.28, 0.34], [0.12, 0.3], [0.08, 0.16]], pal: ['#4a525c', '#c8d0d8', '#ffffff', '#e8f6ff'], trim: 0xe6e8ec, shaft: 0x3a3a44, orb: 0xe8f8ff, kind: 'glass', glow: 0.9, inset: true, glassPal: ['#8a96a4', '#e8eef4', '#ffffff', '#ffffff'], top: 'bolt', sparks: true },
+  { W: [[0.03, -0.08], [0.18, -0.02], [0.26, 0.12], [0.24, 0.3], [0.14, 0.4], [0.18, 0.28], [0.14, 0.16], [0.06, 0.12]], pal: ['#24262e', '#5e626c', '#d0d4dc', '#ff6a9a'], trim: 0xb08a50, shaft: 0x2a1a24, orb: 0xff8ab0, kind: 'coral', glow: 1.3, inset: true, curls: true },
+  { W: [[0.03, -0.06], [0.12, 0.0], [0.28, 0.12], [0.3, 0.3], [0.2, 0.46], [0.18, 0.3], [0.1, 0.16]], pal: ['#5a567a', '#d0ccec', '#ffffff', '#c8a8ff'], trim: 0xffd25a, shaft: 0x2a2440, orb: 0xc8b0ff, kind: 'glass', glow: 1.1, inset: true, glassPal: ['#5a4aa8', '#c0b0ff', '#ffffff', '#c8a8ff'], top: 'star', rings: true, crystal: true },
+  { W: [[0.03, -0.08], [0.2, -0.02], [0.34, 0.14], [0.34, 0.34], [0.22, 0.5], [0.2, 0.32], [0.1, 0.16]], pal: ['#8a5a2a', '#f0d098', '#fff8e8', '#ffd27a'], trim: 0xffb828, shaft: 0x5a1a14, orb: 0xffd070, kind: 'filigree', glow: 0.8, inset: true, top: 'flame', sun: true },
+];
+function staffFamily(t, mode) {
+  let D = STQ[t];
+  if (mode === 'green' || mode === 'unique') D = { ...D, W: [[0.03, -0.06], [0.14, 0.04], [0.2, 0.2], [0.14, 0.36], [0.06, 0.2]], pal: mode === 'green' ? (t >= 7 ? ['#123a20', '#4a9a5c', '#fff6c8', '#3ad87a'] : ['#1e4a2a', '#6aa878', '#e8fff0', '#3ad87a']) : D.pal, kind: 'leaf', glow: 0, inset: false, leafy: true, orb: mode === 'green' ? 0xb8ffc8 : D.orb || 0xffffff, trim: mode === 'green' ? (t >= 7 ? 0xffd25a : 0x6a4a2a) : D.trim, top: t >= 7 ? 'bloom' : null, extra: t >= 5 };
+  if (mode === 'blue') { const T = Math.max(3, t); D = { W: [[0.03, -0.08], [0.16, 0.0], [0.26, 0.16], [0.22, 0.36], [0.1, 0.46], [0.12, 0.26], [0.06, 0.12]], pal: ['#8a9ab0', '#e8f0f8', '#ffffff', '#8ad8ff'], trim: T >= 8 ? 0xfff0c8 : 0xe8eef8, shaft: 0x1a2a5a, orb: T >= 8 ? 0xfff4d0 : T >= 7 ? 0xc8b8ff : 0x8ad8ff, kind: 'glass', glow: 1.2, inset: true, glassPal: T >= 8 ? ['#3a5ad8', '#bfe0ff', '#fffbe8', '#fff0c0'] : T >= 7 ? ['#4a3ab8', '#a89aff', '#f0ecff', '#c8b8ff'] : ['#1a5ad8', '#5ab4ff', '#dff4ff', '#8ad8ff'], crystal: true, rings: T >= 5, orbit: T >= 7, T }; }
+  if (mode === 'raid') D = { W: [[0.03, -0.08], [0.16, 0.06], [0.3, 0.02], [0.24, 0.16], [0.36, 0.24], [0.22, 0.3], [0.28, 0.46], [0.1, 0.36], [0.06, 0.16]], pal: ['#140c0e', '#3a2224', '#ff9a4a', '#ff5a1a'], trim: 0xffc83a, shaft: 0x1a1012, orb: 0xff7a1a, kind: 'lava', glow: 2.0, inset: true, top: 'horns' };
+  if (mode === 'colo') D = { W: [[0.03, -0.08], [0.18, 0.0], [0.28, 0.16], [0.26, 0.36], [0.14, 0.46], [0.14, 0.28], [0.06, 0.14]], pal: ['#b8ac98', '#f4efe4', '#ffffff', '#2ad8c8'], trim: 0xffc83a, shaft: 0x8a5a2a, orb: 0x9afcec, kind: 'glass', glow: 1.3, inset: true, glassPal: ['#1a8a9a', '#6ae8e0', '#e8fffc', '#7af0e0'], top: 'trident', rings: true };
+  return D;
+}
+// the focus head: mirrored layered painted plates cradling an orb or crystal, collar, finial, rings
+function focusHead(A, X, D, key, hy, S, mode) {
+  const trim = mat(D.trim, { metal: true, metalness: 0.65, rough: 0.25 }), trimD = mat(darken(D.trim, 0.55), { metal: true, metalness: 0.55, rough: 0.35 });
+  A(trim, C.cyl(0.06 * S, 0.045 * S, 0.12 * S, 10), [0, hy - 0.06 * S, 0]); A(trimD, C.cyl(0.066 * S, 0.066 * S, 0.02 * S, 10), [0, hy - 0.01 * S, 0]);
+  for (const sy of [1, -1]) for (const sx of [1, -1]) A(trim, strandGeo([[0, 0, 0], [sx * 0.05, sy * 0.02, 0], [sx * 0.07, sy * 0.07, 0], [sx * 0.04, sy * 0.09, 0], [sx * 0.025, sy * 0.06, 0]], 0.011, 0.004, 1, 4, 8), [0, hy - 0.08 * S, 0.05 * S], [0, 0, 0], S, 'thin');
+  if (!D.W) { A(mat(0x7a5232, { std: true, rough: 0.8 }), C.ico(0.08 * S, 1), [0.02, hy + 0.06 * S, 0], [0.5, 0.3, 0], [1, 1.3, 1]); A(mat(0xe8dcc0), strandGeo([[0, 0, 0], [0.04, -0.08, 0.02], [0.05, -0.18, 0.04]], 0.02, 0.008, 0.3, 4, 6), [0.06, hy + 0.02, 0.03], [0, 0, 0], S); return { oy: hy + 0.06 * S }; }
+  const W = D.W.map(([x, y]) => [x * S, y * S]), rim = scaleAbout(W, 1.12, 0.006, 0), pm = axPanelMat(key + 'w', W, D.pal, D.inset ? 'plain' : D.kind, D.inset ? 0 : D.glow || 0, D.leafy ? 0.1 : 0.55);
+  const inW = D.inset ? scaleAbout(W, 0.55) : null, im = inW ? axPanelMat(key + 'wi', inW, D.glassPal || D.pal, D.kind, D.glow || 0, D.kind === 'glass' ? 0.1 : 0.4) : null;
+  for (const s of [1, -1]) { const R = [0, s > 0 ? 0 : Math.PI, 0];
+    A(trimD, ptsGeo(key + 'wr', rim, 0.03, 0.008), [0, hy, 0], R); A(pm, ptsGeo(key + 'wc', W, 0.044, 0.01), [0, hy, 0], R); if (im) A(im, ptsGeo(key + 'wn', inW, 0.082, 0.006), [0, hy, 0], R);
+    W.forEach((p, i) => { if (i % 2) return; A(trimD, C.ico(0.01 * S, 0), [s * p[0] * 1.02, hy + p[1] * 1.02, 0.024], [0, 0, 0], 1, true); }); }
+  if (D.extra) for (const s of [1, -1]) A(pm, ptsGeo(key + 'wc', W, 0.044, 0.01), [0, hy - 0.1 * S, -0.02], [0, s > 0 ? 0 : Math.PI, -0.5], 0.6); // second smaller plate pair (tier growth)
+  if (D.curls) for (const s of [1, -1]) A(trim, strandGeo([[0, 0, 0], [s * 0.08, 0.04, 0], [s * 0.12, -0.04, 0], [s * 0.08, -0.1, 0], [s * 0.04, -0.06, 0]], 0.024, 0.006, 1, 5, 8), [s * 0.14 * S, hy + 0.02, 0], [0, 0, 0], S);
+  if (D.sun) { A(trim, C.cyl(0.24 * S, 0.24 * S, 0.02, 24), [0, hy + 0.2 * S, -0.04], [Math.PI / 2, 0, 0]); for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; A(trim, C.cone(0.025 * S, (i % 2 ? 0.07 : 0.12) * S, 4), [Math.cos(a) * 0.3 * S, hy + 0.2 * S + Math.sin(a) * 0.3 * S, -0.04], [0, 0, a - Math.PI / 2], [1, 1, 0.4]); } }
+  // focus: orb (emissive, white glint) or crystal, set between the plates; prongs hold it
+  const oy = hy + 0.2 * S, oc = D.orb;
+  if (D.crystal) A(mat(oc, { std: true, flat: true, emissive: oc, ei: 1.3, rough: 0.1 }), C.oct(0.08 * S), [0, oy, 0], [0, 0.4, 0], [0.8, 1.9, 0.8]);
+  else { A(mat(oc, { std: true, emissive: oc, ei: D.leafy ? 0.6 : 1.2, rough: 0.1 }), C.sph(0.085 * S, 16, 12), [0, oy, 0]); A(mat(0xffffff, { emissive: 0xffffff, ei: 1 }), C.sph(0.022 * S, 6, 4), [-0.03 * S, oy + 0.035 * S, 0.06 * S], [0, 0, 0], 1, true); }
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; A(trim, strandGeo([[0, 0, 0], [Math.cos(a) * 0.06, 0.06, Math.sin(a) * 0.06], [Math.cos(a) * 0.05, 0.14, Math.sin(a) * 0.05]], 0.012, 0.004, 1, 4, 6), [0, oy - 0.1 * S, 0], [0, 0, 0], S); }
+  const ty = oy + 0.14 * S;
+  if (D.top === 'flame') for (let i = -1; i <= 1; i++) A(i ? trim : mat(D.orb, { metal: true, metalness: 0.4, rough: 0.3 }), wflameGeo(), [i * 0.03 * S, ty - 0.03, 0], [0, 0, -i * 0.5], [1.3 * S, (1.2 - Math.abs(i) * 0.3) * S, 1.2]);
+  else if (D.top === 'bolt') A(trim, wboltGeo(), [-0.04 * S, ty - 0.03, 0], [0, 0, 0.1], 1.1 * S);
+  else if (D.top === 'star') A(trim, star4Geo(), [0, ty + 0.04, 0], [0, 0, 0], 1.0 * S);
+  else if (D.top === 'bloom') for (let i = 0; i < 6; i++) A(mode === 'green' ? mat(0x3ad87a) : trim, wleafGeo(), [0, oy, 0], [0, i * 1.05, 1.3], 1.3 * S);
+  else if (D.top === 'horns') wyrmHead(A, trim, mat(0x3a2a22, { metal: true, rough: 0.5 }), mat(0xffd040, { emissive: 0xffa020, ei: 2 }), [0, ty, 0.03], 1.1 * S, [-0.6, 0, 0], true);
+  else if (D.top === 'trident') for (const k of [-1, 0, 1]) A(trim, C.cone(0.02 * S, (k ? 0.14 : 0.2) * S, 5), [k * 0.05 * S, ty + 0.05, 0]);
+  if (D.rings) { const R2 = X.pv([0, oy, 0]); R2.A(mat(0xe8f4ff, { emissive: new THREE.Color((D.glassPal || D.pal)[3]).getHex(), ei: 1.6 }), C.tor(0.15 * S, 0.008, 4, 26), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true); R2.p.rotation.x = 0.7; X.spin(R2.p, 'y', 1.2); }
+  if (D.orbit) { const O = X.pv([0, oy, 0]); for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2; O.A(mat(0xdff4ff, { std: true, flat: true, emissive: 0x5ab4ff, ei: 1.0 }), C.oct(0.022 * S), [Math.cos(a) * 0.24 * S, 0, Math.sin(a) * 0.24 * S], [0, a, 0], [0.7, 2.2, 0.7], true); } X.spin(O.p, 'y', -0.8); }
+  if (D.sparks && X) { const n = 8, geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) arr.set([Math.sin(i * 2.3) * 0.12 * S, oy + Math.cos(i * 1.7) * 0.12 * S, Math.cos(i * 2.9) * 0.06], i * 3); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3)); X.pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: oc, map: sparkleSprite(), size: 0.07, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); }
+  return { oy };
+}
+function staffQB(t, A, M, mode, X) {
+  const D = staffFamily(t, mode), key = `stq${mode}${t}${D.T || ''}`, bot = -0.85, top = bot + HAFT_LEN.staff, S = 1.25 + t * 0.03;
+  const trim = mat(D.trim, { metal: true, metalness: 0.65, rough: 0.25 }), trimD = mat(darken(D.trim, 0.55), { metal: true, metalness: 0.55, rough: 0.35 });
+  A(mat(D.shaft || 0x5a3a22, { std: true, rough: 0.6 }), strandGeo([[0, bot, 0], [0.012, bot + 0.6, 0.01], [-0.01, bot + 1.3, -0.01], [0, top - 0.1, 0]], 0.04, 0.032, 1, 8, 10, t >= 2 ? 10 : 0));
+  A(mat(mode === 'green' ? 0x2a6a3a : 0x3a2418), C.cyl(0.046, 0.046, 0.26, 8), [0, 0.0, 0]); for (let i = 0; i < 3; i++) for (const k2 of [-1, 1]) A(mat(0x1e120c), C.box(0.01, 0.08, 0.008), [0, -0.06 + i * 0.07, 0.046], [0, 0, k2 * 0.6], 1, true);
+  for (const y of [bot + 0.04, -0.15, 0.15, 0.55]) { A(trim, C.cyl(0.05, 0.05, 0.04, 10), [0, y, 0]); A(trimD, C.cyl(0.055, 0.055, 0.012, 10), [0, y + 0.025, 0]); A(trimD, C.cyl(0.055, 0.055, 0.012, 10), [0, y - 0.025, 0]); }
+  A(trim, C.cone(0.04, 0.12, 6), [0, bot - 0.06, 0], [Math.PI, 0, 0]);
+  if (D.leafy) vineWrap(A, mode === 'green' ? mat(0x2a6a3a) : trimD, 0, 0.3, top - 0.1, 0.048, 4);
+  if (mode === 'green' || mode === 'unique') for (let i = 0; i < 3; i++) A(mode === 'green' ? mat(0x3ad87a) : trim, wleafGeo(), [0.04, 0.5 + i * 0.25, 0.02], [0, i * 2, -0.8], 1.1);
+  const { oy } = focusHead(A, X, D, key, top, S, mode);
+  return { y0: oy - 0.15, len: 0.3, r: 0.2, halo: [0, oy, 0, 0.7] };
+}
+function wandQB(t, A, M, mode, X) {
+  const D = staffFamily(t, mode), key = `wdq${mode}${t}${D.T || ''}`, top = HAFT_LEN.wand - 0.12, S = 0.62 + t * 0.015;
+  const trim = mat(D.trim, { metal: true, metalness: 0.65, rough: 0.25 }), trimD = mat(darken(D.trim, 0.55), { metal: true, metalness: 0.55, rough: 0.35 });
+  A(mat(D.shaft || 0x5a3a22, { std: true, rough: 0.5 }), C.cyl(0.022, 0.03, top + 0.1, 8), [0, (top - 0.1) / 2, 0]); // tapered rod
+  A(mat(mode === 'green' ? 0x2a6a3a : 0x3a2418), C.cyl(0.034, 0.034, 0.16, 8), [0, 0.0, 0]); for (let i = 0; i < 2; i++) for (const k2 of [-1, 1]) A(mat(0x1e120c), C.box(0.008, 0.06, 0.006), [0, -0.03 + i * 0.06, 0.034], [0, 0, k2 * 0.6], 1, true);
+  for (const y of [-0.09, 0.09, top * 0.6]) { A(trim, C.cyl(0.036, 0.036, 0.03, 10), [0, y, 0]); A(trimD, C.cyl(0.04, 0.04, 0.008, 10), [0, y + 0.018, 0]); }
+  A(trim, C.sph(0.035, 10, 8), [0, -0.13, 0]); if (D.orb) qbCab(A, trim, trimD, [0, -0.13, 0.03], D.orb, 0.016);
+  if (D.leafy) vineWrap(A, mode === 'green' ? mat(0x2a6a3a) : trimD, 0, 0.1, top - 0.04, 0.03, 2);
+  const { oy } = focusHead(A, X, D, key, top, S, mode);
+  return { y0: oy - 0.1, len: 0.2, r: 0.12, halo: [0, oy, 0, 0.45] };
+}
 // ---------- ENHANCEMENT GLOW (+level reward; thresholds are a small table, effects are cheap) ----------
 // edge = additive fringe behind the blade (1 draw), aura = halo sprite, trail = swing ribbon (tick-updated, 1 draw), spark = sparkle points
 const ENH_FX = [{ at: 9, edge: 0.75, aura: 0.85, auraS: 1.25, trail: true }, { at: 7, edge: 0.55, aura: 0.55, auraS: 0.9 }, { at: 5, edge: 0.4 }];
@@ -1855,7 +1931,7 @@ export function buildShieldModel(spec, cls = 'fighter', trimC = 0xf2c040) {
 // Returns [{ obj, socket }]; the caller parents obj to the socket bone with an identity transform (after the body merge, so the
 // weapon keeps its own materials, halo and animated parts). Covers every type x tier x rarity, uniques, blue Shardlight and legendaries.
 const GLB_WFRAME = { // scale + grip height (procedural units) per type
-  sword: [0.62, 0.08, [-0.5, 0, 0]], greatsword: [0.72, -0.1, [-1.3, 0, 0]], greataxe: [0.74, 0.0, [-1.3, 0, 0]], hammer: [0.74, 0.0, [-1.3, 0, 0]], wand: [0.62, 0.06, [-0.5, 0, 0]], crossbow: [0.8, 0.0, [-1.4, 0, 0]], mace: [0.66, 0.05, [-0.5, 0, 0]], staff: [0.95, 0.75], bow: [0.92, 0.45], blade: [0.62, 0.05, [-0.5, 0, 0]] }; // [scale, grip y, idle carry rot]: two-handers angle up toward the shoulder, nothing drags on the floor
+  sword: [0.62, 0.08, [-0.5, 0, 0]], greatsword: [0.72, -0.1, [-1.3, 0, 0]], greataxe: [0.74, 0.0, [-1.3, 0, 0]], hammer: [0.74, 0.0, [-1.3, 0, 0]], wand: [0.62, 0.06, [-0.5, 0, 0]], crossbow: [0.8, 0.0, [-1.4, 0, 0]], mace: [0.66, 0.05, [-0.5, 0, 0]], staff: [0.95, 0.0], bow: [0.92, 0.45], blade: [0.62, 0.05, [-0.5, 0, 0]] }; // [scale, grip y, idle carry rot]: two-handers angle up toward the shoulder, nothing drags on the floor
 export function glbWeaponParts(look = {}) {
   const out = [];
   if (!look.weapon) return out;
@@ -1863,7 +1939,7 @@ export function glbWeaponParts(look = {}) {
   const spec = look.gear?.weapon || null, w = buildWeapon(wkind, look.weaponColor, look.weaponGlow, look.weaponTier, undefined, spec);
   const [s, gy, rot] = look.__wframe?.[wkind] || GLB_WFRAME[wkind] || GLB_WFRAME.sword, r = new THREE.Group(); r.name = 'procWeapon'; if (rot) r.rotation.set(rot[0], rot[1], rot[2]); // rot: idle carry angle in the socket frame
   if (wkind === 'bow') { w.rotation.y = -Math.PI / 2; w.position.set(0, -gy * s, -0.06 * s); }
-  else { w.rotation.y = Math.PI / 2; w.position.y = -gy * s; }
+  else { w.rotation.y = Math.PI / 2; w.position.y = -(wkind === 'staff' && !w.userData.qb ? 0.75 : gy) * s; } // legacy (non-QB) staffs are gripped higher up the shaft
   w.scale.setScalar(s); r.add(w); r.userData.weapon = w;
   out.push({ obj: r, socket: wkind === 'bow' ? 'sock_handL' : 'sock_handR', kind: 'weapon' });
   const style = look.style || 'fighter', two = wkind === 'greatsword' || wkind === 'greataxe' || wkind === 'hammer' || wkind === 'crossbow';
@@ -1985,13 +2061,13 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   const spins = []; // animated sub-parts (pivots): spinning rings, orbiting shards, bobbing bubbles
   const X = { pv: (p) => { const o = pivot(p[0], p[1], p[2]); g.add(o); return { p: o, A: (m, geo, pp, r, s, no) => K.add(o, m, geo, pp, r, s, no) }; }, spin: (o, ax, v) => spins.push({ o, ax, v, k: 0 }), bob: (o, a, v) => spins.push({ o, a, v, k: 1, y: o.position.y }) };
   const M0 = { metal, edge, gold, wood, leather, gem };
-  const qbMace = type === 'mace' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_') || wstyle === 'blue'), qbHammer = type === 'hammer', qbBow = type === 'bow' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_') || wstyle === 'blue'), qbXbow = type === 'crossbow';
+  const qbMace = type === 'mace' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_') || wstyle === 'blue'), qbHammer = type === 'hammer', qbBow = type === 'bow' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_') || wstyle === 'blue'), qbXbow = type === 'crossbow', qbStaff = type === 'staff' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_') || wstyle === 'blue'), qbWand = type === 'wand';
   const qbAxe = type === 'greataxe' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_') || wstyle === 'blue' || wstyle === 'raid' || wstyle === 'colo');
-  const sfx = qbAxe || qbMace || qbHammer || qbBow || qbXbow ? null : wstyle === 'bone' || wstyle === 'rime' ? refLineWeapon(wstyle, type, A, X) : wstyle === 'blue' ? shardlight(type, tier, A, M0, X) : wstyle === 'colo' ? coloWeapon(type, A, M0, X) : wstyle && (wstyle === 'raid' || wstyle.startsWith('ultra_')) ? specialWeapon(wstyle, type, tier, A, M0, X) : null;
+  const sfx = qbAxe || qbMace || qbHammer || qbBow || qbXbow || qbStaff || qbWand ? null : wstyle === 'bone' || wstyle === 'rime' ? refLineWeapon(wstyle, type, A, X) : wstyle === 'blue' ? shardlight(type, tier, A, M0, X) : wstyle === 'colo' ? coloWeapon(type, A, M0, X) : wstyle && (wstyle === 'raid' || wstyle.startsWith('ultra_')) ? specialWeapon(wstyle, type, tier, A, M0, X) : null;
   if (wstyle?.startsWith('u_')) ({ metal, edge, gold, wood, gem } = uniqueMats(wstyle, { metal, edge, gold, wood, leather, gem }));
   if (org) OM = wstyle === 'green' ? { vine: mat(0x2a6a3a), leaf: mat(0x3ad87a), gold } : { vine: wood, leaf: gold, gold };
   if (sfx) fx = sfx;
-  else if (qbMace || qbHammer || qbBow || qbXbow) { const md = !wstyle ? 'white' : wstyle === 'green' ? 'green' : wstyle.startsWith('u_') ? 'unique' : wstyle === 'blue' ? 'blue' : wstyle === 'raid' || wstyle === 'colo' ? wstyle : 'white'; fx = (qbMace ? maceQB : qbHammer ? hammerQB : qbBow ? bowQB : crossbowQB)(wstyle === 'raid' || wstyle === 'colo' ? 0 : tier, A, { ...M0, gold, gem }, md, X); g.userData.qb = true; }
+  else if (qbMace || qbHammer || qbBow || qbXbow || qbStaff || qbWand) { const md = !wstyle ? 'white' : wstyle === 'green' ? 'green' : wstyle.startsWith('u_') ? 'unique' : wstyle === 'blue' ? 'blue' : wstyle === 'raid' || wstyle === 'colo' ? wstyle : 'white'; fx = (qbMace ? maceQB : qbHammer ? hammerQB : qbBow ? bowQB : qbXbow ? crossbowQB : qbStaff ? staffQB : wandQB)(wstyle === 'raid' || wstyle === 'colo' ? 0 : tier, A, { ...M0, gold, gem }, md, X); g.userData.qb = true; if (X.pts) { g.add(X.pts); const pm = X.pts.material; spins.push({ k: 2, f: (tt) => { pm.opacity = 0.55 + 0.45 * Math.sin(tt * 3.1); } }); } }
   else if (qbAxe) { fx = axeQB(wstyle === 'raid' || wstyle === 'colo' ? 0 : tier, A, { ...M0, gold, gem }, !wstyle ? 'white' : wstyle === 'green' ? 'green' : wstyle.startsWith('u_') ? 'unique' : wstyle, X); g.userData.qb = true; if (X.pts) { g.add(X.pts); const pm = X.pts.material; spins.push({ k: 2, f: (t) => { pm.opacity = 0.55 + 0.45 * Math.sin(t * 3.1); } }); } }
   else if (type === 'greatsword' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_'))) fx = swordQB(tier, A, { ...M0, gold, gem, OM }, org, true); // quality-bar greatsword
   else if (type === 'sword' && (!wstyle || wstyle === 'green' || wstyle.startsWith('u_'))) fx = swordQB(tier, A, { ...M0, gold, gem, OM }, org); // quality-bar sword (own design per tier)
@@ -3105,9 +3181,9 @@ export function buildHumanoid(look) {
     else {
       // idle grips: sword rests angled down-forward-outward so the blade reads; staff is gripped low and held out from the sleeve
       const k = wkind, two = k === 'greatsword' || k === 'greataxe' || k === 'hammer';
-      w.position.set(k === 'staff' ? 0.03 : 0, k === 'staff' ? -0.75 : -0.33, 0.04);
+      w.position.set(k === 'staff' ? 0.03 : 0, k === 'staff' && !w.userData.qb ? -0.75 : -0.33, 0.04);
       parts.wRest = two ? [1.5, 0.15, -0.6] : k === 'sword' || k === 'blade' ? [2.3, 0, -0.55] : k === 'staff' ? [0.08, 0, -0.12] : k === 'crossbow' ? [1.45, 0, 0] : [0.9, 0, -0.2];
-      parts.wAtk = [Math.PI / 2.2, 0, 0]; if (two) parts.twoHand = true; parts.wPos = k === 'staff' ? -0.75 : -0.33;
+      parts.wAtk = [Math.PI / 2.2, 0, 0]; if (two) parts.twoHand = true; parts.wPos = k === 'staff' && !w.userData.qb ? -0.75 : -0.33;
       w.rotation.set(...parts.wRest); parts.foreR.add(w); parts.wType = k;
     }
     parts.weapon = w;
