@@ -248,7 +248,7 @@ export const WEAPON_RARITY = {
 };
 export const ROLL_LEVELS = 5; // cap = value at item level + 5 (max floor x2; floor+2 for single-digit values)
 export const OFFHAND_CLASSES = ['fighter', 'cleric'];
-export const TWO_HANDED = ['greatsword', 'greataxe'];
+export const TWO_HANDED = ['greatsword', 'greataxe']; // two-handers that block a shield (archer/mage weapons never use one; the cleric hammer takes a shield since 12-19)
 export const ULTRA_LVL = 25, ULTRA_CHANCE = 0.0005; // ultra-rare blue weapons: per kill from Lv18+ monsters (x5 elites), knob ultraMult
 // named green weapons/shields from dungeon bosses (one per class + a shield per boss)
 export const UNIQUE_WEAPONS = {
@@ -259,16 +259,26 @@ export const UNIQUE_WEAPONS = {
 // ultra-rare blue weapons (item level 25): 2 per class, own names + model keys (item.model) for a distinct look
 export const ULTRA_WEAPONS = {
   fighter: [{ name: 'Dawnbreaker', model: 'ultra_dawnbreaker', wtype: 'greatsword' }, { name: 'Oathkeeper', model: 'ultra_oathkeeper', wtype: 'sword_shield' }],
-  cleric: [{ name: 'Hammer of the First Light', model: 'ultra_firstlight' }, { name: 'Lantern-Mace of Saint Ione', model: 'ultra_lanternmace' }],
-  archer: [{ name: 'Skysplitter', model: 'ultra_skysplitter' }, { name: 'Whisperwind', model: 'ultra_whisperwind' }],
-  mage: [{ name: 'Starfall Spire', model: 'ultra_starfall' }, { name: 'Eye of the Maelstrom', model: 'ultra_maelstrom' }],
+  cleric: [{ name: 'Hammer of the First Light', model: 'ultra_firstlight', wtype: 'mace' }, { name: 'Lantern-Mace of Saint Ione', model: 'ultra_lanternmace', wtype: 'mace' }, { name: 'Dawnpeal Greathammer', model: 'ultra_dawnpeal', wtype: 'hammer' }],
+  archer: [{ name: 'Skysplitter', model: 'ultra_skysplitter', wtype: 'bow' }, { name: 'Whisperwind', model: 'ultra_whisperwind', wtype: 'bow' }, { name: 'Stormlatch Arbalest', model: 'ultra_stormlatch', wtype: 'crossbow' }],
+  mage: [{ name: 'Starfall Spire', model: 'ultra_starfall', wtype: 'staff' }, { name: 'Eye of the Maelstrom', model: 'ultra_maelstrom', wtype: 'staff' }, { name: 'Wand of the Ninth Ember', model: 'ultra_ninthember', wtype: 'wand' }],
+};
+// weapon types 2026-12-18: a boss unique rolls between the class's weapon types; the original name stays on the class's
+// default type (mace / bow / staff), these names go on the other type (fighters keep one name for all three).
+export const UNIQUE_ALT = {
+  grimmoss: { hammer: 'Barrowmaul of the Moss King', crossbow: 'Gravewind Arbalest', wand: 'Wand of the Restless Dead' },
+  vulkra: { hammer: 'Slagheart Greathammer', crossbow: 'Emberlatch Crossbow', wand: 'Crucible Wand' },
+  hollowfrost: { hammer: 'Hollowfrost Warmaul', crossbow: 'Wintersigh Arbalest', wand: 'Rimecore Wand' },
+  corvane: { hammer: 'Anchor-Maul of the Drowned', crossbow: 'Gale-Rigging Arbalest', wand: 'Deep Bell Wand' },
+  veylith: { hammer: 'Orrery-Heart Greathammer', crossbow: 'Crossbow of the Ninth Constellation', wand: 'Astrarch\'s Sightwand' },
+  malzor: { hammer: 'Maul of the Last Ember', crossbow: 'Kingsflame Arbalest', wand: 'Wand of the Stolen Sun' },
 };
 // blue ultra-rare shields (boss-only) and orange raid shields — names/model keys match tools/WEAPON-ART.md
 export const ULTRA_SHIELDS = [{ name: 'Moonward Aegis', model: 'ultra_moonward' }, { name: 'Bastion of Dawn', model: 'ultra_bastion' }];
 export const RAID_SHIELDS = { fighter: { name: 'Scaleguard of Vyrnax', model: 'raid_scaleguard' }, cleric: { name: 'Ember-Warden Aegis', model: 'raid_emberwarden' } };
 // ---------- GEAR TUNING (admin portal "Gear" tab) ----------
 // Every number here can be overridden live from the admin portal: it writes game_knobs rows
-// (gt_<field>, wr_<rarity>_<field>, wt_<weapon type>, am_<class>, nw_<named key>_<dmg|st>) and
+// (gt_<field>, wr_<rarity>_<field>, wt_<weapon type>[_<field>], am_<class>, nw_<named key>_<dmg|st>) and
 // applyGearKnobs() (called by net.js after knobs load) writes them over these defaults.
 // Only newly generated items use the new numbers; items players already own keep their rolls.
 export const CLASS_ARMOR_MULT = { fighter: 1.4, cleric: 1.15, archer: 1.0, mage: 0.75 }; // v0.15: archer 0.9->1.0, mage 0.62->0.75 (ranged were dying ~5x faster than fighters)
@@ -282,6 +292,7 @@ export const GEAR_TUNE = {
   resBase: 3, resLvl: 1.2, resNeck: 1, resEar: 0.6, resRing: 0.5, resK: 14, resCap: 0.6, aimLv: 4, aimDex: 1.2, hitBase: 0.84, hitUp: 0.35, hitDown: 0.6, hitMax: 0.95, hitMin: 0.3, mobEvaLv: 4, mobEvaBase: 8, intRes: 0.5, intMp: 3, strDef: 1, // v0.15 balance: resK 8->14 (cap reached later), aim per DEX 2->1.2, off-class stat conversions
   magicArmor: 0.5, // share of the armor reduction that still applies to magic hits
   accCoef: 0.32, // accessory primary-stat budget per item level for a green (x rarity 'st')
+  wtSwitch: 0.1, // auto-equip: a weapon of another type must score this much better (10%) than the equipped one (no flip-flopping)
 };
 // Accessory rarity ladder (necklace / earring / ring): res = base Resist x, st = primary-stat + buff budget vs green,
 // nMin/nMax = number of primary stats (STR/END/DEX/INT/SPR), nb = number of slot-theme buffs. Admin keys ar_<rarity>_<field>.
@@ -346,7 +357,7 @@ export const RARITY_FIELDS = ['dmg', 'st', 'nMin', 'nMax', 'arm', 'block'];
 // keys for named weapons/shields: u_<boss>_<class|shield>, ultra/raid shields = their model key, raid weapons = raid_<class>
 export function namedList() {
   const L = [];
-  for (const [b, U] of Object.entries(UNIQUE_WEAPONS)) for (const [c, n] of Object.entries(U)) L.push({ key: `u_${b}_${c}`, name: n, cls: c === 'shield' ? 'shield' : c, rar: 'unique', lvl: null, boss: b });
+  for (const [b, U] of Object.entries(UNIQUE_WEAPONS)) for (const [c, n] of Object.entries(U)) { const alt = c !== 'shield' && c !== 'fighter' ? UNIQUE_ALT[b]?.[CLASS_WTYPES[c]?.[1]] : null; L.push({ key: `u_${b}_${c}`, name: alt ? `${n} / ${alt}` : n, cls: c === 'shield' ? 'shield' : c, rar: 'unique', lvl: null, boss: b }); }
   for (const [c, A] of Object.entries(ULTRA_WEAPONS)) for (const u of A) L.push({ key: u.model, name: u.name, cls: c, rar: 'blue', lvl: ULTRA_LVL, wtype: u.wtype });
   for (const u of ULTRA_SHIELDS) L.push({ key: u.model, name: u.name, cls: 'shield', rar: 'blue', lvl: ULTRA_LVL });
   for (const c of ['fighter', 'cleric', 'archer', 'mage']) L.push({ key: 'raid_' + c, name: 'Vyrnax raid weapon (' + c + ')', cls: c, rar: 'orange', lvl: 35 });
@@ -354,7 +365,7 @@ export function namedList() {
   return L;
 }
 let GEAR_DEF = null;
-const snapGear = () => JSON.parse(JSON.stringify({ EG: ENHANCE.statGain, BB: BUILD_BASE, BF: BUILD_FOCUS, BP: BUILD_POINTS, AR: ACC_RARITY, T: GEAR_TUNE, R: WEAPON_RARITY, W: Object.fromEntries(Object.entries(WEAPON_TYPES).map(([a, b]) => [a, b.dmg])), A: CLASS_ARMOR_MULT }));
+const snapGear = () => JSON.parse(JSON.stringify({ EG: ENHANCE.statGain, BB: BUILD_BASE, BF: BUILD_FOCUS, BP: BUILD_POINTS, AR: ACC_RARITY, T: GEAR_TUNE, R: WEAPON_RARITY, W: Object.fromEntries(Object.entries(WEAPON_TYPES).map(([a, b]) => [a, b.dmg])), WF: Object.fromEntries(Object.keys(WEAPON_TYPES).map((a) => [a, Object.fromEntries(WT_FIELDS.map((f) => [f, wtypeVal(a, f)]))])), A: CLASS_ARMOR_MULT }));
 // default value for a gear knob key (null if the key is not a gear knob)
 export function gearDefault(key) {
   GEAR_DEF ||= snapGear();
@@ -366,7 +377,7 @@ export function gearDefault(key) {
   if (p === 'bp') { const [c, f, k] = rest.split('_'); return GEAR_DEF.BP[c]?.[f]?.[k] ?? null; }
   if (p === 'gt') return GEAR_DEF.T[rest] ?? null;
   if (p === 'ar') { const i = rest.lastIndexOf('_'), A = GEAR_DEF.AR[rest.slice(0, i)]; return A ? A[rest.slice(i + 1)] ?? null : null; }
-  if (p === 'wt') return GEAR_DEF.W[rest] ?? null;
+  if (p === 'wt') { if (rest in GEAR_DEF.W) return GEAR_DEF.W[rest]; const i = rest.lastIndexOf('_'); return GEAR_DEF.WF[rest.slice(0, i)]?.[rest.slice(i + 1)] ?? null; } // wt_<type> = damage, wt_<type>_<field>
   if (p === 'am') return GEAR_DEF.A[rest] ?? null;
   if (p === 'nw') return /_(dmg|st)$/.test(rest) ? 1 : null;
   const i = rest.lastIndexOf('_'), r = rest.slice(0, i), f = rest.slice(i + 1), R = GEAR_DEF.R[r]; if (!R) return null;
@@ -378,7 +389,7 @@ export function applyGearKnobs(k) {
   GEAR_DEF ||= snapGear();
   Object.assign(GEAR_TUNE, GEAR_DEF.T);
   for (const r in WEAPON_RARITY) Object.assign(WEAPON_RARITY[r], GEAR_DEF.R[r], { n: GEAR_DEF.R[r].n.slice() });
-  for (const t in WEAPON_TYPES) WEAPON_TYPES[t].dmg = GEAR_DEF.W[t];
+  for (const t in WEAPON_TYPES) Object.assign(WEAPON_TYPES[t], GEAR_DEF.WF[t]);
   Object.assign(CLASS_ARMOR_MULT, GEAR_DEF.A);
   for (const x of Object.keys(NAMED_TUNE)) delete NAMED_TUNE[x];
   for (const r in ACC_RARITY) Object.assign(ACC_RARITY[r], GEAR_DEF.AR[r]);
@@ -396,7 +407,7 @@ export function applyGearKnobs(k) {
     if (p === 'bp') { const [c, f, k2] = rest.split('_'); if (BUILD_POINTS[c]?.[f]) BUILD_POINTS[c][f][k2] = v; continue; }
     if (p === 'ar') { const i = rest.lastIndexOf('_'), A = ACC_RARITY[rest.slice(0, i)], f = rest.slice(i + 1); if (A && f in A) A[f] = /^n/.test(f) ? Math.min(5, Math.round(v)) : v; continue; }
     if (p === 'gt') { if (rest in GEAR_TUNE) GEAR_TUNE[rest] = v; }
-    else if (p === 'wt') { if (WEAPON_TYPES[rest]) WEAPON_TYPES[rest].dmg = v; }
+    else if (p === 'wt') { if (WEAPON_TYPES[rest]) WEAPON_TYPES[rest].dmg = v; else { const i = rest.lastIndexOf('_'), T = WEAPON_TYPES[rest.slice(0, i)], f = rest.slice(i + 1); if (T && WT_FIELDS.includes(f)) T[f] = v; } }
     else if (p === 'am') { if (rest in CLASS_ARMOR_MULT) CLASS_ARMOR_MULT[rest] = v; }
     else if (p === 'nw') { const mm = rest.match(/^(.+)_(dmg|st)$/); if (mm) (NAMED_TUNE[mm[1]] ||= {})[mm[2]] = v; }
     else { const i = rest.lastIndexOf('_'), R = WEAPON_RARITY[rest.slice(0, i)], f = rest.slice(i + 1); if (!R) continue;
@@ -840,12 +851,34 @@ export function promoDef(s) {
   return P.paths.find((p) => p.key === s.promoPath2) || P.paths[0];
 }
 export const classTitle = (s) => promoDef(s)?.name || CLASSES[s?.cls]?.name || '';
-// Fighter weapon styles (item.wtype on fighter weapons; promotion lets the Gladiator pick one)
+// Weapon types (item.wtype on every class weapon; the Gladiator promotion lets a fighter pick one). Owner's roster 2026-12-18.
+// Fields (all tunable from the admin Gear tab: wt_<type> = dmg, wt_<type>_<field> for the rest):
+//   dmg   x item weapon damage (baked into newly generated items)        spd  x seconds between auto attacks (>1 slower)
+//   crit  + crit chance (%)                                               range x class attack range
+//   pierce % of the target's defense ignored (PvE and PvP)                sp   x attack + spell power (computeStats)
+//   cast  x global cooldown after a skill (<1 faster casts)
+// hands: 1 | 2 (two-handers unequip a shield); shield: a shield works in the off-hand (fighter + cleric one-handers).
 export const WEAPON_TYPES = {
-  sword_shield: { name: 'Sword & Shield', dmg: 0.75, desc: 'One-handed sword: equip a shield in the off-hand for armor and block chance.' },
-  greatsword: { name: 'Greatsword', dmg: 1.05, crit: 7, desc: 'Balanced two-hander: +7% critical chance.' },
-  greataxe: { name: 'Greataxe', dmg: 1.4, spd: 1.12, desc: 'Highest damage, 12% slower swings.' },
+  sword_shield: { cls: 'fighter', hands: 1, shield: true, name: 'Sword & Shield', dmg: 0.75, desc: 'One-handed sword: equip a shield in the off-hand for armor and block chance.', trade: 'Lower damage, but a shield adds armor and block' },
+  greatsword: { cls: 'fighter', hands: 2, name: 'Greatsword', dmg: 1.05, crit: 7, desc: 'Balanced two-hander: +7% critical chance.', trade: '+7% critical chance, no shield' },
+  greataxe: { cls: 'fighter', hands: 2, name: 'Greataxe', dmg: 1.4, spd: 1.12, desc: 'Highest damage, 12% slower swings.', trade: 'Highest damage, 12% slower swings, no shield' },
+  // owner (12-19): both cleric weapons take a shield. Mace = lighter hits, faster swings; Hammer = heavy hits, slow swings (about +7% damage per second)
+  mace: { cls: 'cleric', hands: 1, shield: true, name: 'Mace', dmg: 1.0, desc: 'One-handed mace with a shield: lighter hits, quick swings.', trade: 'Lighter hits, 35% faster swings than the hammer, shield allowed' },
+  hammer: { cls: 'cleric', hands: 1, shield: true, name: 'Warhammer', dmg: 1.45, spd: 1.35, desc: 'One-handed warhammer with a shield: +45% weapon damage per hit, 35% slower swings.', trade: '+45% damage per hit, 35% slower swings, shield allowed' },
+  bow: { cls: 'archer', hands: 2, name: 'Composite Bow', dmg: 1.0, desc: 'Composite bow: the longest range and a quick draw.', trade: 'Longest range, quick draw' },
+  crossbow: { cls: 'archer', hands: 2, name: 'Crossbow', dmg: 1.25, spd: 1.15, pierce: 15, range: 0.85, desc: 'Crossbow: +25% weapon damage, bolts ignore 15% of armor; 15% slower, 85% of the bow\'s range.', trade: '+25% weapon damage, ignores 15% armor, 15% slower, shorter range' },
+  staff: { cls: 'mage', hands: 2, name: 'Staff', dmg: 1.0, desc: 'Two-handed staff: full spell power.', trade: 'Full spell power' },
+  wand: { cls: 'mage', hands: 1, name: 'Wand', dmg: 1.0, sp: 0.85, spd: 0.88, cast: 0.88, crit: 5, desc: 'One-handed wand: 15% less spell power, 12% faster attacks and casts, +5% critical chance.', trade: '15% less spell power, 12% faster attacks and casts, +5% crit' },
 };
+export const WT_FIELDS = ['dmg', 'spd', 'crit', 'range', 'pierce', 'sp', 'cast']; // tunable per type (neutral: 1 / 0)
+export const WT_NEUTRAL = { dmg: 1, spd: 1, crit: 0, range: 1, pierce: 0, sp: 1, cast: 1 };
+// each class's weapon types; the first is the default (old saves, items without a wtype, Lv1 starter weapon)
+export const CLASS_WTYPES = { fighter: ['sword_shield', 'greatsword', 'greataxe'], cleric: ['mace', 'hammer'], archer: ['bow', 'crossbow'], mage: ['staff', 'wand'] };
+// generated item names per type (tier % 3)
+export const WTYPE_NAMES = { sword_shield: ['Longsword', 'Longsword', 'Longsword'], greatsword: ['Greatsword', 'Greatsword', 'Greatsword'], greataxe: ['Greataxe', 'Greataxe', 'Greataxe'],
+  mace: ['Mace', 'Flail', 'Morningstar'], hammer: ['Warhammer', 'Maul', 'Greathammer'], bow: ['Shortbow', 'Longbow', 'Recurve'], crossbow: ['Crossbow', 'Arbalest', 'Heavy Crossbow'],
+  staff: ['Staff', 'Rod', 'Spire'], wand: ['Wand', 'Spellwand', 'Scepter-Wand'] };
+export const wtypeVal = (t, f) => WEAPON_TYPES[t]?.[f] ?? WT_NEUTRAL[f];
 // QUEST_XP_SCALE tunes the quest share of total XP to ~33% (see tools/pacing.md)
 export const QUEST_XP_SCALE = 0.46;
 const qx = (lv, w) => questXp(lv, w * QUEST_XP_SCALE);

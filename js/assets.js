@@ -12,15 +12,18 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as S from './style.js';
 import { buildHumanoid, animate as animateProc } from './models.js';
+import * as MODELS from './models.js'; // glbWeaponParts: tier/rarity weapons + shields for the sockets (weapon artist)
 import { faceMaterial, setExpression } from './face_shader.js';
 import { attachSway } from './sway.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const HERO_DIR = 'assets/heroes/';
 export const LOD_DIST = [16, 36];
 /** base body version: '' = M2 (6.75 heads), 'v3' = art direction v3 (6.0 heads, assets/heroes/v3/). look.baseVersion overrides. */
-export let BASE_VERSION = '';
+export let BASE_VERSION = 'v3'; // v3 is the shipped hero set (modeller's parts live in heroes/v3/{face,hair,gear,weapons})
 export function setBaseVersion(v) { BASE_VERSION = v || ''; }
-const basePath = (look, g) => { const v = look.baseVersion ?? BASE_VERSION; return HERO_DIR + (v ? v + '/' : '') + `base_${g}.glb`; }; // LOD0 < 16 u < LOD1 < 36 u < LOD2
+const verDir = (look = {}) => { const v = look.baseVersion ?? BASE_VERSION; return v ? v + '/' : ''; }; // parts + base share the version folder
+const basePath = (look, g) => HERO_DIR + verDir(look) + `base_${g}.glb`; // LOD0 < 16 u < LOD1 < 36 u < LOD2
 
 // ---------------------------------------------------------------------------------------------------------------
 // loader + cache
@@ -40,7 +43,7 @@ export function loadGLB(url, optional = false) {
   }
   return gltfCache.get(url);
 }
-export function preloadHeroes(gs = ['m', 'f']) { return Promise.all([...gs.map((g) => loadGLB(HERO_DIR + `base_${g}.glb`)), ...gs.map((g) => animLib(g))]); }
+export function preloadHeroes(gs = ['m', 'f']) { return Promise.all([...gs.map((g) => loadGLB(basePath({}, g))), ...gs.map((g) => animLib(g))]); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // look -> part files
@@ -58,6 +61,18 @@ export const WEAPON_GLB = { sword: ['sword', 'shield'], sword_shield: ['sword', 
  *  Gear set name = `${class}-${tier}` (modeller's files: fighter-hide, fighter-set2, ...); look.gearSet overrides; missing sets fall back
  *  to the pipeline placeholder outfit.
  */
+/** outfit tier for a look: worn PvP pieces (highest bracket) > blue set pieces (set2) > promotion outfit > hide.
+ *  promo 1 = `promo1`, promo 2 = `p2<path>` (data_promo2.js path key), each falling back to the tier below in heroParts. */
+export let PROMO_OUTFITS = false; // promotion outfits (gear/outfit_<class>-promo1 / -p2<path>): on once the owner approves them
+export function setPromoOutfits(on) { PROMO_OUTFITS = !!on; }
+export function outfitTier(look = {}) {
+  const pv = ['top', 'pants', 'boots'].map((k) => look.gear?.[k]?.set).filter((x) => typeof x === 'string' && /^pvp[1-4]$/.test(x)).sort().pop();
+  if (pv) return pv;
+  if (look.tier >= 1) return 'set2';
+  if (PROMO_OUTFITS && (look.promo | 0) >= 2 && look.promoPath2) return 'p2' + look.promoPath2;
+  if (PROMO_OUTFITS && (look.promo | 0) >= 1) return 'promo1';
+  return 'hide';
+}
 export function heroParts(look) {
   const g = look.gender === 'f' || look.fem ? 'f' : 'm';
   if (look.parts) return { g, parts: look.parts };
@@ -67,14 +82,18 @@ export function heroParts(look) {
   const hs = HAIR_STYLES.includes(look.hairStyle) ? look.hairStyle : CLASS_HAIR[cls] || 'swept';
   // headgear worn: the modeller's flattened `_helm` hair variant (fits under caps/hats/helms), else the normal style
   parts.push(look.hairGLB || ((look.helmGLB || look.head) ? [`hair/hair_${hs}_${g}_helm.glb`, `hair/hair_${hs}_${g}.glb`] : `hair/hair_${hs}_${g}.glb`));
-  const tierName = look.gearTier || (look.tier >= 1 ? 'set2' : 'hide');
+  const tierName = look.gearTier || outfitTier(look);
   const set = look.gearSet || `${cls}-${tierName}`;
+  // promotion outfits fall back to the set-2 outfit (and its headgear) until the class has one
+  const fb = /^(promo1|p2)/.test(tierName) ? (tierName.startsWith('p2') ? [`${cls}-promo1`, `${cls}-set2`] : [`${cls}-set2`]) : [];
   const ph = `gear/ph_outfit_${tierName === 'hide' ? 'hide' : 'set1'}_${g}.glb`;
   const slots = look.gearSlots || ['outfit'];
-  for (const slot of slots) parts.push(slot === 'outfit' ? [`gear/outfit_${set}_${g}.glb`, ph] : `gear/${slot}_${set}_${g}.glb`);
-  if (look.helmGLB || look.head) { const h = look.helmGLB || (tierName !== 'hide' && look.circlet ? 'helm-circlet' : 'helm'); parts.push(`gear/${h}_${set}_${g}.glb`); } // models.js look.head = helmet worn
+  for (const slot of slots) parts.push(slot === 'outfit' ? [`gear/outfit_${set}_${g}.glb`, ...fb.map((x) => `gear/outfit_${x}_${g}.glb`), ph] : `gear/${slot}_${set}_${g}.glb`);
+  if (look.helmGLB || look.head) { const h = look.helmGLB || (tierName !== 'hide' && look.circlet ? 'helm-circlet' : 'helm'); const hs = cls === 'fighter' || look.gearSet ? set : /^pvp1$/.test(tierName) ? `${cls}-hide` : /^(pvp|promo1|p2)/.test(tierName) ? `${cls}-set2` : set;
+    parts.push(hs === set && fb.length ? [`gear/${h}_${set}_${g}.glb`, ...fb.map((x) => `gear/${h}_${x}_${g}.glb`)] : `gear/${h}_${hs}_${g}.glb`); } // class PvP / promo outfits reuse the hide / set-2 headgear (fighter has its own) // models.js look.head = helmet worn
   const wt = look.wtype || look.weapon;
-  for (const w of look.weaponGLB ? [look.weaponGLB].flat() : (WEAPON_GLB[wt] || []).map((x) => `weapons/${x}_t${look.weaponTier || 1}.glb`)) parts.push(w);
+  // weapons + shields come from models.js glbWeaponParts (every tier/rarity); the modeller's weapon glTFs only when asked (look.weaponGLB / look.glbWeapons)
+  for (const w of look.weaponGLB ? [look.weaponGLB].flat() : MODELS.glbWeaponParts && !look.glbWeapons ? [] : (WEAPON_GLB[wt] || []).map((x) => `weapons/${x}_t${look.weaponTier || 1}.glb`)) parts.push(w);
   return { g, parts };
 }
 
@@ -416,9 +435,153 @@ function mergeHero(model, hero, list) {
   return out;
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// proportion study (character art, owner 12-18: "lanky"): rest-pose re-proportioning of the WHOLE assembled hero
+// (base + outfit + hair + headgear) by bone: lengths along each bone, limb girth across it, uniform head / hand / foot
+// scale. Only rest positions change (no bone scale -> no shear in animation); every skinned vertex is re-blended with
+// its own weights, so all parts follow without remodelling. look.proportion = 'A' | 'B' | 'C' (null = current v3).
+// ---------------------------------------------------------------------------------------------------------------
+export const PROPORTIONS = {
+  //    heads  head  neck  shin/thigh crotch%  hand  foot  girth: upperArm/forearm/thigh/shin (m | f)       f hips
+  A: { N: 5.0, H: 1.15, neck: 0.7, sr: 0.9, crotch: 0.45, hand: 1.1, foot: 1.1, gm: [1.2, 1.2, 1.05, 1.15], gf: [1.35, 1.4, 1.05, 1.25], hipF: 1.06 },
+  B: { N: 4.6, H: 1.22, neck: 0.6, sr: 0.88, crotch: 0.45, hand: 1.18, foot: 1.15, gm: [1.3, 1.3, 1.1, 1.2], gf: [1.45, 1.5, 1.1, 1.3], hipF: 1.08 },
+  C: { N: 4.2, H: 1.3, neck: 0.5, sr: 0.86, crotch: 0.45, hand: 1.25, foot: 1.2, gm: [1.4, 1.35, 1.15, 1.25], gf: [1.55, 1.6, 1.15, 1.35], hipF: 1.1 },
+};
+export let DEFAULT_PROPORTION = 'B'; // owner's pick from the proportion study (12-18): B = 4.6 heads (null = v3 as modelled)
+export function setDefaultProportion(k) { DEFAULT_PROPORTION = k || null; }
+/** standing height of a glTF hero (crown) for a look: v3 base 2.36 / 2.27, re-solved by the proportion variant (nameplates, camera target) */
+export function heroHeight(look = {}) {
+  const g = look.gender === 'f' || look.fem ? 'f' : 'm', k = look.proportion !== undefined ? look.proportion : DEFAULT_PROPORTION, P = PROPORTIONS[k], LM = LANDMARKS[g];
+  return P ? P.N * (LM.crown - LM.chin) * P.H : LM.crown;
+}
+const LANDMARKS = { m: { chin: 1.972, crown: 2.36, crotchDrop: 0.064 }, f: { chin: 1.895, crown: 2.27, crotchDrop: 0.07 } };
+function reproportion(hero, meshes, key, g) {
+  const P = PROPORTIONS[key]; if (!P) return null;
+  const LM = LANDMARKS[g], B = hero.bones, get = (n) => B.get(n);
+  const arm = hero.armature; arm.updateMatrixWorld(true);
+  const wp = (n) => get(n)?.getWorldPosition(new THREE.Vector3());
+  const yFoot = wp('footL').y, yKnee = wp('shinL').y, yThigh = wp('thighL').y, yHips = wp('hips').y, yNeck = wp('neck').y, yHead = wp('head').y;
+  // ---- solve the vertical layout for the target head count ----
+  const headH = (LM.crown - LM.chin) * P.H, T = P.N * headH, chin = T - headH;
+  const neckLen = (yHead - yNeck) * P.neck, yNeck2 = chin - neckLen - (LM.chin - yHead) * P.H;
+  const yThigh2 = P.crotch * T + LM.crotchDrop, yFoot2 = yFoot * P.foot;
+  const thigh2 = (yThigh2 - yFoot2) / (1 + P.sr), shin2 = thigh2 * P.sr;
+  const sTh = thigh2 / (yThigh - yKnee), sSh = shin2 / (yKnee - yFoot);
+  const yHips2 = yThigh2 + (yHips - yThigh), sT = (yNeck2 - yHips2) / (yNeck - yHips), sA = sT * 0.97;
+  const G = g === 'f' ? P.gf : P.gm;
+  const bones = []; arm.traverse((o) => { if (o.isBone) bones.push(o); });
+  const M0 = new Map(bones.map((b) => [b, b.matrixWorld.clone()]));
+  // ---- per-bone spec: L = length along own axis (scales children's axial offset), U = uniform subtree scale, G = girth ----
+  const spec = new Map(); const setS = (n, o) => { const b = get(n); if (b) spec.set(b, o); };
+  for (const n of ['hips', 'spine', 'chest']) setS(n, { L: sT, G: 1, Gx: n === 'hips' && g === 'f' ? P.hipF : 1 });
+  setS('neck', { L: P.neck, G: 1.1 });
+  for (const s of 'LR') {
+    setS('upperArm' + s, { L: sA, G: G[0] }); setS('forearm' + s, { L: sA, G: G[1] });
+    setS('thigh' + s, { L: sTh, G: G[2] }); setS('shin' + s, { L: sSh, G: G[3] });
+  }
+  const uniform = new Map(); const uni = (n, u) => { const b = get(n); if (b) b.traverse((o) => { if (o.isBone) uniform.set(o, u); }); };
+  uni('head', P.H); for (const s of 'LR') { uni('hand' + s, P.hand); uni('foot' + s, P.foot); }
+  // bone axis (local): toward its first chain child
+  const NEXT = { hips: 'spine', spine: 'chest', chest: 'neck', neck: 'head', upperArm: 'forearm', forearm: 'hand', thigh: 'shin', shin: 'foot' };
+  const axis = (b) => { const base = b.name.replace(/[LR]$/, ''), want = NEXT[base] ? NEXT[base] + (b.name.match(/[LR]$/)?.[0] || '') : null;
+    const k = b.children.find((c) => c.isBone && c.name === want) || b.children.find((c) => c.isBone && !/^(sock_|hair|cape)/.test(c.name) && c.position.lengthSq() > 1e-8);
+    return k ? k.position.clone().normalize() : new THREE.Vector3(0, 1, 0); };
+  // ---- new rest positions ----
+  for (const b of bones) {
+    const p = b.parent; if (!p || !p.isBone) continue;
+    if (uniform.has(p)) { b.position.multiplyScalar(uniform.get(p)); continue; }
+    const sp = spec.get(p); if (!sp) continue;
+    if (/^thigh/.test(b.name)) { if (sp.Gx && sp.Gx !== 1) b.position.x *= sp.Gx; continue; }   // hip sockets keep their width
+    if (/^(cape|sock_)/.test(b.name) && p.name !== 'hips') continue;
+    const a = axis(p), d = b.position.dot(a); b.position.addScaledVector(a, d * (sp.L - 1));
+  }
+  // hips (root): drop to the new pelvis height (world y)
+  { const h = get('hips'), w = h.getWorldPosition(new THREE.Vector3()); w.y = yHips2; h.position.copy(h.parent.worldToLocal(w)); }
+  arm.updateMatrixWorld(true);
+  // ---- per-bone vertex transforms T = M1 * S * M0^-1 ----
+  const Tm = new Map();
+  for (const b of bones) {
+    const S0 = new THREE.Matrix4();
+    if (uniform.has(b)) S0.makeScale(uniform.get(b), uniform.get(b), uniform.get(b));
+    else if (spec.has(b)) { const sp = spec.get(b), a = axis(b), Gg = sp.G, L = sp.L;
+      const e = a.toArray(), m = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) m.push((i === j ? Gg : 0) + (L - Gg) * e[i] * e[j]);
+      S0.set(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1);
+      if (sp.Gx && sp.Gx !== 1) S0.premultiply(new THREE.Matrix4().makeScale(sp.Gx, 1, 1)); }
+    Tm.set(b, new THREE.Matrix4().copy(b.matrixWorld).multiply(S0).multiply(M0.get(b).clone().invert()));
+  }
+  // ---- re-blend every skinned mesh (geometry cloned: the source cache is shared between heroes) ----
+  const v = new THREE.Vector3(), acc = new THREE.Vector3(), nv = new THREE.Vector3(), nacc = new THREE.Vector3(), tmp = new THREE.Matrix4(), lin = new THREE.Matrix3();
+  for (const m of meshes) {
+    if (!m.isSkinnedMesh) continue;
+    const geo = m.geometry.clone(), pos = geo.attributes.position, nrm = geo.attributes.normal, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
+    const sk = m.skeleton, BM = m.bindMatrix, BMi = m.bindMatrixInverse.clone();
+    const W0 = sk.bones.map((b, i) => new THREE.Matrix4().copy(M0.get(b) || b.matrixWorld).multiply(sk.boneInverses[i]).multiply(BM)); // rest, mesh-local -> world
+    const W1 = sk.bones.map((b, i) => new THREE.Matrix4().copy(Tm.get(b) || new THREE.Matrix4()).multiply(W0[i]));
+    const out = new Float32Array(pos.count * 3), outN = nrm ? new Float32Array(nrm.count * 3) : null;
+    const morphs = geo.morphAttributes.position || [];
+    const outM = morphs.map((a) => new Float32Array(a.count * 3));
+    for (let i = 0; i < pos.count; i++) {
+      acc.set(0, 0, 0); nacc.set(0, 0, 0);
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (!w) continue; const bi = si.getComponent(i, k);
+        v.fromBufferAttribute(pos, i).applyMatrix4(W1[bi]); acc.addScaledVector(v, w);
+        if (nrm) { lin.setFromMatrix4(W1[bi]); nv.fromBufferAttribute(nrm, i).applyMatrix3(lin); nacc.addScaledVector(nv, w); } }
+      acc.applyMatrix4(BMi); out[i * 3] = acc.x; out[i * 3 + 1] = acc.y; out[i * 3 + 2] = acc.z;
+      if (nrm) { lin.setFromMatrix4(BMi); nacc.applyMatrix3(lin).normalize(); outN[i * 3] = nacc.x; outN[i * 3 + 1] = nacc.y; outN[i * 3 + 2] = nacc.z; }
+      for (let t = 0; t < morphs.length; t++) { acc.set(0, 0, 0);
+        for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (!w) continue; lin.setFromMatrix4(W1[si.getComponent(i, k)]); v.fromBufferAttribute(morphs[t], i).applyMatrix3(lin); acc.addScaledVector(v, w); }
+        lin.setFromMatrix4(BMi); acc.applyMatrix3(lin); outM[t][i * 3] = acc.x; outM[t][i * 3 + 1] = acc.y; outM[t][i * 3 + 2] = acc.z; }
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+    if (nrm) geo.setAttribute('normal', new THREE.BufferAttribute(outN, 3));
+    if (morphs.length) geo.morphAttributes.position = outM.map((a) => new THREE.BufferAttribute(a, 3));
+    geo.computeBoundingBox(); geo.computeBoundingSphere();
+    m.geometry = geo;
+    m.bind(new THREE.Skeleton(sk.bones, sk.bones.map((b) => new THREE.Matrix4().copy(b.matrixWorld).invert())), BM);
+  }
+  return { height: T, headH, legK: (thigh2 + shin2) / ((yThigh - yKnee) + (yKnee - yFoot)) };
+}
+
+
+// ---- perf (char art v4): models.js weapons/shields are 8-15 meshes with one material each -> merge the static parts per
+// material look (colour/emissive/map/blend), keep animated pivots (userData.spinObjs), sprites, trails and edge FX separate;
+// small parts stop casting shadows. Typically 14 -> 3-5 draws per weapon (x2 with shadows).
+const _mk = (m) => [m.type, m.color?.getHex(), m.emissive?.getHex(), +(m.emissiveIntensity ?? 0).toFixed(2), m.map?.uuid, m.transparent, +(m.opacity ?? 1).toFixed(2), m.side, m.blending, m.vertexColors, m.flatShading, +(m.metalness ?? 0).toFixed(2), +(m.roughness ?? 0).toFixed(2), JSON.stringify(m.userData?.toon || '')].join('|');
+export function mergeWeaponStatic(root) {
+  const skip = new Set(); root.traverse((o) => { for (const a of o.userData?.spinObjs || []) a.traverse((x) => skip.add(x)); });
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), groups = new Map(), _s = new THREE.Sphere();
+  root.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || skip.has(o) || Array.isArray(o.material) || o.morphTargetInfluences || o.userData.isOutline || !o.visible) return;
+    if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || o.material.blending === THREE.AdditiveBlending) return;
+    const k = _mk(o.material); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o);
+  });
+  let saved = 0;
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const need = ['position', 'normal', ...(list[0].material.map ? ['uv'] : []), ...(list[0].material.vertexColors ? ['color'] : [])];
+    const geos = [];
+    for (const o of list) {
+      let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const n of Object.keys(g.attributes)) if (!need.includes(n)) g.deleteAttribute(n);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (need.some((n) => !g.attributes[n])) { geos.length = 0; break; }
+      g.morphAttributes = {}; g.clearGroups();
+      g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); geos.push(g);
+    }
+    if (geos.length !== list.length) continue;
+    const merged = mergeGeometries(geos, false); if (!merged) continue;
+    const mm = new THREE.Mesh(merged, list[0].material); mm.name = 'wMerged'; mm.castShadow = list.some((o) => o.castShadow); mm.receiveShadow = list.some((o) => o.receiveShadow);
+    root.add(mm); for (const o of list) o.parent?.remove(o); saved += list.length - 1;
+  }
+  root.traverse((o) => { if (o.isMesh && o.geometry) { o.geometry.computeBoundingSphere?.(); _s.copy(o.geometry.boundingSphere || _s); if (_s.radius < 0.06) o.castShadow = false; } });
+  return saved;
+}
+
 async function assemble(look, root) {
   const { g, parts } = heroParts(look);
-  const loadAlt = async (p) => { for (const u of [p].flat()) { const r = await loadGLB(HERO_DIR + u, true); if (r) return r; } return null; };
+  const vd = verDir(look); // versioned parts; weapons may fall back to the shared (M2) folder
+  const loadAlt = async (p) => { for (const u of [p].flat()) for (const d of /^weapons\//.test(u) && vd ? [vd, ''] : [vd]) { const r = await loadGLB(HERO_DIR + d + u, true); if (r) return r; } return null; };
   const [base, lib, ...loaded] = await Promise.all([loadGLB(basePath(look, g)), animLib(g), ...parts.map(loadAlt)]);
   if (!base) throw new Error('base missing');
   const model = base.scene.clone(true); // SkinnedMesh clones keep pointing at the shared skeleton: rebind below
@@ -438,6 +601,10 @@ async function assemble(look, root) {
   // sculpted head (no LODs: morph targets) is a LOD0-only part; LOD1/2 fall back to the base body's head + decal
   const farHidden = new Set([...hero.hidden].filter((r) => !(hero.headPart && (r === 'head' || r === 'neck'))));
   for (const m of baseMeshes) if (/^Body/.test(m.name)) { const hs = lodOf(m.name) === 0 ? hero.hidden : farHidden; m.geometry = maskedGeometry(m.geometry, hs, [...hs].sort().join()); }
+  // ---- proportion study (look.proportion) ----
+  const propKey = look.proportion !== undefined ? look.proportion : DEFAULT_PROPORTION;
+  const prop = propKey ? reproportion(hero, [...baseMeshes, ...hero.meshes], propKey, g) : null;
+  root.userData.prop = prop || { height: g === 'f' ? 2.27 : 2.36, headH: g === 'f' ? 0.375 : 0.388 };
   // ---- tint (before toonify; it reads material.color) ----
   const all = [...baseMeshes, ...hero.meshes];
   for (const m of all) for (const mt of [m.material].flat()) {
@@ -473,6 +640,13 @@ async function assemble(look, root) {
   for (const m of all) if (lodOf(m.name) > 0) m.userData.noOutline = true;
   model.userData.lod = { detail: [] };
   S.toonifyGLTF(model, { outline: look.outline === false ? false : S.OUTLINE.hero, height: g === 'f' ? 2.27 : 2.36 });
+  // procedural weapon/shield on the hand sockets, after the merge + toonify: they keep their own materials, halo and animated parts
+  const wObjs = [], wFx = [];
+  if (!look.weaponGLB && !look.glbWeapons) try { for (const { obj, socket, fallback, kind } of MODELS.glbWeaponParts?.(look) || []) { const b = bones.get(socket) || bones.get(fallback) || bones.get('handR'); if (b) { b.add(obj); mergeWeaponStatic(obj); obj.userData.kind = kind; wObjs.push(obj); obj.traverse((o) => { if (o.isSprite || o.isPoints || (o.isMesh && o.material?.blending === THREE.AdditiveBlending)) { wFx.push(o); o.castShadow = false; } }); obj.traverse((o) => { if (o.isMesh || o.isSprite) o.frustumCulled = false; if (!look.mainHero || o.userData.isOutline) o.castShadow = false; }); } } } catch (e) { console.warn('[assets] weapon', e); }
+  // character art v4 review: turn the shield 0.6 rad edge-out on the arm so the outfit reads from the front (shield mesh: weapon artist)
+  // ... and tilt the mage staff 0.4 rad outward: idle_mage holds it upright beside the head, and in 3/4 views its head crossed the face
+  if ((look.style || CLS_OF_ARMOR[look.armor]) === 'mage') model.traverse((o) => { if (o.name === 'procWeapon' && !o.userData.angled) { o.rotateOnAxis(new THREE.Vector3(1, 0, 0), 0.4); o.userData.angled = 1; } });
+  model.traverse((o) => { if (o.name === 'procShield' && !o.userData.angled) { o.rotateOnAxis(new THREE.Vector3(0, 0, 1), -0.6); o.userData.angled = 1; } });
   // face decal: S.faceTex (anime eyes, 4 expression rows), one texture clone per hero for blinking
   const faceMesh = baseMeshes.find((m) => m.name === 'Face');
   let faceTex = null, faceMat = null;
@@ -493,10 +667,13 @@ async function assemble(look, root) {
   // ---- LOD groups ----
   const lods = [[], [], []];
   for (const m of all) { const k = m.userData.lod0Only ? 0 : lodOf(m.name); if (k >= 0) lods[k].push(m); }
+  // perf: only the local player's glTF hero casts real shadows (look.mainHero); other heroes use the blob contact shadow
+  if (!look.mainHero) for (const m of all) m.userData.noShadow = true;
+  model.traverse((o) => { if (o.userData.isOutline) o.castShadow = false; }); // ink hulls never need to cast
   for (const m of all) { m.frustumCulled = false; if (m.userData.noShadow) { m.castShadow = false; m.traverse?.((o) => { if (o.userData.isOutline) o.castShadow = false; }); } }
   // ---- animation ----
   const mixer = new THREE.AnimationMixer(model);
-  const key = g + ':' + [...bones.keys()].length;
+  const key = g + ':' + [...bones.keys()].length + ':' + ((look.proportion !== undefined ? look.proportion : DEFAULT_PROPORTION) || '') + verDir(look);
   const act = {};
   for (const [name, entry] of lib) {
     const clip = retarget(name, entry, model, key);
@@ -517,7 +694,8 @@ async function assemble(look, root) {
   const two = /^(greatsword|greataxe)$/.test(WEAPON_CLIPS[look.wtype] || WEAPON_CLIPS[look.weapon] || '');
   const sh = /^(sword_shield|mace)$/.test(look.wtype || look.weapon || '') || (look.weapon === 'sword' && !look.wtype); // shield-arm gaits
   const gait = (n) => (two && act[n + '_2h'] ? act[n + '_2h'] : sh && act[n + '_sh'] ? act[n + '_sh'] : pick(n)); // two-hander / shield-arm gait variants
-  const clsIdle = act['idle_' + (look.style || CLS_OF_ARMOR[look.armor] || 'fighter')];
+  const clsKey = look.style || CLS_OF_ARMOR[look.armor] || 'fighter';
+  const clsIdle = act[look.idleClip || 'idle_' + clsKey];
   const shIdle = sh ? (g === 'f' && act.idle_f_sh) || act.idle_sh : null;
   const A = { idle: two && act.idle_2h ? act.idle_2h : shIdle || clsIdle || pick('idle'), walk: gait('walk'), jog: gait('jog'), run: gait('run'), sprint: gait('sprint'), atk: act[atks[0]] || pick('atk_sword_1'), cast: pick('cast', 'atk_sword_2'),
     hit: pick('hit_front'), death: pick('death'), dead: pick('dead'), sit: pick('mount', 'sit', 'idle'), atks: (atks.length ? atks : ['atk_sword_1']).map((n) => act[n]).filter(Boolean), all: act, n: 0 };
@@ -530,7 +708,7 @@ async function assemble(look, root) {
   U.parts.seat = seat || U.parts.seat;
   U.parts.sockets = Object.fromEntries([...bones].filter(([n]) => n.startsWith('sock_')));
   U.lod.detail = model.userData.lod.detail; U.lod.near = undefined;
-  U.glb = { ready: true, model, mixer, act: A, lods, lodLevel: -1, faceTex, faceMat, morph: hero.morph, rigid: hero.rigid, face: faceMesh, faceLods: hero.headPart ? [false, false, false] : [true, true, false], bones, g, fingerKeyed, segKeyed, segRest, vs: 0, lt: null, oneShot: null, wasAtk: 0, wasHit: 0, deadT: 0 };
+  U.glb = { ready: true, model, mixer, act: A, lods, lodLevel: -1, faceTex, faceMat, morph: hero.morph, rigid: hero.rigid, face: faceMesh, faceLods: hero.headPart ? [false, false, false] : [true, true, false], bones, g, fingerKeyed, segKeyed, segRest, vs: 0, lt: null, oneShot: null, wasAtk: 0, wasHit: 0, deadT: 0, legK: prop?.legK || 1, wObjs, wFx };
   if (look.blobShadow !== false) model.add(blobShadow(g));
   try { U.glb.sway = attachSway(bones); } catch (e) { console.warn('[assets] sway', e); }
   setLod(U.glb, 0);
@@ -546,7 +724,7 @@ export function buildHeroGLB(look = {}) {
   const root = buildHumanoid(look);
   const U = root.userData;
   if (!U.parts.seat) { const s = new THREE.Object3D(); s.position.y = 1.1; root.add(s); U.parts.seat = s; }
-  U.glb = { ready: false };
+  U.glb = { ready: false }; U.look = { gender: look.gender, fem: look.fem, proportion: look.proportion };
   U.glbPromise = assemble(look, root).catch((e) => { console.warn('[assets] glb hero failed, keeping procedural', e); U.glb.failed = true; return root; });
   return root;
 }
@@ -555,6 +733,7 @@ export function buildHeroGLB(look = {}) {
 // LOD + animation driver
 // ---------------------------------------------------------------------------------------------------------------
 let lodCam = null;
+const _fr = { f: new THREE.Frustum(), frame: NaN }, _fm = new THREE.Matrix4(), _sph = new THREE.Sphere();
 /** give the module the game camera so glb heroes switch LOD meshes by distance (call once) */
 export function setLodCamera(cam) { lodCam = cam; }
 function setLod(G, k) {
@@ -562,7 +741,10 @@ function setLod(G, k) {
   const avail = G.lods.map((l) => l.length > 0);
   G.lods.forEach((l, i) => { const show = i === k || (!avail[k] && i === avail.lastIndexOf(true)); for (const m of l) m.visible = show; });
   if (G.face) G.face.visible = G.faceLods[k];
-  for (const r of G.rigid || []) r.visible = k < 2; // weapons: near/mid only (they don't simplify well; the far LOD keeps the body silhouette) // base decal: near/mid detail; with a sculpted head only at LOD1
+  for (const r of G.rigid || []) r.visible = k < 2;
+  // models.js weapon FX (halo/aura sprites, additive trails/edges) only on the near LOD (< 16 u); far heroes (LOD2) keep just the merged weapon body
+  for (const fx of G.wFx || []) fx.visible = k === 0;
+  for (const w of G.wObjs || []) w.visible = k < 2 || w.userData.kind === 'weapon'; // weapons: near/mid only (they don't simplify well; the far LOD keeps the body silhouette) // base decal: near/mid detail; with a sculpted head only at LOD1
 }
 const _v = new THREE.Vector3(), _dq = new THREE.Quaternion();
 const fade = (a, w) => { if (!a) return; a.setEffectiveWeight(w); };
@@ -575,7 +757,10 @@ export function animate(group, st) {
   const dt = G.lt == null ? 1 / 60 : Math.min(0.1, Math.max(0, t - G.lt)); G.lt = t;
   // LOD by camera distance
   if (group.userData.lodLock != null) setLod(G, group.userData.lodLock);
-  else if (lodCam) { group.getWorldPosition(_v); const d = _v.distanceTo(lodCam.position); setLod(G, d < LOD_DIST[0] ? 0 : d < LOD_DIST[1] ? 1 : 2); }
+  else if (lodCam) { group.getWorldPosition(_v); const d = _v.distanceTo(lodCam.position); setLod(G, d < LOD_DIST[0] ? 0 : d < LOD_DIST[1] ? 1 : 2);
+    // perf: the parts are frustumCulled=false (skinned bounds are unreliable), so cull the whole hero here with a generous sphere
+    _fr.f.setFromProjectionMatrix(_fm.multiplyMatrices(lodCam.projectionMatrix, lodCam.matrixWorldInverse));
+    _sph.center.copy(_v).y += 1.1; _sph.radius = 2.4; G.model.visible = _fr.f.intersectsSphere(_sph); }
   const A = G.act;
   // ---- death ----
   if (st.dead) {
@@ -599,7 +784,7 @@ export function animate(group, st) {
     if (i === -1) w[gaits[gaits.length - 1][0]] = mv;
     else if (i === 0) w[gaits[0][0]] = mv;
     else { const [k0, s0] = gaits[i - 1], [k1, s1] = gaits[i], f = (v - s0) / (s1 - s0); w[k0] = mv * (1 - f); w[k1] = mv * f; }
-    for (const [k, s] of gaits) A[k].timeScale = Math.max(0.4, Math.min(1.8, v / s));
+    for (const [k, s] of gaits) A[k].timeScale = Math.max(0.4, Math.min(2.2, v / (s * G.legK))); // shorter legs (proportion study) -> faster cadence, no foot sliding
     // keep the gait phases in sync (contact at t=0 in every clip)
     const lead = gaits.reduce((a, b) => (w[b[0]] > w[a[0]] ? b : a))[0], ph = A[lead].time / A[lead].getClip().duration;
     for (const [k] of gaits) if (k !== lead) A[k].time = ph * A[k].getClip().duration;
@@ -633,7 +818,7 @@ export function animate(group, st) {
   // relaxed finger curl when the clips don't key the fingers (A-pose rest has straight fingers)
   if (!G.fingerKeyed) for (const s of 'LR') { G.bones.get('fingers' + s)?.rotateX(0.35); G.bones.get('thumb' + s)?.rotateX(0.18); }
   // expressions: morph targets on the sculpted head (blinkL/R, angry, hurt, smile), atlas rows as fallback
-  const blink = (t * 0.83 + (group.id % 7) * 0.41) % 4.2 < 0.13 ? 1 : 0;
+  const blink = st.noBlink ? 0 : (t * 0.83 + (group.id % 7) * 0.41) % 4.2 < 0.13 ? 1 : 0;
   if (G.morph.length) {
     const angry = atk > 0.12 && atk < 0.85 ? 1 : 0, hurt = st.hit > 0.25 ? 1 : 0;
     for (const m of G.morph) { const d = m.morphTargetDictionary, I = m.morphTargetInfluences; if (!I) continue;

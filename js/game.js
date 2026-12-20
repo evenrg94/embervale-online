@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
 import * as COLO from './colosseum.js'; // COLO HOOK: raid 2, The Sunken Colosseum (registers its zone / data into data.js tables)
-import { state as G, HOTBAR_N, BLESSINGS, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor } from './items.js';
+import { state as G, HOTBAR_N, BLESSINGS, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor, wtypeOf, validWtype, classWtypes, migrateWtype } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
 import * as HERO from './assets.js';
@@ -65,6 +65,11 @@ G.store.settings ||= {};
 G.settings = Object.assign({ newModels: false, quality: 'high', shadows: true, camDist: 13, autoAttack: true, autoRadius: 30, autoSkills: true, autoHpPct: 40, autoSpendPoints: false, autoRestock: true, autoRevive: true, autoMode: 'quest', autoAcceptQuests: true }, G.store.settings);
 // owner (12-12): auto-play accepts quests by itself. Turn it on once for players who had the old default (off); they can still switch it off.
 if (!G.settings.aqMig) { G.settings.autoAcceptQuests = true; G.settings.aqMig = 1; }
+// Anime character models (modelled glTF heroes). GLB_DEFAULT_ON flips them on for new players and for saves that never touched the toggle
+// (glbMig marks the one-time migration; newModelsSet = the player chose in Settings, and an explicit Off is kept). Low quality stays procedural.
+// Held at false until the owner approves the hero models (character art, 12-18).
+const GLB_DEFAULT_ON = false;
+if (GLB_DEFAULT_ON && !G.settings.glbMig) { if (!G.settings.newModelsSet) G.settings.newModels = true; G.settings.glbMig = 1; }
 if (!G.store.settings.gfx2) { G.settings.quality = 'high'; G.settings.shadows = true; G.settings.gfx2 = 1; } // graphics upgrade: start everyone on High
 G.writeStore = () => { try { G.store.settings = G.settings; localStorage.setItem(STORE, JSON.stringify(G.store)); } catch (e) { console.warn(e); } };
 G.saveNow = () => {
@@ -141,7 +146,7 @@ const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 400);
 const useGLB = () => !!G.settings.newModels && G.settings.quality !== 'low';
 const buildHero = (look) => { if (!useGLB()) return buildHumanoid(look); try { return HERO.buildHeroGLB(look); } catch (e) { console.warn('[glb] fallback', e); return buildHumanoid(look); } };
 const animate = (m, st) => (m.userData.glb ? HERO.animate(m, st) : animateProc(m, st));
-const heroPlateY = (mesh) => (mesh.userData.glb ? 2.75 : 3.1);
+const heroPlateY = (mesh) => (mesh.userData.glb ? HERO.heroHeight(mesh.userData.look || {}) + 0.4 : 3.1); // glTF: crown + 0.4 (follows the proportion variant)
 HERO.setLodCamera(camera);
 G.useGLB = useGLB;
 const hemi = new THREE.HemisphereLight(0xfff4e0, 0x4a3a2a, 1.6); scene.add(hemi);
@@ -360,11 +365,11 @@ function rivalLook(cls, lvl) {
 }
 function spawnRival() {
   const cls = pick(Object.keys(D.CLASSES));
-  const lvl = rivalLevel();
-  const mesh = buildHero({ ...rivalLook(cls, lvl), gender: Math.random() < 0.5 ? 'f' : 'm' });
-  const st = rivalStats(cls, lvl);
+  const lvl = rivalLevel(), wtype = pick(classWtypes(cls)) || null; // rivals carry one of their class's weapon types
+  const mesh = buildHero({ ...rivalLook(cls, lvl), wtype, gender: Math.random() < 0.5 ? 'f' : 'm' });
+  const st = rivalStats(cls, lvl, wtype);
   const name = pick(D.RIVAL_NAMES) + (Math.random() < 0.4 ? randi(1, 99) : '');
-  const ent = { kind: 'rival', cls, name, lvl, st, mesh, pos: mesh.position, yaw: 0, hp: st.maxHp, maxHp: st.maxHp, home: { x: 0, z: -15, r: 60 }, atkT: 1, wanderT: 0, skillT: rand(4, 8), anim: { t: 0, atk: 0 }, stun: 0, root: 0, def: { name } };
+  const ent = { kind: 'rival', cls, wtype, name, lvl, st, mesh, pos: mesh.position, yaw: 0, hp: st.maxHp, maxHp: st.maxHp, home: { x: 0, z: -15, r: 60 }, atkT: 1, wanderT: 0, skillT: rand(4, 8), anim: { t: 0, atk: 0 }, stun: 0, root: 0, def: { name } };
   placeInHome(ent);
   ent.rank = rivalRank(); rivalPlate(ent);
   scene.add(mesh); addPickProxy(ent, 1, 2.6); G.ents.push(ent);
@@ -375,14 +380,15 @@ function spawnRival() {
 // (a rival mage has less HP/defense than a rival fighter). The floor is the old ungeared rival. Warfront NPCs are a stand-in
 // for real players: knob warfrontRivals sets how many spawn (0 = none, for when live players arrive).
 const RIVAL_SHAPE = { fighter: { hp: 1, def: 1, atk: 1 }, cleric: { hp: 0.8, def: 0.83, atk: 0.85 }, archer: { hp: 0.55, def: 0.6, atk: 1 }, mage: { hp: 0.55, def: 0.55, atk: 1.1 } };
-function rivalStats(cls, lvl) {
+function rivalStats(cls, lvl, wtype) {
+  const wv = (f) => D.wtypeVal(wtype, f); // weapon type: speed, range, pierce (damage stays geared to the hero)
   const alloc = {}; for (const [k, v] of Object.entries(D.CLASSES[cls].suggest)) alloc[k] = v * (lvl - 1);
   const fake = computeStats({ cls, level: lvl, equip: {}, alloc, promo: D.promoForLevel(lvl) });
   const h = G.st, me = RIVAL_SHAPE[G.s.cls] || RIVAL_SHAPE.fighter, R = RIVAL_SHAPE[cls], pct = Math.max(0.1, knobOr('pvpRivalPct', 0.85) + rand(-0.1, 0.1));
   const lvF = 1 + 0.03 * (lvl - G.s.level); // a level above you is a little stronger
   const crit = 1 + Math.min(60, h.crit) / 100 * (h.critDmg / 100 - 1), amp = (1 + h.dmgPct / 100) * crit; // rivals carry your gear buffs too
   return { maxHp: Math.round(Math.max(fake.maxHp * 1.6, h.maxHp * pct * R.hp / me.hp * lvF)), dmg: Math.round(Math.max(fake.atk * 1.15 + lvl * 3, h.atk * pct * R.atk / me.atk * amp * lvF)),
-    def: Math.round(Math.max(lvl * 6, h.def * pct * R.def / me.def)), speed: 6, atkCd: D.CLASSES[cls].speed, range: D.CLASSES[cls].range > 5 ? 12 : 2.8, aggro: 17,
+    def: Math.round(Math.max(lvl * 6, h.def * pct * R.def / me.def)), speed: 6, atkCd: D.CLASSES[cls].speed * wv('spd'), range: D.CLASSES[cls].range > 5 ? Math.round(12 * wv('range') * 10) / 10 : 2.8, aggro: 17, pierce: wv('pierce'), wtype: wtype || null,
     aim: Math.round(Math.max(fake.aim, h.aim * pct)), eva: Math.round(Math.max(fake.eva, h.eva * pct)), res: Math.round((h.res || 0) * pct) };
 }
 G.rivalStats = rivalStats;
@@ -398,7 +404,7 @@ function buildPlayerMesh() {
   const col = (it, fallback) => it ? (it.set && D.SETS[s.cls][it.setTier] ? D.SETS[s.cls][it.setTier].color : it.rarity === 'green' ? new THREE.Color(fallback).lerp(new THREE.Color(0x4a9a4a), 0.25).getHex() : fallback) : null;
   const t = e.weapon ? D.tierOf(e.weapon.lvl) : 0;
   const setTier = ['top', 'pants', 'boots'].reduce((m, k) => (e[k]?.set && typeof e[k].setTier === 'number' ? Math.max(m, e[k].setTier) : m), -1); // highest blue set tier worn
-  const look = { ...UI.heroLook(s), promo: s.promo || 0, promoPath2: s.promoPath2 || null, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' }; // shared with the title preview & paperdoll
+  const look = { ...UI.heroLook(s), promo: s.promo || 0, promoPath2: s.promoPath2 || null, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low', mainHero: true }; // shared with the title preview & paperdoll
   const old = G.p?.mesh;
   const mesh = buildHero(look);
   if (old) { mesh.position.copy(old.position); mesh.rotation.y = old.rotation.y; scene.remove(old); disposeTree(old); }
@@ -407,7 +413,10 @@ function buildPlayerMesh() {
   if (G.p) { G.p.mesh = mesh; if (!G.p.pos) G.p.pos = mesh.position.clone(); mesh.position.copy(G.p.pos); }
   return mesh;
 }
-G.rebuildPlayer = () => { buildPlayerMesh(); G.recalc(); UI.refreshPortrait?.(); };
+// default camera distance: modelled heroes are smaller on screen (4.6 heads, ~2.2 u tall) -> 10.5 instead of 13; a pinch/wheel zoom by the player wins
+const GLB_CAM_DIST = 10.5;
+function defaultCamDist() { if (!G.cam.userZoom) G.cam.dist = useGLB() && G.settings.camDist === 13 ? GLB_CAM_DIST : G.settings.camDist; }
+G.rebuildPlayer = () => { buildPlayerMesh(); defaultCamDist(); G.recalc(); UI.refreshPortrait?.(); };
 
 // two-hander + shield: whichever was equipped last stays, the other goes to the bag (storage if the bag is full).
 // Archer/mage can't use an offhand. Call G.equipItem() from the UI; G.recalc() also enforces it after any equip change.
@@ -460,13 +469,14 @@ function tryEquipBetter(it) {
   if (slot === 'weapon' && isTwoHanded(it) && s.equip.offhand?.locked) return null;
   const eq2 = { ...s.equip, [slot]: it }; if (slot === 'weapon' && isTwoHanded(it)) eq2.offhand = null;
   if (setTiers(eq2) < setTiers(s.equip) && !(u.score > u.vsScore * 1.1)) return null; // keep set bonuses unless clearly better (>10%)
+  const from = slot === 'weapon' ? wtypeOf(cur, s.cls) : null;
   const r = G.equipItem(i); if (!r.ok) return null;
-  return { item: it, slot: r.slot, delta: u.delta };
+  return { item: it, slot: r.slot, delta: u.delta, from };
 }
 G.autoEquip = (it) => {
   if (G.settings.autoEquip === false) return null;
   const r = tryEquipBetter(it);
-  if (r) { G.toast(`Auto-equipped <b>${itemName(it)}</b> (+${Math.round(r.delta)} score)`); track('autoequip', { slot: r.slot, rarity: it.rarity, lvl: it.lvl }); }
+  if (r) { G.toast(`Auto-equipped <b>${itemName(it)}</b> (+${Math.round(r.delta)} score)`); track('autoequip', { slot: r.slot, rarity: it.rarity, lvl: it.lvl, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it, G.s.cls), from: r.from || null } : {}) }); }
   return r;
 };
 G.equipBest = () => {
@@ -486,6 +496,7 @@ G.equipItem = (bagIndex, opts = {}) => {
   const slot = it.slot === 'ring' && (opts.slot === 'ring1' || opts.slot === 'ring2') ? opts.slot : eqSlotFor(it, s.equip, s.cls, s.focus), old = s.equip[slot];
   // owner (12-18): enhancement no longer transfers: each item keeps its own +level
   s.equip[slot] = it; s.bag[bagIndex] = old || null;
+  if (slot === 'weapon' && wtypeOf(it, s.cls) !== wtypeOf(old, s.cls)) track('wtype_equip', { wtype: wtypeOf(it, s.cls), from: old ? wtypeOf(old, s.cls) : null, cls: s.cls, rarity: it.rarity, lvl: it.lvl }); // weapon type switches
   if (slot === 'offhand' && isTwoHanded(s.equip.weapon)) G._eqLast = { w: s.equip.weapon.uid, o: null };
   if (slot === 'weapon' && isTwoHanded(it)) G._eqLast = { w: null, o: s.equip.offhand?.uid };
   G.rebuildPlayer(); G.saveNow(); UI.bagChanged?.();
@@ -624,6 +635,7 @@ function migrateChar(s) {
     s.quests.done ||= {}; s.quests.active ||= {};
     for (const id of Object.keys(s.quests.active)) if (!D.QUESTS[id]) delete s.quests.active[id]; // removed/renamed quests (BUG-26)
     for (const id of Object.keys(s.quests.done)) if (!D.QUESTS[id]) delete s.quests.done[id];
+    for (const [id, a] of Object.entries(s.quests.active)) { const n = D.QUESTS[id].obj.length; if (!a || !Array.isArray(a.p) || a.p.length !== n) s.quests.active[id] = { ...(a || {}), p: Array.from({ length: n }, (_, i) => +(a?.p?.[i]) || 0) }; } // objective added since the save: undefined progress never counted up (kill: undefined < n)
     const reached = Object.keys(s.quests.done).concat(Object.keys(s.quests.active)).filter((id) => D.QUESTS[id]?.main);
     for (const id of reached) {
       let pre = D.QUESTS[id].pre, guard = 0;
@@ -650,6 +662,9 @@ function migrateChar(s) {
   // every load: make sure each item's enhancement gains match the item (fixes gains carried over from another item before v0.13.7)
   [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || [])].forEach((it) => migrateEnh(it)); s.enh2 = 1;
   if (!s.res1) { s.res1 = 1; [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || [])].forEach((it) => addBaseResist(it)); }
+  // weapon types (2026-12-18): cleric / archer / mage weapons without a wtype become mace / bow / staff (same look, same numbers);
+  // every load (cheap) so mailed / traded / old storage items are covered too. A hammer + shield is fixed by enforceOffhand on recalc.
+  [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || [])].forEach((it) => migrateWtype(it)); s.wt1 = 1;
   s.v = 2;
   return s;
 }
@@ -668,11 +683,11 @@ G.promote = (opts = {}) => {
     const path = P0.paths.find((x) => x.key === opts.path);
     if (!path) { G.toast('Choose a path first.'); return false; }
     s.promo = next; s.promoPath2 = path.key;
-    const wtype = s.cls === 'fighter' ? (s.wstyle || s.equip.weapon?.wtype || 'sword_shield') : undefined;
-    const w = genItem({ slot: 'weapon', rarity: 'green', lvl: Math.max(s.level, P0.lvl), cls: s.cls, ...(wtype ? { wtype } : {}) }); w.lvl = Math.min(w.lvl, s.level);
+    const wtype = validWtype(s.cls, s.cls === 'fighter' ? s.wstyle || s.equip.weapon?.wtype : s.equip.weapon?.wtype) || wtypeOf(s.equip.weapon, s.cls) || classWtypes(s.cls)[0]; // the hero's current weapon type
+    const w = genItem({ slot: 'weapon', rarity: 'green', lvl: Math.max(s.level, P0.lvl), cls: s.cls, wtype }); w.lvl = Math.min(w.lvl, s.level);
     G.addItem(w); G.log(`Received <b style="color:#5fd068">${itemName(w)}</b>`);
     if (wtype === 'sword_shield') { const sh = genShield({ lvl: s.level, rarity: 'green' }); G.addItem(sh); G.log(`Received <b style="color:#5fd068">${itemName(sh)}</b>`); }
-    G.toast(`⭐ You are now a <b>${path.name}</b>! ⭐<br><span style="font-size:14px">${path.desc}</span>`, true);
+    G.toast(`⭐ You are now ${/^[aeiou]/i.test(path.name) ? 'an' : 'a'} <b>${path.name}</b>! ⭐<br><span style="font-size:14px">${path.desc}</span>`, true);
     track('promote', { cls: s.cls, promo: next, path: path.key, lvl: s.level });
     pillar(G.p.pos, path.color || 0xffd84a, 12); burst(G.p.pos, path.color || 0xffd84a, 60, 10, 1);
     levelCheck();
@@ -682,13 +697,13 @@ G.promote = (opts = {}) => {
   const P = P0;
   s.promo = next; s.promoPath = P.key;
   if (s.cls === 'fighter') { // Gladiator chooses a weapon style: reward weapon of that style
-    const wtype = D.WEAPON_TYPES[opts.wtype] ? opts.wtype : (s.equip.weapon?.wtype || 'sword_shield');
+    const wtype = validWtype('fighter', opts.wtype) || validWtype('fighter', s.equip.weapon?.wtype) || 'sword_shield';
     s.wstyle = wtype;
     const w = genItem({ slot: 'weapon', rarity: 'green', lvl: Math.max(s.level, P.lvl), cls: s.cls, wtype }); w.lvl = Math.min(w.lvl, s.level);
     G.addItem(w); G.log(`Received <b style="color:#5fd068">${itemName(w)}</b>`);
     if (wtype === 'sword_shield') { const sh = genShield({ lvl: Math.min(s.level, Math.max(s.level, P.lvl)), rarity: 'green' }); G.addItem(sh); G.log(`Received <b style="color:#5fd068">${itemName(sh)}</b>`); }
   }
-  G.toast(`⭐ You are now a <b>${P.name}</b>! ⭐<br><span style="font-size:14px">${P.desc}</span>`, true);
+  G.toast(`⭐ You are now ${/^[aeiou]/i.test(P.name) ? 'an' : 'a'} <b>${P.name}</b>! ⭐<br><span style="font-size:14px">${P.desc}</span>`, true);
   track('promote', { cls: s.cls, promo: next, path: P.key, lvl: s.level });
   pillar(G.p.pos, 0xffd84a, 10); burst(G.p.pos, 0xffd84a, 40, 9, 1);
   levelCheck();
@@ -707,7 +722,7 @@ function mirrorStats() {
   const crit = 1 + Math.min(60, h.crit || 0) / 100 * ((h.critDmg || 150) / 100 - 1), amp = (1 + (h.dmgPct || 0) / 100) * crit;
   const C = D.CLASSES[G.s.cls];
   return { maxHp: Math.round(h.maxHp * hpM), dmg: Math.round(h.atk * amp * dmgM), spell: Math.round(Math.max(h.atk, h.spell || 0) * amp * dmgM), def: Math.round(h.def || 0), speed: 6.2, atkCd: h.atkSpd || C.speed,
-    range: C.range > 5 ? 12 : 2.8, aggro: 40, aim: Math.round(h.aim || 0), eva: Math.round(h.eva || 0), res: Math.round(h.res || 0) };
+    range: C.range > 5 ? Math.round(12 * (h.wrange || 1) * 10) / 10 : 2.8, aggro: 40, pierce: h.pierce || 0, aim: Math.round(h.aim || 0), eva: Math.round(h.eva || 0), res: Math.round(h.res || 0) };
 }
 G.mirrorStats = mirrorStats;
 function mirrorSkills() { // the hero's own learned active skills (damage, heals, shields)
@@ -803,7 +818,7 @@ G.enhanceItem = (uidv, opts = {}) => {
   else if (risky && protect) G.toast(`💥 Failed, but your protection held: still +${it.plus}.`, true);
   else if (risky) { it.plus--; it.enhGains.pop(); G.toast(`💥 Failed… the item dropped to +${it.plus}`, true); }
   else G.toast('💥 Failed. The materials are lost.');
-  track('enhance', { from, to: it.plus, success, protect, slot: it.slot, lvl: it.lvl, rarity: it.rarity });
+  track('enhance', { from, to: it.plus, success, protect, slot: it.slot, lvl: it.lvl, rarity: it.rarity, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it) } : {}) });
   if (Object.values(s.equip).includes(it)) G.rebuildPlayer();
   G.saveNow();
   return { ok: true, success, from, to: it.plus };
@@ -930,8 +945,8 @@ G.xpLockCost = () => D.xpLockFee(G.s?.level || 1);
 G.xpLocked = () => !!G.s?.xpLocked;
 G.toggleXpLock = () => {
   const s = G.s; if (!s) return { ok: false, reason: 'No hero' };
-  const near = G.ents.some((e) => e.kind === 'npc' && e.id === D.XPLOCK_NPC && dist2(e.pos, G.p.pos) < 8);
-  if (!near && !G._xpLockAnywhere) return { ok: false, reason: 'Visit the Chronicler in Thornwick.' };
+  const near = G.ents.some((e) => e.kind === 'npc' && (e.id === D.XPLOCK_NPC || D.NPCS[e.id]?.services?.includes('xplock')) && dist2(e.pos, G.p.pos) < 8); // any Chronicler (Thornwick, Tamsin in Solspire)
+  if (!near && !G._xpLockAnywhere) return { ok: false, reason: 'Visit a Chronicler (Thornwick or Solspire).' };
   if (s.xpLocked) { s.xpLocked = false; G.toast('🔓 Experience unlocked'); track('xplock', { on: false, lvl: s.level }); }
   else {
     const fee = G.xpLockCost(); if (s.gold < fee) return { ok: false, reason: `Not enough gold (${fee}g)` };
@@ -1129,7 +1144,7 @@ G.turnInQuest = (id, opts = {}) => {
   const q = Q[id], r = q.reward;
   if (r.promote) { const P = D.PROMOTIONS[G.s.cls]?.[(G.s.promo || 0)]; if (P?.paths && !P.paths.some((x) => x.key === opts.path)) { G.toast('Choose your path first.'); return false; } }
   const items = [];
-  if (r.item) items.push(r.item.slot === 'ring' || isAcc(r.item.slot) ? genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }) : genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }));
+  if (r.item) items.push(r.item.slot === 'ring' || isAcc(r.item.slot) ? genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls }) : genItem({ slot: r.item.slot, rarity: r.item.rarity, lvl: q.lvl, cls: G.s.cls, wtype: r.item.slot === 'weapon' ? wtypeOf(G.s.equip.weapon, G.s.cls) : undefined })); // weapons: the hero's current weapon type
   if (r.pots) for (const [k, n] of Object.entries(r.pots)) items.push(mkCons(k, n));
   // slots: gear + reward potions that can't stack (quest items handed in free their slots); potions that don't fit go to storage
   const freed = q.obj.reduce((n, o) => n + (o.t === 'collect' && G.count('quest', o.i) <= o.n ? G.s.bag.filter((x) => x && x.type === 'quest' && x.key === o.i).length : 0), 0);
@@ -1268,7 +1283,10 @@ G.oneHitOn = () => !!G.settings?.oneHit && Net.role === 'owner';
 function hurtEnemy(e, amount, o = {}) {
   if (!e || e.dead) return;
   const pvp = e.kind === 'rival';
-  const red = pvp ? e.st.def / (e.st.def + 40 + knobOr('pvpArmorK', 20) * G.s.level) : e.st.def / (e.st.def + 50 + 10 * G.s.level);
+  // armor pierce (crossbow): the attacker ignores pierce% of the target's defense (hero, or a companion via o.src; dots / procs don't pierce)
+  const pierce = o.dot ? 0 : o.src && typeof o.src === 'object' ? o.src.st?.pierce || 0 : typeof o.src === 'string' ? 0 : G.st.pierce || 0;
+  const def = e.st.def * (1 - Math.min(90, pierce) / 100);
+  const red = pvp ? def / (def + 40 + knobOr('pvpArmorK', 20) * G.s.level) : def / (def + 50 + 10 * G.s.level);
   if (pvp) amount *= knobOr('pvpDmgMult', 1);
   const brk = debuffVal(e, 'brk');
   let dmg = Math.max(1, Math.round(amount * (1 - red) * (1 + brk)));
@@ -1320,7 +1338,8 @@ function hurtPlayer(raw, src, o = {}) {
   if (src && src.debuffs) raw *= 1 - debuffVal(src, 'weaken');
   // physical: armor. magic (caster monsters, monster/boss skills & telegraphs, rival skills): part of armor + Resist (accessories)
   const pvp = src?.kind === 'rival' && !src.mirror; // PvP: armor counts less (the Mirror uses the normal PvE armor curve), damage multiplier (v0.15)
-  const armorRed = G.st.def / (G.st.def + 40 + (pvp ? knobOr('pvpArmorK', 20) : 14) * lv);
+  const pdef = G.st.def * (1 - Math.min(90, src?.st?.pierce || 0) / 100); // crossbow rivals / the Mirror pierce armor
+  const armorRed = pdef / (pdef + 40 + (pvp ? knobOr('pvpArmorK', 20) : 14) * lv);
   if (pvp) raw *= knobOr('pvpDmgMult', 1);
   const mit = o.magic ? (1 - armorRed * D.GEAR_TUNE.magicArmor) * (1 - resistRed(G.st.res || 0, lv)) : 1 - armorRed;
   let dmg = raw * mit * (1 - G.st.dr / 100) * (1 - Math.min(0.7, buffSum('dr')));
@@ -1398,7 +1417,7 @@ function giveLoot(it, src = lootSrc) {
     const c = it.type === 'gear' ? (it.unique && it.rarity === 'green' ? '#ffd86a' : D.RARITY[it.rarity].color) : '#e6e1d6'; // green uniques: gold name
     G.log(`Looted <b style="color:${c}">${itemIconHtml(it, itemIcon(it), 'gi')} ${itemName(it)}</b>${it.qty > 1 ? ' ×' + it.qty : ''}`);
     if (it.rarity === 'blue' || it.rarity === 'orange' || (it.unique && it.rarity === 'green')) { const col = it.unique && it.rarity === 'green' ? '#ffd86a' : D.RARITY[it.rarity].color; G.toast(`<span style="color:${col}">★ ${itemName(it)} ★</span>`, true); pillar(G.p.pos, parseInt(col.slice(1), 16)); }
-    if (it.type === 'gear') track('drop', { rarity: it.rarity, slot: it.slot, name: itemName(it), set: it.set, jewel: !!it.unique, boss: src?.boss ? src.key : undefined, lvl: it.lvl, zone: G.s.zone });
+    if (it.type === 'gear') track('drop', { rarity: it.rarity, slot: it.slot, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it) } : {}), name: itemName(it), set: it.set, jewel: !!it.unique, boss: src?.boss ? src.key : undefined, lvl: it.lvl, zone: G.s.zone });
     UI.bagChanged();
   }
 }
@@ -1588,14 +1607,15 @@ G.attackPressed = () => {
 };
 function doBasicAttack(t) {
   const p = G.p, st = G.st, C = D.CLASSES[G.s.cls];
-  p.atkT = st.atkSpd; p.anim.atk = 0.001; p.anim.bow = C.weapon === 'bow'; p.anim.cast = C.weapon === 'staff';
+  p.atkT = st.atkSpd; p.anim.atk = 0.001; p.anim.bow = C.weapon === 'bow'; p.anim.cast = C.weapon === 'staff'; // wand / crossbow reuse the class animation
+  const bolt = st.wtype === 'crossbow';
   facePos(t.pos);
   const hit = rollHit(st.aim + buffSum('aim'), t.st.eva || 0);
   const { d, crit } = hit ? rollDmg(st.atk) : { d: 0, crit: false };
   const land = () => { if (hit) hurtEnemy(t, d, { crit }); else { floater(t.pos, 'Miss', 'miss', entH(t) * 0.8); aggroOn(t); } };
-  if (C.range > 5) projectile(p.pos, t, C.weapon === 'bow' ? 0xf2e6c2 : 0xb48aff, land, { arrow: C.weapon === 'bow', speed: 30 });
+  if (C.range > 5) projectile(p.pos, t, C.weapon === 'bow' ? (bolt ? 0xd8dce8 : 0xf2e6c2) : st.wtype === 'wand' ? 0xd89aff : 0xb48aff, land, { arrow: C.weapon === 'bow', speed: bolt ? 38 : 30 });
   else { const hitAt = p.mesh?.userData.glb ? HERO.hitTime({ wtype: G.s.equip?.weapon?.wtype, weapon: C.weapon }, (p.atkN = (p.atkN || 0) + 1) - 1) : 0.18; // glTF: land on the clip's impact frame
-    G.after(Math.max(0.02, hitAt - 0.1), () => slash(p.pos, p.yaw, crit ? 0xffd84a : C.weapon === 'mace' ? 0xffe8a0 : 0xdfefff, 2.1)); G.after(hitAt, () => { if (dist2(p.pos, t.pos) < C.range + 2) { land(); if (hit) burst(t.pos, 0xffffff, 5, 3, 1.2); } }); }
+    G.after(Math.max(0.02, hitAt - 0.1), () => slash(p.pos, p.yaw, crit ? 0xffd84a : C.weapon === 'mace' ? 0xffe8a0 : 0xdfefff, st.twoHand ? 2.5 : 2.1)); G.after(hitAt, () => { if (dist2(p.pos, t.pos) < st.range + 2) { land(); if (hit) burst(t.pos, 0xffffff, 5, 3, 1.2); } }); }
 }
 G.doBasicAttack = doBasicAttack;
 const TARGET_KINDS = ['single', 'aoeTarget', 'chain'];
@@ -1618,7 +1638,7 @@ G.castSkill = (i) => {
     if (G.target) facePos(G.target.pos);
   }
   G.queued = null;
-  p.mp -= sk.mp; G.cds[sk.id] = now() + sk.cd; G.gcd = now() + 0.55;
+  p.mp -= sk.mp; G.cds[sk.id] = now() + sk.cd; G.gcd = now() + 0.55 * (G.st.castMul || 1); // wand: faster casts
   p.anim.atk = 0.001; p.anim.cast = true; p.anim.bow = s.cls === 'archer';
   try { execSkill(sk); } catch (e) { console.error('skill', sk.id, e); }
 };
@@ -1822,7 +1842,7 @@ function updateEnemy(e, dt, t) {
     if (e.deadT > 2.5) e.mesh.visible = false;
     if (e.respawnAt && now() >= e.respawnAt) {
       e.dead = false; e.hp = e.maxHp; e.respawnAt = 0; e.target = null; e.returning = false; e.stun = e.root = 0; e.silence = 0; e.debuffs = []; e.aggroPt = null;
-      if (e.kind === 'rival') { e.lvl = rivalLevel(); e.st = rivalStats(e.cls, e.lvl); e.maxHp = e.hp = e.st.maxHp; e.rank = rivalRank(); rivalPlate(e); }
+      if (e.kind === 'rival') { e.lvl = rivalLevel(); e.st = rivalStats(e.cls, e.lvl, e.st?.wtype); e.maxHp = e.hp = e.st.maxHp; e.rank = rivalRank(); rivalPlate(e); }
       placeInHome(e); e.mesh.visible = true; e.mesh.userData.body.rotation.z = 0; e.mesh.userData.body.position.y = 0;
       if (e.def.champion) champAnnounce(e);
     }
@@ -2829,7 +2849,9 @@ G.upgradeScore = (it) => {
   const sc = classItemScore(it, s.cls, s.focus) - (blocked2h ? classItemScore(s.equip.weapon, s.cls, s.focus) : 0), delta = Math.round((sc - vsc) * 10) / 10;
   const levelOk = it.lvl <= s.level;
   const relevant = usable && (!isAcc(it.slot) || statFit(it, s.cls) >= 0.5);
-  return { slot, delta, carry, better: usable && levelOk && delta > 0, vs, score: sc, vsScore: vsc, usable, levelOk, upgradeAt: usable && !levelOk && delta > 0 ? it.lvl : null, relevant };
+  // weapon types: switching type (mace <-> hammer, bow <-> crossbow, ...) needs a clear win (gt_wtSwitch, 10%) so auto-equip doesn't flip-flop
+  const typeSwitch = slot === 'weapon' && !!vs && usable && wtypeOf(it, s.cls) !== wtypeOf(vs, s.cls), need = typeSwitch ? Math.abs(vsc) * (D.GEAR_TUNE.wtSwitch ?? 0.1) : 0;
+  return { slot, delta, carry, better: usable && levelOk && delta > need, typeSwitch, wtype: it.slot === 'weapon' ? wtypeOf(it, s.cls) : null, vs, score: sc, vsScore: vsc, usable, levelOk, upgradeAt: usable && !levelOk && delta > 0 ? it.lvl : null, relevant };
 };
 // Compare view data: the item next to what it would replace (both rings for a ring; the shield a two-hander removes; the
 // two-hander a shield removes). deltas: item vs item, each with its own +level (no carry-over since 12-18).
@@ -2877,7 +2899,7 @@ G.rerollItem = (uidv) => {
   const before = { ...inf.stats }, after = rerollStats(it, s.cls);
   const txt = Object.entries(after).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' · ');
   G.toast(`🔷 Re-rolled <b>${itemName(it)}</b>: ${txt} <span style="opacity:.75">(${Math.max(0, inf.left - 1)} re-roll${inf.left - 1 === 1 ? '' : 's'} left)</span>`, true);
-  track('reroll', { rarity: it.rarity, lvl: it.lvl, slot: it.slot, cost: inf.cost, n: it.rerolls, from: Object.keys(before), to: Object.keys(after) });
+  track('reroll', { rarity: it.rarity, lvl: it.lvl, slot: it.slot, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it) } : {}), cost: inf.cost, n: it.rerolls, from: Object.keys(before), to: Object.keys(after) });
   if (inf.equipped) G.rebuildPlayer(); else G.recalc();
   UI.bagChanged?.(); G.saveNow();
   return { ok: true, before, after, cost: inf.cost };
@@ -2905,7 +2927,7 @@ G.salvageItem = (uidv, opts = {}) => {
   if (inf.confirm && !opts.confirm) return { ok: false, needConfirm: true, shards: inf.shards, reason: 'Confirm to salvage this item' };
   const s = G.s, i = s.bag.findIndex((x) => x && x.uid === uidv), it = s.bag[i];
   s.bag[i] = null; G.addItem(mkCons('shard', inf.shards), true);
-  G.log(`Salvaged <b>${itemName(it)}</b> → ${inf.shards} Forge Shard${inf.shards > 1 ? 's' : ''}`); track('salvage', { n: 1, shards: inf.shards, rarity: it.rarity, lvl: it.lvl });
+  G.log(`Salvaged <b>${itemName(it)}</b> → ${inf.shards} Forge Shard${inf.shards > 1 ? 's' : ''}`); track('salvage', { n: 1, shards: inf.shards, rarity: it.rarity, lvl: it.lvl, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it) } : {}) });
   UI.bagChanged?.(); G.saveNow();
   return { ok: true, shards: inf.shards };
 };
@@ -3267,7 +3289,7 @@ function selectEnt(e) {
     const pt = ptrs.get(ev.pointerId);
     if (!pt) { if (ev.pointerType === 'mouse' && G.running && performance.now() - hoverT > 80) { hoverT = performance.now(); G.hover = pickAt(ev.clientX, ev.clientY); } return; }
     const dx = ev.clientX - pt.x, dy = ev.clientY - pt.y; pt.x = ev.clientX; pt.y = ev.clientY;
-    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); G.cam.dist = clamp(G.cam.dist * (pinch / d), 5, 26); pinch = d; return; }
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); G.cam.dist = clamp(G.cam.dist * (pinch / d), 5, 26); G.cam.userZoom = 1; pinch = d; return; }
     G.cam.yaw -= dx * 0.006; G.cam.pitch = clamp(G.cam.pitch + dy * 0.004, 0.12, 1.25);
   });
   const up = (ev) => {
@@ -3275,7 +3297,7 @@ function selectEnt(e) {
     if (pt && Math.hypot(ev.clientX - pt.sx, ev.clientY - pt.sy) < 12 && performance.now() - pt.t < 400) { const e = pickAt(ev.clientX, ev.clientY); if (e) selectEnt(e); }
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('wheel', (ev) => { G.cam.dist = clamp(G.cam.dist + ev.deltaY * 0.01, 5, 26); }, { passive: true });
+  cv.addEventListener('wheel', (ev) => { G.cam.dist = clamp(G.cam.dist + ev.deltaY * 0.01, 5, 26); G.cam.userZoom = 1; }, { passive: true });
   // joystick
   const R = 50;
   const joyMove = (x, y) => { let dx = x - joyO.x, dy = y - joyO.y; const L = Math.hypot(dx, dy); if (L > R) { dx = dx / L * R; dy = dy / L * R; } knob.style.transform = `translate(${dx}px,${dy}px)`; G.input.jx = dx / R; G.input.jy = dy / R; };
@@ -3520,7 +3542,7 @@ function tick() {
   // fx
   for (let i = G.fx.length - 1; i >= 0; i--) { const f = G.fx[i]; if (!f.update(f, dt)) { if (f.obj) { scene.remove(f.obj); if (f.obj.geometry && f.obj.geometry !== burstGeo && f.obj.geometry !== projGeo && f.obj.geometry !== arrowGeo) f.obj.geometry.dispose(); } G.fx.splice(i, 1); } }
   // camera
-  const c = G.cam, tgt = p.pos.clone().add(new THREE.Vector3(0, p.mesh?.userData.glb ? 1.45 : 1.6, 0));
+  const c = G.cam, tgt = p.pos.clone().add(new THREE.Vector3(0, p.mesh?.userData.glb ? 1.45 * HERO.heroHeight(p.mesh.userData.look || {}) / 2.36 : 1.6, 0));
   const bossNear = G.target?.boss && !G.target.dead && dist2(p.pos, G.target.pos) < 25;
   c.eff = (c.eff ?? c.dist) + ((bossNear ? Math.max(c.dist, 17) : c.dist) - (c.eff ?? c.dist)) * Math.min(1, dt * 2);
   if (bossNear) tgt.y += 1.2;
@@ -3566,7 +3588,7 @@ G.startGame = (s) => {
   G.p = null; G.buffs = []; G.cds = {};
   G.recalc();
   G.p = { kind: 'player', hp: 1, mp: 1, maxHp: G.st.maxHp, maxMp: G.st.maxMp, anim: { t: 0, atk: 0 }, yaw: 0, atkT: 0, lastCombat: 0, stun: 0, dead: false };
-  buildPlayerMesh();
+  buildPlayerMesh(); defaultCamDist();
   G.p.hp = s.hp ? Math.min(s.hp, G.st.maxHp) : G.st.maxHp; G.p.mp = s.mp ? Math.min(s.mp, G.st.maxMp) : G.st.maxMp;
   if (G.p.hp <= 0) G.p.hp = G.st.maxHp * 0.5;
   $('title').classList.add('hidden'); $('hud').classList.remove('hidden');

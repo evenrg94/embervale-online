@@ -2,6 +2,29 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-19 — v0.19.5: New weapons, movement and enhancement glows
+
+- **Weapon types for every class:**
+    - Cleric: mace or warhammer, both with a shield. The hammer hits 45% harder and swings 35% slower.
+    - Archer: composite bow or crossbow. The crossbow does +25% damage, ignores 15% of armour, is 15% slower and has 85% of the bow's range.
+    - Mage: staff or wand. The wand has 15% less spell power, attacks and casts 12% faster, and has +5% crit.
+    - Fighter: sword and shield, greatsword or greataxe.
+    - Existing weapons keep their type, numbers and names. The new types drop, are sold by the blacksmith, and appear in boss, raid and Colosseum loot. New legendaries: Dawnpeal Greathammer, Stormlatch Arbalest, Wand of the Ninth Ember, plus raid versions.
+- **New weapon and shield models:** every class's weapons rebuilt with far more detail, with each tier its own design. Shields have engraved rims, tier emblems, corner ornaments and charms. Legendaries were upgraded.
+- **Enhancement glows:** each tier has its own glow (forge embers, runes, lava, storm sparks, stars, a sun corona, leaves, crystal shards, dragonfire, sea-glass). It builds from a faint glint at +1 to a full aura, signature ring and swing trail at +9/+10. Low graphics quality shows the glow only.
+- **Hero movement:**
+    - Walking and running were rebuilt: feet plant, hips sway, arms swing, and the body bobs and leans.
+    - No more armour gaps at the hips, knees, boots, elbows or shoulders.
+    - Greataxe held two-handed in a ready guard. Cleric, archer and mage weapons are held cleanly without passing through the body. The bow is gripped at the middle and drawn to the jaw. The hammer is one-handed with the shield.
+- **Fixes:**
+    - The XP lock at the Solspire Chronicler works.
+    - Quests from older saves whose objectives changed can progress again.
+    - Leftover quest items can be destroyed.
+    - The world map's "Via Wayfinder" uses Sorrel in the expansion.
+    - The quest log shows the right chapter.
+    - The second-promotion buttons on phones work.
+    - Quest tab lock reasons are correct.
+
 ## 2026-12-19 — v0.19.4: Expansion rebalance, fixes and quality of life
 
 - **Expansion difficulty rebalanced:** the doubled monster damage from v0.19.3 is reverted (it let bosses one-shot archers and mages). Ch5-7 monsters keep double HP and now have 50% more armor. Knobs expHp (2), expDmg (1), expDef (1.5).

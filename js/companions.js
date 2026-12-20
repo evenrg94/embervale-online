@@ -25,9 +25,9 @@ export const CFG = {
 export const ROLES = {
   guardian: { name: 'Guardian', icon: '🛡️', cls: 'fighter', wtype: 'sword_shield', melee: true, range: 3.2, hpMul: 1.5, defMul: 1.3, dmgMul: 0.8, threatMul: 5, alloc: { end: 3, str: 2 },
     color: 0x3a5ab0, pants: 0x2a3a5a, trim: 0xd8dce8, cape: 0x1a2a6a, glow: 0x6ab0ff, names: ['Brannoc', 'Hildra', 'Torvane', 'Osk'], desc: 'Tank. Taunts, holds the boss, Shield Wall on big hits.' },
-  lightbinder: { name: 'Lightbinder', icon: '✨', cls: 'cleric', range: 12, hpMul: 1.05, defMul: 1, dmgMul: 0.45, threatMul: 1, alloc: { spr: 3, end: 2 },
+  lightbinder: { name: 'Lightbinder', icon: '✨', cls: 'cleric', wtype: 'mace', range: 12, hpMul: 1.05, defMul: 1, dmgMul: 0.45, threatMul: 1, alloc: { spr: 3, end: 2 },
     color: 0xf2ecd8, pants: 0x8a7a5a, trim: 0xffc84a, cape: 0xe8c860, glow: 0xffe28a, names: ['Ilse', 'Maelis', 'Corin', 'Sefa'], desc: 'Healer. Heals the lowest ally, cleanses burns.' },
-  ranger: { name: 'Ranger', icon: '🏹', cls: 'archer', range: 14, hpMul: 1, defMul: 1, dmgMul: 1.5, threatMul: 0.7, alloc: { str: 2, dex: 2, end: 1 },
+  ranger: { name: 'Ranger', icon: '🏹', cls: 'archer', wtype: 'bow', range: 14, hpMul: 1, defMul: 1, dmgMul: 1.5, threatMul: 0.7, alloc: { str: 2, dex: 2, end: 1 },
     color: 0x3a7a3a, pants: 0x4a3a2a, trim: 0xb07a3a, cape: null, glow: 0x9aff8a, names: ['Wren', 'Kestrel', 'Fen', 'Ashe'], desc: 'Ranged damage. Shoots your target, breaks pylons.' },
   spellblade: { name: 'Spellblade', icon: '🔮', cls: 'fighter', wtype: 'greatsword', melee: true, range: 3.2, hpMul: 1, defMul: 0.9, dmgMul: 1.5, threatMul: 0.7, alloc: { str: 3, end: 1, dex: 1 },
     color: 0x5a2a9a, pants: 0x2a1a3a, trim: 0xff6ad8, cape: 0x3a1a5a, glow: 0xc86aff, names: ['Vael', 'Isolde', 'Ryn', 'Morrow'], desc: 'Melee damage. Arcane blade strikes from the flank.' },
@@ -98,7 +98,7 @@ export function compStats(role, lvl) {
     const s = computeStats(sn);
     // owner (12-18): Bane was blowing through content; his own maxed gear is scaled down (knobs baneDmgMult / baneHpMult)
     const dm = knob('baneDmgMult', 0.65), hm = knob('baneHpMult', 0.8);
-    return { maxHp: Math.round(s.maxHp * hm), def: s.def, atk: Math.round(s.atk * dm), spell: Math.round(s.spell * dm), heal: s.heal, crit: s.crit, critDmg: s.critDmg, atkSpd: s.atkSpd, aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: ROLES[role].range, res: s.res };
+    return { maxHp: Math.round(s.maxHp * hm), def: s.def, atk: Math.round(s.atk * dm), spell: Math.round(s.spell * dm), heal: s.heal, crit: s.crit, critDmg: s.critDmg, atkSpd: s.atkSpd, aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: ROLES[role].range * (s.wrange || 1), res: s.res, pierce: s.pierce || 0, wtype: s.wtype };
   }
   const R = ROLES[role], cls = R.cls, b = lvl <= 9 ? 1 : lvl <= 17 ? 2 : lvl <= 25 ? 3 : 4, plus = CFG.gearPlus();
   const equip = { weapon: genItem({ slot: 'weapon', rarity: 'green', lvl, cls, wtype: R.wtype }) };
@@ -109,7 +109,7 @@ export function compStats(role, lvl) {
   const alloc = {}; for (const [k, v] of Object.entries(R.alloc)) alloc[k] = v * (lvl - 1);
   const s = computeStats({ cls, level: lvl, equip, alloc, promo: D.promoForLevel(lvl), skills: {} });
   return { maxHp: Math.round(s.maxHp * R.hpMul * CFG.hp()), def: Math.round(s.def * R.defMul), atk: s.atk, spell: s.spell, heal: s.heal, crit: s.crit, critDmg: s.critDmg, atkSpd: s.atkSpd,
-    aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: R.range };
+    aim: s.aim, eva: s.eva, dr: s.dr, dmgPct: s.dmgPct, block: s.block || 0, move: 7.2, range: R.range * (s.wrange || 1), pierce: s.pierce || 0, wtype: s.wtype };
 }
 
 // ---------- hire / contracts (persisted in G.s.mercs = [{role, name, until}]) ----------

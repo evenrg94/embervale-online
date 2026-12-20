@@ -1,6 +1,6 @@
 // Embervale Online — HUD, panels, NPC services, title screen.
 import * as D from './data.js';
-import { state as G, HOTBAR_N, BLESSINGS, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf } from './items.js';
+import { state as G, HOTBAR_N, BLESSINGS, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf, wtypeOf, wtypeInfo, classWtypes } from './items.js';
 import { Net, VERSION as GAME_VERSION } from './net.js';
 import * as MAP from './mapui.js';
 import * as AUTH from './auth.js';
@@ -582,6 +582,7 @@ function pChar() {
       ${row('Attack power', fmt(st.atk))}${row('Skill power', fmt(st.spell))}
       ${row('Defense', fmt(st.def))}${st.res != null ? row('Resist', `${fmt(st.res)} <span class="soft">(−${st.resPct}% magic)</span>`) : ''}${row('Critical chance', pct(st.crit))}${row('Critical damage', pct(st.critDmg))}
       ${row('Attack speed', st.atkSpd.toFixed(2) + 's')}${st.hit != null ? row('Hit chance', pct(st.hit)) : ''}${row(st.hit != null ? 'Evasion' : 'Dodge', pct(st.dodge))}${st.heal ? row('Healing power', fmt(st.heal)) : ''}
+      ${st.wtype && D.WEAPON_TYPES?.[st.wtype] ? row('Weapon type', `${esc(D.WEAPON_TYPES[st.wtype].name)} <span class="soft">(${st.hands === 2 ? 'two-handed' : 'one-handed'})</span>`) : ''}${st.range ? row('Attack range', (+st.range).toFixed(1) + 'm') : ''}${st.pierce ? row('Armor pierce', pct(st.pierce)) : ''}
       ${st.dmgPct ? row('Bonus damage', pct(st.dmgPct)) : ''}${st.dr ? row('Damage reduction', pct(st.dr)) : ''}
       ${row('HP regen', st.hpRegen.toFixed(1) + '/s')}${row('MP regen', st.mpRegen.toFixed(1) + '/s')}
       ${st.buff.move ? row('Move speed', '+' + pct(st.buff.move)) : ''}${st.xpPct ? row('XP bonus', '+' + pct(st.xpPct)) : ''}${st.goldPct ? row('Gold bonus', '+' + pct(st.goldPct)) : ''}
@@ -597,6 +598,7 @@ function nextPromoQuest() {
   const act = chain.find((q) => s.quests.active[q]); if (act) return act;
   return chain.find((q) => !s.quests.done[q] && G.questAvailable?.(q)) || P.questId;
 }
+const aAn = (w) => (/^[aeiou]/i.test(String(w || '')) ? 'an' : 'a'); // "Become an Archmage"
 function showPromotion(id) { const s = G.s; promoW = s.equip.weapon?.wtype || s.wstyle || 'sword_shield'; sub = { promo: id }; renderPromotion(); }
 function renderPromotion() {
   const s = G.s, id = sub.promo, P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)] || {}, Q = D.QUESTS[id];
@@ -604,7 +606,7 @@ function renderPromotion() {
   const bonus = Object.entries(P.bonus || {}).map(([k, v]) => `<span class="rc"><b>+${v}</b> ${D.STAT_NAMES[k]}</span>`).join('');
   const buffs = Object.entries(P.buffs || {}).map(([k, v]) => `<span class="rc"><b>+${v}${D.BUFFS[k]?.[3] ?? ''}</b> ${D.BUFFS[k]?.[0] || k}</span>`).join('');
   const promoSkills = (D.SKILL_TREES?.[s.cls] || []).filter((d) => d.promo === (s.promo || 0) + 1);
-  const W = s.cls === 'fighter' && D.WEAPON_TYPES ? `<div class="sect">Choose your weapon style</div><div class="wpick">${Object.entries(D.WEAPON_TYPES).map(([k, w]) => `<button class="wopt ${promoW === k ? 'on' : ''}" data-act="promopick" data-w="${k}"><span class="wi">${ico({ type: 'gear', slot: 'weapon', cls: 'fighter', lvl: 26, rarity: 'green', wtype: k })}</span><b>${esc(w.name)}</b><small>${esc(w.desc || '')}</small></button>`).join('')}</div>` : '';
+  const W = s.cls === 'fighter' && D.WEAPON_TYPES ? `<div class="sect">Choose your weapon style</div><div class="wpick">${Object.entries(D.WEAPON_TYPES).filter(([, w]) => (w.cls || 'fighter') === 'fighter').map(([k, w]) => `<button class="wopt ${promoW === k ? 'on' : ''}" data-act="promopick" data-w="${k}"><span class="wi">${ico({ type: 'gear', slot: 'weapon', cls: 'fighter', lvl: 26, rarity: 'green', wtype: k })}</span><b>${esc(w.name)}</b><small>${esc(w.desc || '')}</small></button>`).join('')}</div>` : '';
   $('pTabs').classList.add('hidden'); $('pTitle').innerHTML = `${gi('honor')} Promotion`;
   $('pBody').innerHTML = `<div class="promo"><div class="prc"><img src="${crestURL(s.cls)}" alt=""><i></i></div>
     <div class="prt"><small>${esc(D.CLASSES[s.cls].name)} → </small>${esc(P.name || 'Promotion')}</div>
@@ -613,7 +615,7 @@ function renderPromotion() {
     <div class="qrew" style="border:0;justify-content:center">${bonus}${buffs}</div>
     ${promoSkills.length ? `<div class="sect">New skills unlocked</div><div class="prsk">${promoSkills.map((d) => `<span>${skillIconHtml({ ...d, cls: s.cls }, 'gi')} ${esc(d.name)}</span>`).join('')}</div>` : ''}
     ${W}
-    <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promook">Become a ${esc(P.name || 'champion')}</button><button class="btn" data-act="back">Not yet</button></div></div>`;
+    <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promook">Become ${aAn(P.name || 'champion')} ${esc(P.name || 'champion')}</button><button class="btn" data-act="back">Not yet</button></div></div>`;
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
 
@@ -628,7 +630,7 @@ function renderPromotion2(P, Q) {
     return `<div class="p2path" style="border:1px solid ${hex(x.color)}88;border-radius:10px;padding:10px;margin:8px 0;background:${hex(x.color)}14">
       <div class="prt" style="color:${hex(x.color)}">${esc(x.icon || '')} ${esc(x.name)}</div><p class="prd">${esc(x.desc)}</p>
       <div class="qrew" style="border:0;justify-content:center">${bonus}${buffs}</div><div class="prsk">${sk}</div>
-      <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promopath" data-path="${x.key}">Become a ${esc(x.name)}</button></div></div>`;
+      <div class="row" style="justify-content:center;margin-top:10px"><button class="btn pri big" data-act="promopath" data-path="${x.key}">Become ${aAn(x.name)} ${esc(x.name)}</button></div></div>`; // not sticky: two sticky rows piled up over "Not yet" on phones
   };
   $('pTabs').classList.add('hidden'); $('pTitle').innerHTML = `${gi('honor')} Second Promotion`;
   $('pBody').innerHTML = `<div class="promo"><div class="prc"><img src="${crestURL(s.cls)}" alt=""><i></i></div>
@@ -849,7 +851,7 @@ function pQuests() {
   const doneMain = Object.keys(D.QUESTS).filter((id) => D.QUESTS[id].main && s.quests.done[id]).length;
   const totalMain = Object.keys(D.QUESTS).filter((id) => D.QUESTS[id].main).length;
   setPanel(`${gi('quests')} Quest Log`, `
-    <div class="soft" style="margin-bottom:8px;font-size:13px">Main story: Chapter I · ${doneMain}/${totalMain} complete</div>
+    <div class="soft" style="margin-bottom:8px;font-size:13px">Main story: ${storyChapter()} · ${doneMain}/${totalMain} complete</div>
     ${ids.length ? '' : '<p class="soft">No active quests. NPCs with a <b style="color:#ffd54f">!</b> have work for you.</p>'}
     <div class="list">${ids.map((id) => { const q = D.QUESTS[id], ready = G.questReady(id); const z = D.ZONES[G.NPC_ZONE[G.questTurnInNpc(id)]];
       return `<div class="li" style="align-items:flex-start;${q.main ? 'border-color:#e0b25a' : ''}"><div class="ic round">${q.main ? `<img class="gly" src="${crestURL(G.s.cls, 72)}" alt="">` : glyph(q.repeat ? 'coin' : 'quests')}</div><div class="tx"><b style="${q.main ? 'color:#f5d58a' : ''}">${esc(q.name)}</b> <span class="soft" style="font-size:12px">Lv ${q.lvl}${q.main ? ' · Main story' : ''}</span><small>${esc(q.text)}</small>
@@ -857,6 +859,8 @@ function pQuests() {
       ${ready ? `<div class="up" style="font-size:13px;font-weight:800">Return to ${esc(D.NPCS[G.questTurnInNpc(id)].name)} (${esc(z.name)})</div>` : ''}
       <small>Reward: ${rewardText(q)}</small></div><div style="display:flex;flex-direction:column;gap:6px;flex:none">${G.autoWalkQuest ? `<button class="btn sm" data-act="autowalk" data-id="${id}">🧭 Go</button>` : ''}${q.main ? '' : `<button class="btn sm bad" data-act="abandon" data-id="${id}">✕</button>`}</div></div>`; }).join('')}</div>`, qTabs(ids.length, L.now.length));
 }
+// the chapter the hero is in (first one whose finale is not turned in); was hard-coded "Chapter I"
+function storyChapter() { const C = D.CHAPTERS || [], ch = C.find((c) => !G.s.quests.done[c.finale]) || C[C.length - 1]; if (!ch) return 'Chapter I'; const R = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']; return `Chapter ${R[ch.n] || ch.n} · ${esc(ch.name)}`; }
 function qTabs(a, n) { panelTab = qTab; return [['active', `Active <span class="tcount">${a}</span>`], ['available', `Available <span class="tcount ${n ? 'hot' : ''}">${n}</span>`], ['done', 'Completed']]; }
 function rewardText(q) {
   const r = q.reward, parts = [];
@@ -905,7 +909,7 @@ function pSys() {
     <div class="sect">Graphics</div>
     <div class="row">${['low', 'medium', 'high'].map((q) => `<button class="btn sm ${st.quality === q ? 'pri' : ''}" data-act="quality" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}
     <button class="btn sm ${st.shadows ? 'pri' : ''}" data-act="shadows">Shadows: ${st.shadows ? 'On' : 'Off'}</button>
-    <button class="btn sm ${st.newModels ? 'pri' : ''}" data-act="newModels">New character models (beta): ${st.newModels ? 'On' : 'Off'}</button></div>
+    <button class="btn sm ${st.newModels ? 'pri' : ''}" data-act="newModels">Anime character models: ${st.newModels ? 'On' : 'Off'}</button></div>
     ${Net.role === 'owner' ? `<div class="row"><button class="btn sm ${st.oneHit ? 'bad' : ''}" data-act="oneHit">👑 Owner: 1-hit kill ${st.oneHit ? 'ON' : 'Off'}</button><span class="soft" style="font-size:11px">Only you see this. Warfront honor isn't submitted while it's on.</span></div>` : ''}
     <p class="soft" style="font-size:12px">If the game feels slow on your phone, choose Low and turn shadows off.</p>
     <div class="sect">Gameplay</div>
@@ -935,6 +939,8 @@ function itemLines(it) {
   lines.push(`<div class="it-line soft">${slotName(it.slot)}${it.cls ? ' · ' + D.CLASSES[it.cls].name : it.classes ? ' · ' + it.classes.map((c) => D.CLASSES[c].name).join(', ') : ' · Any class'} · <span style="color:${RAR(it.rarity).color}">${RAR(it.rarity).name}</span></div>`);
   lines.push(`<div class="it-line ${it.lvl > G.s.level ? 'down' : ''}">Requires level ${it.lvl}</div>`);
   if (it.cls && it.cls !== G.s.cls) lines.push(`<div class="it-line down">Only ${D.CLASSES[it.cls].name}s can use this</div>`);
+  const wi = it.slot === 'weapon' ? wtypeInfo(wtypeOf(it)) : null; // weapon type: name · hands, then its trade-off
+  if (wi) lines.push(`<div class="it-line wtype"><b style="color:#ffd9a0">${esc(wi.name)}</b> · ${esc(wi.hands)}</div><div class="it-line soft" style="font-size:12px">${esc(wi.trade)}</div>`);
   const rp = rollPct(it);
   if (rp != null) lines.push(`<div class="it-line rollall">Roll: <b style="color:${rollCol(rp)}">${Math.round(rp)}%</b>${rollBar(rp)}</div>`);
   if (it.dmg) lines.push(`<div class="it-line"><b>${Math.round(it.dmg * m)}</b> weapon damage${rollTxt(it, 'dmg', it.dmg, m)}</div>`);
@@ -1006,12 +1012,15 @@ function compareLine(it) {
   if ((cur?.plus || 0) > (it.plus || 0)) notes.push(`Your equipped item's <b>+${cur.plus}</b> stays on it (enhancement does not transfer)`);
   if (slot === 'weapon' && TWO_HAND(it) && G.s.equip.offhand) { eq2.offhand = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.offhand))}</b> (two-handed)`); }
   if (slot === 'offhand' && TWO_HAND(G.s.equip.weapon)) { eq2.weapon = null; notes.push(`also unequips <b>${esc(itemName(G.s.equip.weapon))}</b> (two-handed)`); }
+  if (slot === 'weapon' && cur && wtypeOf(it) !== wtypeOf(cur)) { const wi = wtypeInfo(wtypeOf(it)); if (wi) notes.push(`switches you to a <b>${esc(wi.name)}</b> (${esc(wi.hands.toLowerCase())})`); }
   // owner (12-18): no enhancement transfer, so both items are compared as they are (with their own +level)
   const eqA = { ...G.s.equip }, eqB = { ...eq2 };
   const a = computeStats({ ...G.s, equip: eqA }), b = computeStats({ ...G.s, equip: eqB });
   const keys = [['atk', 'Attack'], ['spell', 'Skill power'], ['def', 'Defense'], ['res', 'Resist'], ['maxHp', 'HP'], ['maxMp', 'MP'], ['crit', 'Crit %']];
   if (a.block != null || b.block != null) keys.push(['block', 'Block %']);
-  const diffs = keys.map(([k, l]) => { const d = Math.round((b[k] - a[k]) * 10) / 10; return d ? `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d} ${l}</span>` : ''; }).filter(Boolean);
+  keys.push(['range', 'Range'], ['pierce', 'Armor pierce %']);
+  const diffs = keys.map(([k, l]) => { const d = Math.round(((b[k] || 0) - (a[k] || 0)) * 10) / 10; return d ? `<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d} ${l}</span>` : ''; }).filter(Boolean);
+  if (a.atkSpd && b.atkSpd && Math.abs(b.atkSpd / a.atkSpd - 1) > 0.005) { const d = Math.round((a.atkSpd / b.atkSpd - 1) * 100); diffs.push(`<span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${d}% Attack speed</span>`); }
   return `<div class="dlg" style="font-style:normal;font-size:13px">Compared to ${cur ? `<b>${esc(itemName(cur))}</b>` : 'nothing equipped'}: ${diffs.length ? diffs.join(' · ') : 'no change'}${notes.length ? `<br><span class="soft">${notes.join(' · ')}</span>` : ''}</div>`;
 }
 // ---- side-by-side compare (G.compareInfo): selected | equipped (both rings) | removed shield / two-hander ----
@@ -1033,6 +1042,7 @@ function renderCompare() {
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
 const hasPrimary = (it) => Object.keys(it?.stats || {}).some((k) => D.STATS.includes(k)); // re-roll needs primary stats (white items have none)
+const questItemNeeded = (key) => Object.keys(G.s.quests.active).some((q) => D.QUESTS[q]?.obj.some((o) => o.t === 'collect' && o.i === key));
 function renderItemView() {
   const o = sub, it = o.it, s = G.s;
   if (o.compare && G.compareInfo) return renderCompare();
@@ -1048,7 +1058,7 @@ function renderItemView() {
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
     if (it.type === 'gear') btn.push(`<button class="btn" data-act="lock">${it.locked ? '🔓 Unlock' : '🔒 Lock'}</button>`);
     if (it.type === 'gear' && !it.locked && G.salvageInfo) { const si = G.salvageInfo(it.uid); btn.push(`<button class="btn" data-act="salvage" ${si.ok ? '' : `disabled title="${esc(si.reason || '')}"`}>Salvage · +${si.shards || 0} ${ii({ type: 'cons', key: 'shard' })}</button>`); }
-    if (it.type !== 'quest' && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`);
+    if ((it.type !== 'quest' || !questItemNeeded(it.key)) && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`); // leftover quest items (abandoned quest) can be thrown away
   } else if (o.from === 'pouch') {
     it.qty = +(s.pouch?.[it.key]) || 0;
     const c = D.CONSUMABLES[it.key], v = itemValue(it);
@@ -1124,7 +1134,7 @@ function tQuests(id) {
   const ready = Object.keys(s.quests.active).filter((q) => G.questTurnInNpc(q) === id && G.questReady(q));
   const avail = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && G.questAvailable(q));
   const prog = Object.keys(s.quests.active).filter((q) => D.QUESTS[q].giver === id && !ready.includes(q));
- const later = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && !s.quests.active[q] && !s.quests.done[q] && !G.questAvailable(q) && (!D.QUESTS[q].pre || s.quests.done[D.QUESTS[q].pre]));
+ const later = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && D.QUESTS[q].lvl > s.level && !s.quests.active[q] && !s.quests.done[q] && !G.questAvailable(q) && (!D.QUESTS[q].pre || s.quests.done[D.QUESTS[q].pre])); // only level-locked ones ("Come back at level N")
   let h = '';
   ready.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="qcard done"><div class="seal">✔</div><div class="qhead"><span class="qmark ok">?</span><b>${esc(Q.name)}</b><span class="qlv">Complete</span></div><p class="qtext">“${esc(Q.done)}”</p>${rewardChips(Q)}<div class="qact"><button class="btn pri" data-act="turnin" data-id="${q}">Complete quest</button></div></div>`; });
   avail.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="qcard ${Q.main ? 'main' : ''}"><div class="qhead"><span class="qmark">${Q.repeat ? '↻' : '!'}</span><b>${esc(Q.name)}</b><span class="qlv">Lv ${Q.lvl}${Q.main ? ' · Main story' : Q.repeat ? ' · Repeatable' : ''}</span></div><p class="qtext">${esc(Q.text)}</p>${objList(q)}${rewardChips(Q)}<div class="qact"><button class="btn pri" data-act="accept" data-id="${q}">Accept quest</button></div></div>`; });
@@ -1134,7 +1144,7 @@ function tQuests(id) {
 }
 function tHeal() {
   const p = G.p;
-  return `<div class="list"><div class="li"><div class="ic round">${glyph('heal')}</div><div class="tx"><b>Restore health and mana</b><small>${fmt(p.hp)}/${fmt(p.maxHp)} HP · ${fmt(p.mp)}/${fmt(p.maxMp)} MP · Free for Thornwick's defenders.</small></div><button class="btn pri sm" data-act="heal">Heal</button></div></div>`;
+  return `<div class="list"><div class="li"><div class="ic round">${glyph('heal')}</div><div class="tx"><b>Restore health and mana</b><small>${fmt(p.hp)}/${fmt(p.maxHp)} HP · ${fmt(p.mp)}/${fmt(p.maxMp)} MP · Free for ${esc(D.ZONES[G.s.zone]?.safe ? D.ZONES[G.s.zone].name : 'Thornwick')}'s defenders.</small></div><button class="btn pri sm" data-act="heal">Heal</button></div></div>`;
 }
 function tPotions() {
   const s = G.s;
@@ -1148,7 +1158,8 @@ function stockFor(kind) {
     const t = D.tierOf(s.level), lvl = Math.max(1, Math.min(s.level, D.TIERS[t] + 3));
     const list = [];
     if (kind === 'gear') {
-      ['weapon', 'helmet', 'top', 'pants', 'boots'].forEach((slot) => list.push(genItem({ slot, rarity: 'white', lvl, cls: s.cls })));
+      for (const wtype of classWtypes(s.cls)) list.push(genItem({ slot: 'weapon', rarity: 'white', lvl, cls: s.cls, wtype })); // every weapon type of the class
+      ['helmet', 'top', 'pants', 'boots'].forEach((slot) => list.push(genItem({ slot, rarity: 'white', lvl, cls: s.cls })));
       for (let i = 0; i < 3; i++) list.push(genItem({ slot: pick(['weapon', 'helmet', 'top', 'pants', 'boots']), rarity: 'green', lvl, cls: s.cls }));
     } else {
       ['necklace', 'earring', 'ring'].forEach((slot) => list.push(genItem({ slot, rarity: 'white', lvl })));
@@ -1158,7 +1169,7 @@ function stockFor(kind) {
   }
   return npcStock[key];
 }
-const shopList = (list, from) => `<div class="list">${list.map((it, i) => `<div class="li"><div class="ic slot r-${it.rarity}">${ico(it)}${upMark(it)}</div><div class="tx"><b style="color:${RAR(it.rarity).color}">${esc(itemName(it))}</b><small>Lv ${it.lvl} · ${it.dmg ? it.dmg + ' dmg' : it.armor ? it.armor + ' armor' : Object.entries(it.buffs).map(([k, v]) => `+${v}${D.BUFFS[k][3]} ${D.BUFFS[k][0]}`).join(', ') || Object.entries(it.stats).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' ')}</small></div><button class="btn sm" data-act="shopview" data-i="${i}" data-from="${from}">${fmt(from === 'honor' ? it.cost : itemValue(it) * 4)}${from === 'honor' ? ' ' + gi('honor') : ' ' + gi('coin')}</button></div>`).join('')}</div>`;
+const shopList = (list, from) => `<div class="list">${list.map((it, i) => `<div class="li"><div class="ic slot r-${it.rarity}">${ico(it)}${upMark(it)}</div><div class="tx"><b style="color:${RAR(it.rarity).color}">${esc(itemName(it))}</b><small>Lv ${it.lvl} · ${it.dmg ? (it.slot === 'weapon' && wtypeInfo(wtypeOf(it)) ? esc(wtypeInfo(wtypeOf(it)).name) + ' · ' : '') + it.dmg + ' dmg' : it.armor ? it.armor + ' armor' : Object.entries(it.buffs).map(([k, v]) => `+${v}${D.BUFFS[k][3]} ${D.BUFFS[k][0]}`).join(', ') || Object.entries(it.stats).map(([k, v]) => `+${v} ${k.toUpperCase()}`).join(' ')}</small></div><button class="btn sm" data-act="shopview" data-i="${i}" data-from="${from}">${fmt(from === 'honor' ? it.cost : itemValue(it) * 4)}${from === 'honor' ? ' ' + gi('honor') : ' ' + gi('coin')}</button></div>`).join('')}</div>`;
 function tGear() { return `<p class="soft" style="font-size:12px;margin-top:0">Fresh stock for your level. Better gear drops in the wild and in dungeons.</p>` + shopList(stockFor('gear'), 'gear'); }
 function tJewels() { return `<p class="soft" style="font-size:12px;margin-top:0">Necklaces, earrings and rings for any class.</p>` + shopList(stockFor('jewels'), 'jewels'); }
 let honorB = 0;
@@ -1400,7 +1411,7 @@ function act(a, d) {
     case 'autowalk': closePanel(); G.autoWalkQuest?.(d.id); return;
     case 'shadows': G.settings.shadows = !G.settings.shadows; G.writeStore(); G.applyQuality(); renderPanel(); return;
     case 'oneHit': if (Net.role !== 'owner') return; G.settings.oneHit = !G.settings.oneHit; G.writeStore(); G.toast(G.settings.oneHit ? '👑 1-hit kill ON' : '1-hit kill off'); renderPanel(); return;
-    case 'newModels': G.settings.newModels = !G.settings.newModels; G.writeStore(); G.rebuildPlayer?.(); renderPanel(); return;
+    case 'newModels': G.settings.newModels = !G.settings.newModels; G.settings.newModelsSet = 1; G.writeStore(); G.rebuildPlayer?.(); renderPanel(); return;
     case 'savenow': G.saveNow(); G.toast('Saved.'); return;
     case 'xfer': G.saveNow(); transferDialog(); return;
     case 'title': G.quitToTitle(); return;
