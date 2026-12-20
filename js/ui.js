@@ -833,7 +833,7 @@ function availCard(id, soon) {
 }
 function pQuests() {
   syncQTab();
-  const s = G.s, ids = Object.keys(s.quests.active).filter(forMe), L = questLists();
+  const s = G.s, ids = Object.keys(s.quests.active).filter(forMe).sort((a, b) => (D.QUESTS[b].main ? 1 : 0) - (D.QUESTS[a].main ? 1 : 0)), L = questLists(); // main story first (like the tracker)
   if (qTab === 'available') {
     const zones = {}; L.now.forEach((id) => { const z = G.NPC_ZONE?.[D.QUESTS[id].giver] || 'town'; (zones[z] ||= []).push(id); });
     const zo = Object.keys(D.ZONES).filter((z) => zones[z]);
