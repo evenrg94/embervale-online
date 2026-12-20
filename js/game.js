@@ -59,6 +59,12 @@ function sweepPouch(s) {
   return moved;
 }
 G.sweepPouch = (s = G.s) => sweepPouch(s);
+// owner (12-19): loot that finds the bag AND storage full is held (hero.overflow) and handed over as soon as a bag slot frees up
+G.holdLoot = (it) => { const s = G.s; (s.overflow ||= []).push(it); G.toast(`Bag and storage are full: <b>${itemName(it)}</b> is held for you. Free a bag slot to receive it.`, true); };
+function deliverOverflow() {
+  const s = G.s; if (!s?.overflow?.length) return;
+  while (s.overflow.length && s.bag.some((x) => !x)) { const it = s.overflow.shift(); if (!G.addItem(it)) { s.overflow.unshift(it); break; } G.toast(`Received held loot: <b>${itemName(it)}</b>`); UI.bagChanged?.(); }
+}
 G.pouch = () => (G.s.pouch ||= {});
 (G.store.chars || []).forEach((c) => G.normalizeChar(c));
 G.store.settings ||= {};
@@ -734,7 +740,7 @@ function mirrorStart(m) {
   if (AP) stopAutoPlay('mirror', 'The Mirror must be faced by your own hand');
   G.cancelAutoWalk?.(); p.auto = false;
   // companions wait outside the shrine (their contracts keep running; they come back after the trial)
-  const comps = G.ents.filter((e) => e.kind === 'companion'); comps.forEach((e) => scene.remove(e.mesh));
+  const comps = G.ents.filter((e) => e.kind === 'companion'); comps.forEach((e) => { scene.remove(e.mesh); disposeTree(e.mesh); });
   if (comps.length) { G.ents = G.ents.filter((e) => e.kind !== 'companion'); G.log('Your companions wait outside the shrine.'); }
   const st = mirrorStats();
   const mesh = buildHero({ ...UI.heroLook(s), promo: s.promo || 0, promoPath2: s.promoPath2 || null, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' });
@@ -757,8 +763,8 @@ function mirrorEnd(result) {
   const e = M.ent, s = G.s;
   if (result !== 'win') { // the reflection steps back into the glass
     burst(e.pos, 0xb8e8ff, 20, 6, 1);
-    scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); if (G.target === e) G.target = null;
-  } else G.after(3, () => { scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); });
+    scene.remove(e.mesh); disposeTree(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); if (G.target === e) G.target = null;
+  } else G.after(3, () => { scene.remove(e.mesh); disposeTree(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); });
   if (result === 'loss') { s.mirrorCd = Date.now() + knobOr('promo2MirrorCd', 60) * 1000; G.log(`🪞 Your reflection won. The shrine will answer again in ${Math.round(knobOr('promo2MirrorCd', 60))} s.`); }
   if (result === 'fled') G.toast('🪞 You left the shrine. The reflection fades back into the glass.');
   G.companions?.onZone?.(); // companions rejoin (after a loss they meet the hero wherever it respawns)
@@ -831,7 +837,7 @@ G.mount = null;
 G.bestMount = () => MOUNTS.filter((m) => G.s.level >= m.lvl && (!m.q || G.s.quests?.done?.[m.q])).pop() || null;
 G.dismount = () => {
   if (!G.mount) return;
-  scene.remove(G.mount.root); G.mount = null;
+  const r = G.mount.root; scene.remove(r); disposeTree(r); G.mount = null; // free the mount's GPU memory (was leaked on every dismount)
   document.getElementById('btnMount')?.classList.remove('on');
 };
 G.toggleMount = () => {
@@ -1163,7 +1169,7 @@ G.turnInQuest = (id, opts = {}) => {
     if (overflow.includes(it)) { // bag full: into storage (stack if possible)
       const st = G.s.storage, ex = st.find((x) => x && x.type === it.type && x.key === it.key && x.qty < 999);
       if (ex) ex.qty += it.qty; else st[st.findIndex((x) => !x)] = it;
-      G.log(`Bag full: <b>${itemName(it)}</b> ×${it.qty} sent to your storage (Pim in Thornwick).`); return;
+      G.log(`Bag full: <b>${itemName(it)}</b> ×${it.qty} sent to your storage (visit any Storage Keeper).`); return;
     }
     G.addItem(it);
   });
@@ -1800,7 +1806,7 @@ G.usePot = (kind) => {
 };
 G.useItem = (key) => {
   const c = D.CONSUMABLES[key], p = G.p;
-  if (c.mat) return;
+  if (c.mat || !p || p.dead) return; // nothing works on a corpse (the bag can still be open for the 1.2 s before the death screen)
   if (c.lvl > G.s.level) { G.toast(`Requires level ${c.lvl}`); return; }
   if (c.recall) {
     const to = c.recall === true ? 'town' : c.recall, Z = D.ZONES[to];
@@ -3186,7 +3192,13 @@ function planQuest() {
     if (sc.capped && !Q[id].main && active.some((x) => Q[x].main)) continue;
     if (capped && !Q[id].promo) continue;
     const t = objTask(id); if (!t) continue;
-    if (t.skip) { if (t.skip === 'level') skipped.push(t); continue; }
+    if (t.skip) {
+      if (t.skip === 'level') skipped.push(t);
+      else if (t.skip === 'manual' && !AP.toldManual?.has(id)) { // owner (12-19): say so once instead of silently farming around it
+        (AP.toldManual ||= new Set()).add(id); G.toast(`⚔️ <b>${Q[id].name}</b>: the Trial of the Mirror must be fought by hand. Auto-quest will keep doing other work meanwhile.`, true);
+      }
+      continue;
+    }
     if (t.wait > 90) { bossWait ||= t; continue; } // field boss down for a while: other work first
     return t;
   }
@@ -3572,7 +3584,7 @@ function tick() {
   hudT -= dt; if (hudT <= 0) { hudT = 0.1; UI.updateHud(); }
   miniT -= dt; if (miniT <= 0) { miniT = 0.2; UI.drawMini(); }
   bossT -= dt; if (bossT <= 0) { bossT = 1; updateBossSign(); }
-  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); if (Object.keys(G.s.quests.active).some((id) => Q[id]?.obj.some((o) => o.t === 'goto' && o.zone === G.s.zone))) questEvent('goto'); mirrorCheck(); }
+  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); deliverOverflow(); if (Object.keys(G.s.quests.active).some((id) => Q[id]?.obj.some((o) => o.t === 'goto' && o.zone === G.s.zone))) questEvent('goto'); mirrorCheck(); }
   saveT += dt; if (saveT > 20) { saveT = 0; G.saveNow(); }
   draw();
 }

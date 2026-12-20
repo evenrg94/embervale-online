@@ -2,6 +2,18 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-19 — v0.19.6: Fixes
+
+- **Raid and Colosseum loot is never lost:** if your bag and storage are both full, the item is held and handed to you as soon as a bag slot frees up.
+- **Auto-quest** now tells you once that the Trial of the Mirror has to be fought by hand, instead of quietly working around it.
+- **Fixes:**
+    - Memory leaks: mounting and dismounting, and the Trial of the Mirror, left models in memory, which slowed long sessions on phones.
+    - Switching graphics quality to or from Low now updates your hero right away.
+    - A dead hero could still drink a potion or read a scroll.
+    - Hotbar slot numbers were cut off on the skills screen.
+    - The quest log and NPC quest lists now show the main story first.
+    - The bag-full message no longer names Pim in Thornwick.
+
 ## 2026-12-19 — v0.19.5: New weapons, movement and enhancement glows
 
 - **Weapon types for every class:**

@@ -833,7 +833,7 @@ function availCard(id, soon) {
 }
 function pQuests() {
   syncQTab();
-  const s = G.s, ids = Object.keys(s.quests.active).filter(forMe), L = questLists();
+  const s = G.s, ids = Object.keys(s.quests.active).filter(forMe).sort((a, b) => (D.QUESTS[b].main ? 1 : 0) - (D.QUESTS[a].main ? 1 : 0)), L = questLists(); // main story first (like the tracker)
   if (qTab === 'available') {
     const zones = {}; L.now.forEach((id) => { const z = G.NPC_ZONE?.[D.QUESTS[id].giver] || 'town'; (zones[z] ||= []).push(id); });
     const zo = Object.keys(D.ZONES).filter((z) => zones[z]);
@@ -1132,7 +1132,7 @@ function npcHasQuestStuff(id) { return !!G.npcQuestState(id) || Object.keys(G.s.
 function tQuests(id) {
   const s = G.s;
   const ready = Object.keys(s.quests.active).filter((q) => G.questTurnInNpc(q) === id && G.questReady(q));
-  const avail = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && G.questAvailable(q));
+  const avail = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && G.questAvailable(q)).sort((a, b) => (D.QUESTS[b].main ? 1 : 0) - (D.QUESTS[a].main ? 1 : 0)); // main story first
   const prog = Object.keys(s.quests.active).filter((q) => D.QUESTS[q].giver === id && !ready.includes(q));
  const later = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && D.QUESTS[q].lvl > s.level && !s.quests.active[q] && !s.quests.done[q] && !G.questAvailable(q) && (!D.QUESTS[q].pre || s.quests.done[D.QUESTS[q].pre])); // only level-locked ones ("Come back at level N")
   let h = '';
@@ -1352,7 +1352,7 @@ function act(a, d) {
       const items = s.bag.filter(Boolean).sort((a, b) => order[a.type] - order[b.type] || (r[a.rarity] ?? 3) - (r[b.rarity] ?? 3) || (b.lvl || 0) - (a.lvl || 0) || String(a.key || a.slot).localeCompare(b.key || b.slot));
       s.bag = [...items, ...Array(s.bag.length - items.length).fill(null)]; renderPanel(); return;
     }
-    case 'quality': G.settings.quality = d.q; G.writeStore(); G.applyQuality(); G.world?.applyQuality?.(G.settings.quality); renderPanel(); G.toast('Graphics updated.'); return;
+    case 'quality': { const wasLow = G.settings.quality === 'low'; G.settings.quality = d.q; G.writeStore(); G.applyQuality(); G.world?.applyQuality?.(G.settings.quality); if (G.p?.mesh && wasLow !== (d.q === 'low')) G.rebuildPlayer?.(); } renderPanel(); G.toast('Graphics updated.'); return;
     case 'sksel': skSel = skSel === d.id ? null : d.id; renderPanel(); if (skSel) $('pBody').scrollTop = 0; return;
     case 'skclose': skSel = null; renderPanel(); return;
     case 'skbr': skBranch = d.br === 'undefined' ? undefined : d.br; renderPanel(); return;
