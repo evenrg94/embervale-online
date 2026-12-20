@@ -10,6 +10,11 @@ Newest first. Each entry lists what changed for players; technical notes are ind
 - **Solspire Return Scroll:** takes you back to Solspire once you have been there; sold by Solspire's healer (and potion sellers) and dropped by expansion monsters (2%, elites 10%). Auto-quest uses it.
 - **Respawn nearby:** dying in a field zone now respawns you at that zone's camp (nearest friendly NPC), in a dungeon at its entrance, instead of back in Thornwick.
 - **Blacksmith and jeweler quests:** Brom and Ilsa in Solspire had quests you could only get on auto-quest (their menu had no Quests tab). Every quest NPC now shows the Quests tab.
+- **Auto-quest fixes for the expansion:**
+    - Open-world bosses are now fought: Thalassa, Colossus, Ozmar, Celestine, Nyxar, Shardheart, Brinescar, Kaa'ruk, Prism Hulk and Sirocco were skipped before.
+    - Defend, survival and escort encounters complete. Wave monsters used to drop aggro or ignore hits, and auto-quest stood idle beside them.
+    - Restocking potions and selling now use the nearest merchant instead of walking back to Thornwick.
+    - "Kill any monster" bounties no longer camp at a champion's spawn.
 - **PvP brackets for Lv36+ fixed:** Lv36-45 and Lv46-60 heroes are matched, ranked and paid honor in their own brackets (they were treated as Lv26-35).
 - **Companions and Bane level up with you** during a contract.
 - Fixes: quest items could be sold for 0g; the travel fee was taken even when travel was refused; the raid death screen said "Return to Thornwick"; Vyrnax and Warfront labels on the world map; the story-cap banner at Lv45; old or partial saves could fail to load; skills that no longer exist kept their points (now refunded); "Re-roll stats" on items with no stats; the Colosseum HUD covered the menu on phones; overlapping zone names on the landscape world map.
