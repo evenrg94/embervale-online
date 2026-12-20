@@ -118,17 +118,55 @@ const full = (d) => (d ? new Date(d).toLocaleString() : '–');
 const dur = (s) => (s == null || isNaN(+s) ? '–' : (s = Math.round(+s), s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`));
 const mins = (m) => (m == null ? '–' : m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
 
-// Names from the game's data (optional: falls back to raw keys).
-let D = {};
+// Names and content lists come from the game's own data modules, so new zones / classes / weapon types / brackets show up
+// here automatically when the game ships them (nothing below is a hand-kept copy of game content).
+let D = {}, NET = {};
 try { D = await import('./js/data.js'); } catch (e) { console.warn('data.js not loaded', e); }
-const CLS = (k) => D.CLASSES?.[k]?.name || k || '–';
-const ZONE = (k) => D.ZONES?.[k]?.name || k || '–';
+try { NET = await import('./js/net.js'); } catch (e) { console.warn('net.js not loaded', e); }
+const PAGE_VER = NET.VERSION || '?'; // the game build this admin page was loaded with (same deploy as admin.html)
 const MON = (k) => D.MONSTERS?.[k]?.name || k || '–';
-const RAR = (k) => D.RARITY?.[k] || { name: k, color: '#e6e1d6' };
+const RAR = (k) => D.RARITY?.[k] || { name: k || '?', color: '#e6e1d6' };
 const SLOT = (k) => D.SLOT_NAMES?.[k] || (k ? k[0].toUpperCase() + k.slice(1) : '–');
+// ---- derived content catalogue (CAT) ----
+const CAT = (() => {
+  const Z = { ...(D.ZONES || {}) };
+  if (!Z.colosseum) Z.colosseum = { name: 'Sunken Colosseum', kind: 'raid', exp: true, lvl: '60 · Raid' }; // registered by js/colosseum.js (needs three.js), so not in data.js
+  const chOf = {}; (D.CHAPTERS || []).forEach((c) => c.zones.forEach((z) => { chOf[z] = c.n; }));
+  const zones = Object.entries(Z).map(([key, z]) => ({ key, name: z.name || key, kind: z.kind || '?', exp: !!z.exp, lvl: z.lvl || '', ch: chOf[key] ?? null }));
+  const classes = Object.keys(D.CLASSES || {});
+  const promo = {}; // cls -> [{tier, key, name, lvl}]
+  for (const c of classes) {
+    const L = []; (D.PROMOTIONS?.[c] || []).forEach((p, i) => { if (!p) return; if (i === 0) L.push({ tier: 1, key: p.key, name: p.name, lvl: p.lvl }); });
+    (D.PROMO2?.[c]?.paths || []).forEach((p) => L.push({ tier: 2, key: p.key, name: p.name, lvl: D.PROMOTIONS?.[c]?.[1]?.lvl || (D.PROMO_CAP_LVLS?.[1] ?? 50) + 1 }));
+    promo[c] = L;
+  }
+  const brackets = (D.PVP_BRACKETS || NET.BRACKETS || []).map((b) => ({ ...b }));
+  return {
+    zones, zoneMap: Object.fromEntries(zones.map((z) => [z.key, z])), chapters: D.CHAPTERS || [], classes, promo,
+    rarities: Object.keys(D.RARITY || {}), wtypes: Object.keys(D.WEAPON_TYPES || {}), classWtypes: D.CLASS_WTYPES || {}, brackets,
+    maxLevel: D.CONTENT_MAX_LVL || 60, capDefault: D.LEVEL_CAP_DEFAULT || D.LEVEL_CAP || 45, consumables: Object.keys(D.CONSUMABLES || {}), pouch: D.POUCH_KEYS || [],
+    raids: zones.filter((z) => z.kind === 'raid'), dungeons: zones.filter((z) => z.kind === 'dungeon'),
+    bosses: Object.entries(D.MONSTERS || {}).filter(([, m]) => m.boss || m.champion).map(([k, m]) => ({ key: k, name: m.name, champion: !!m.champion })),
+    enhMax: D.ENHANCE?.max || 10, enhChance: D.ENHANCE?.chance || [], rerollMax: D.REROLL?.max || 10, slots: D.SLOTS || [],
+  };
+})();
+window.__adminCat = CAT; // tests
+const ZONE = (k) => CAT.zoneMap[k]?.name || k || '–';
+const zoneTag = (k) => { const z = CAT.zoneMap[k]; if (!z) return ''; return `<span class="soft tiny">${z.ch ? 'Ch' + z.ch : ''}${z.kind && z.kind !== 'field' ? ' ' + esc(z.kind) : ''}${z.exp ? ' · exp' : ''}</span>`; };
+const CLS = (k) => D.CLASSES?.[k]?.name || k || '–';
+const PATH = (k) => { for (const c of CAT.classes) { const p = CAT.promo[c].find((x) => x.key === k); if (p) return p.name; } return k || ''; };
+const WT = (k) => D.WEAPON_TYPES?.[k]?.name || k || '–';
+const CONS = (k) => D.CONSUMABLES?.[k]?.name || k || '–';
+const BRK = Object.fromEntries(CAT.brackets.map((b) => [b.id, `Lv ${b.min}–${b.max}`]));
+const SRC = { mob: 'Monsters', elite: 'Elites', champion: 'World champions', boss: 'Dungeon bosses', raid: 'Raid (Vyrnax)', colo: 'Colosseum chest', colo_wave: 'Colosseum waves', '?': 'Unknown (before v0.19.7)' };
+const bands = (rows, key = 'band') => { const m = new Map((rows || []).map((r) => [+r[key], r])); const out = []; for (let b = 1; b <= CAT.maxLevel; b += 5) out.push(m.get(b) || { [key]: b, n: 0 }); for (const [b, r] of m) if (b > CAT.maxLevel) out.push(r); return out; };
+const bandLab = (b) => `Lv ${b}–${Math.min(b + 4, CAT.maxLevel)}`;
+const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1)}%` : '–');
 
-// ?offline=1: read-only preview of the Tuning tab from KNOWN_KNOBS (no server calls, Save disabled). Used by tests.
-const OFFLINE = new URLSearchParams(location.search).get('offline') === '1';
+// ?offline=1: no server calls. Tuning shows KNOWN_KNOBS with defaults; every other tab renders sample data generated from
+// the game's data modules (so it also previews new content). Saving is off. Used by tests (t_admin_tuning.py, t_admin_all.py).
+const QS = new URLSearchParams(location.search);
+const OFFLINE = QS.get('offline') === '1';
 let sb;
 if (!OFFLINE) try {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
@@ -136,11 +174,15 @@ if (!OFFLINE) try {
 } catch (e) { app.innerHTML = `<div class="card login"><h2>Can't reach Supabase</h2><p class="soft">${esc(e.message || e)}</p></div>`; throw e; }
 
 const S = { me: null, tab: (location.hash.slice(1) || 'players'), days: 7, q: '', anon: false, players: null, sel: null, P: null, hist: null, histChar: null, temp: '', pmsg: null,
-  stats: null, drops: null, combat: null, honor: null, hb: 1, hp: 'week', hmsg: null, bugs: null, bugF: 'open', bugSel: null, knobs: null, kmsg: null, gd: {}, gcls: 'fighter', gwt: 'sword_shield', gmsg: null, err: '', kq: '', kopen: new Set() };
+  stats: null, drops: null, combat: null, prog: null, honor: null, board: null, hk: 'honor', hb: 1, hp: 'week', hmsg: null, bugs: null, bugF: 'open', bugSel: null, knobs: null, kmsg: null,
+  gd: {}, gcls: 'fighter', gwt: 'sword_shield', gmsg: null, err: '', kq: '', kopen: new Set(), ver: '', tele: null, v10: null, upd: {}, liveVer: null, busy: false };
 let I = {}, DG = {};
 try { DG = await import('./js/diag.js'); } catch (e) { console.warn('diag.js not loaded', e); }
 try { I = await import('./js/items.js'); } catch (e) { console.warn('items.js not loaded', e); }
-const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear'], ['mail', 'Mail'], ['diag', 'Diagnostics']];
+const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['progress', 'Progression'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear'], ['mail', 'Mail'], ['diag', 'Diagnostics']];
+// tabs whose data refreshes itself while the page is visible (AUTO_SEC; ?auto=N overrides for tests), and tabs with a period / version filter
+const AUTO_TABS = ['stats', 'drops', 'combat', 'progress', 'honor', 'diag'], DAY_TABS = ['stats', 'drops', 'combat', 'progress', 'mail', 'diag'], VER_TABS = ['stats', 'drops', 'combat', 'progress'];
+const AUTO_SEC = Math.max(2, +QS.get('auto') || 45);
 // what a knob value actually means in the game ("effect" line in the Tuning tab)
 const pctS = (v) => `${+(v * 100).toFixed(2)}%`;
 const KNOB_EFFECT = {
@@ -407,9 +449,17 @@ const KNOB_HELP = {
 };
 
 async function rpc(name, args) {
+  if (OFFLINE) throw new Error('Offline preview: nothing is sent to the server.');
   const { data, error } = await sb.rpc(name, args || {});
-  if (error) { const m = error.message || String(error); throw new Error(/does not exist|schema cache/.test(m) ? `${m} (run supabase/schema_v2.sql in the SQL editor)` : m); }
+  if (error) { const m = error.message || String(error); const e = new Error(/does not exist|schema cache|Could not find the function/.test(m) ? `${m} (run the newest supabase/schema_v*.sql in the SQL editor)` : m); e.missing = /does not exist|schema cache|Could not find the function/.test(m); throw e; }
   return data;
+}
+// schema_v10 dashboards, with a fallback to the older RPC when v10 isn't installed yet (S.v10 = false shows a banner)
+async function rpc10(name, args, old, oldArgs) {
+  if (S.v10 !== false) {
+    try { const d = await rpc(name, args); S.v10 = true; return d; } catch (e) { if (!e.missing || !old) throw e; S.v10 = false; }
+  }
+  return old ? rpc(old, oldArgs) : null;
 }
 
 // ---------------------------------------------------------------- login
@@ -435,18 +485,33 @@ function loginView(err, info) {
 }
 
 async function boot() {
-  if (OFFLINE) { S.me = { role: 'owner', email: 'Offline preview: nothing is saved' }; S.tab = 'tuning'; S.knobs = []; return render(); }
+  if (OFFLINE) { S.me = { role: 'owner', email: 'Offline preview: sample data, nothing is saved' }; S.knobs = []; S.v10 = true; if (!location.hash) S.tab = 'tuning'; render(); loadTele(); checkLiveVersion(); return loadTab(); }
   const { data } = await sb.auth.getSession();
   if (!data.session || data.session.user?.is_anonymous) return loginView();
   try { S.me = await rpc('whoami'); } catch (e) { S.me = null; S.err = e.message; }
   if (!S.me || !['owner', 'mod'].includes(S.me.role)) {
     app.innerHTML = `<div class="login card"><h2>Not a staff account</h2><p class="soft">${esc(data.session.user.email)} is signed in, but it isn't the owner or a mod.${S.err ? `<br><span class="bad">${esc(S.err)}</span>` : ''}</p><div class="row"><button id="so">Sign out</button><a class="btn" href="${GAME_URL}">Back to the game</a></div></div>`;
-    { const cp = $('cpdiag'); if (cp) cp.onclick = async () => { const u = new URL('diag.html', location.href).href; try { await navigator.clipboard.writeText(u); cp.textContent = 'Copied ✓'; } catch { prompt('Send this link to the player:', u); } setTimeout(() => { cp.textContent = 'Copy test link'; }, 2000); }; }
-  $('so').onclick = async () => { await sb.auth.signOut(); loginView(); };
+    $('so').onclick = async () => { await sb.auth.signOut(); loginView(); };
     return;
   }
-  render(); loadTab();
+  render(); loadTab(); loadTele(); checkLiveVersion();
 }
+
+// ---------------------------------------------------------------- live game version + telemetry versions
+// The game's VERSION is read from js/net.js on the server (no cache) every 5 minutes: when the game is updated while this page
+// is open, a banner asks for a reload so the dashboards use the new game data (zones, items, knobs).
+async function checkLiveVersion() {
+  try {
+    const t = await (await fetch(new URL('js/net.js', location.href).href + '?v=' + Date.now(), { cache: 'no-store' })).text();
+    const m = t.match(/export const VERSION = '([^']+)'/); if (m && m[1] !== S.liveVer) { S.liveVer = m[1]; render(); }
+  } catch {}
+}
+setInterval(checkLiveVersion, 5 * 60e3);
+async function loadTele() {
+  try { const t = OFFLINE ? MOCK.tele() : await rpc10('admin_telemetry', { p_days: Math.max(S.days, 7), p_ver: null }, null); if (t) { S.tele = t; if (VER_TABS.includes(S.tab) || S.tab === 'diag') render(); } } catch (e) { console.warn('telemetry', e); }
+}
+const newestVer = () => (S.tele?.versions || []).filter((v) => v.ver !== '?').sort((a, b) => cmpVer(b.ver, a.ver))[0]?.ver || null;
+function cmpVer(a, b) { const p = (v) => String(v || '').replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0); const A = p(a), B = p(b); for (let i = 0; i < Math.max(A.length, B.length); i++) { const d = (A[i] || 0) - (B[i] || 0); if (d) return d; } return 0; }
 
 // ---------------------------------------------------------------- charts (single hue, hover tooltips via <title>)
 function colChart(rows, key, { h = 150, fmt = num, label = '' } = {}) {
@@ -467,36 +532,102 @@ const tbl = (rows, cols, empty = 'Nothing yet.') => `<div class="tw"><table><the
 const heroCell = (r) => `${esc(r.char_name || '–')}${r.level ? ` <span class="soft tiny">L${r.level}${r.cls ? ' ' + esc(CLS(r.cls)) : ''}</span>` : ''}`;
 
 // ---------------------------------------------------------------- shell
+const verOpts = () => { const vs = (S.tele?.versions || []).map((v) => v.ver).filter((v) => v && v !== '?').sort((a, b) => cmpVer(b, a));
+  const series = [...new Set(vs.map((v) => v.split('.').slice(0, 2).join('.')))];
+  if (S.ver && !vs.includes(S.ver) && !series.some((x) => x + '.%' === S.ver)) vs.unshift(S.ver);
+  return `<option value="">All game versions</option>${series.map((x) => `<option value="${esc(x)}.%" ${S.ver === x + '.%' ? 'selected' : ''}>${esc(x)}.x (all patches)</option>`).join('')}${vs.map((v) => `<option value="${esc(v)}" ${S.ver === v ? 'selected' : ''}>${esc(v)}${v === newestVer() ? ' (newest)' : ''}</option>`).join('')}`; };
+function banners() {
+  const out = [];
+  if (S.liveVer && PAGE_VER !== '?' && S.liveVer !== PAGE_VER) out.push(`<div class="msg err" role="alert" id="verBanner">The game was updated to <b>${esc(S.liveVer)}</b>; this admin page is from <b>${esc(PAGE_VER)}</b>. <button class="sm" id="reloadPage">Reload</button> to use the new game data.</div>`);
+  const nv = newestVer(); if (nv && PAGE_VER !== '?' && cmpVer(nv, PAGE_VER) > 0) out.push(`<div class="msg err" role="status">Players are sending telemetry from <b>${esc(nv)}</b>, newer than this page (<b>${esc(PAGE_VER)}</b>). Reload to pick up the newer game data.</div>`);
+  if (S.v10 === false) out.push('<div class="msg err" role="status">The newest dashboards need <b>supabase/schema_v10.sql</b> (run it once in the Supabase SQL editor). Showing the older, simpler views until then.</div>');
+  return out.join('');
+}
 function render() {
-  const role = S.me.role;
-  const days = ['stats', 'drops', 'combat', 'mail'].includes(S.tab) ? `<label class="sr" for="rng">Period</label><select id="rng" style="width:auto">${[1, 7, 30, 90].map((d) => `<option value="${d}" ${d === S.days ? 'selected' : ''}>Last ${d === 1 ? '24 hours' : d + ' days'}</option>`).join('')}</select><button id="rf" class="sm">Refresh</button>` : '';
-  app.innerHTML = `<div class="top"><div class="grow"><h1>Embervale Admin</h1><div class="soft small">${esc(S.me.email)}<span class="badge ${role}">${role}</span></div></div><div class="row">${days}<a class="btn sm" href="${GAME_URL}">Game</a><a class="btn sm" href="diag.html" target="_blank" rel="noopener" title="Checks whether a device can reach the game servers">Connection test</a><button class="sm" id="cpdiag" title="Copy the connection test link to send to a player">Copy test link</button><button class="sm" id="so">Sign out</button></div></div>
+  const role = S.me.role, at = S.upd[S.tab];
+  const days = DAY_TABS.includes(S.tab) ? `<label class="sr" for="rng">Period</label><select id="rng" style="width:auto">${[1, 7, 30, 90].map((d) => `<option value="${d}" ${d === S.days ? 'selected' : ''}>Last ${d === 1 ? '24 hours' : d + ' days'}</option>`).join('')}</select>` : '';
+  const ver = VER_TABS.includes(S.tab) ? `<label class="sr" for="verf">Game version</label><select id="verf" style="width:auto;max-width:220px" title="Only events sent by this game version">${verOpts()}</select>` : '';
+  const auto = AUTO_TABS.includes(S.tab);
+  const status = auto || DAY_TABS.includes(S.tab) ? `<div class="row tiny soft" id="autobar" style="margin:6px 0 0;gap:6px">${days}${ver}<button id="rf" class="sm" title="Refresh now">↻ Refresh</button>${auto ? `<label class="row" style="gap:4px;cursor:pointer"><input type="checkbox" id="autoOn" ${autoOn() ? 'checked' : ''} style="width:18px;min-height:18px"> Auto every ${AUTO_SEC} s</label>` : ''}<span id="updAt">${at ? `Updated ${new Date(at).toLocaleTimeString()}` : ''}${document.hidden ? ' · paused (page hidden)' : ''}</span></div>` : '';
+  app.innerHTML = `<div class="top"><div class="grow"><h1>Embervale Admin</h1><div class="soft small">${esc(S.me.email)}<span class="badge ${role}">${role}</span><span class="badge" title="Game build this page was loaded with${S.liveVer ? '; live build on the server: ' + esc(S.liveVer) : ''}">game ${esc(S.liveVer || PAGE_VER)}</span></div></div><div class="row"><a class="btn sm" href="${GAME_URL}">Game</a><a class="btn sm" href="diag.html" target="_blank" rel="noopener" title="Checks whether a device can reach the game servers">Connection test</a><button class="sm" id="cpdiag" title="Copy the connection test link to send to a player">Copy test link</button><button class="sm" id="so">Sign out</button></div></div>
+   ${banners()}
    <nav class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" aria-selected="${S.tab === k}" data-tab="${k}">${n}</button>`).join('')}</nav>
+   ${status}
    ${S.err ? `<div class="msg err" role="alert">${esc(S.err)}</div>` : ''}
    <section id="tabBody">${body()}</section>`;
   $('so').onclick = async () => { if (OFFLINE) return; await sb.auth.signOut(); loginView(); };
+  if ($('reloadPage')) $('reloadPage').onclick = () => location.reload();
+  { const cp = $('cpdiag'); if (cp) cp.onclick = async () => { const u = new URL('diag.html', location.href).href; try { await navigator.clipboard.writeText(u); cp.textContent = 'Copied ✓'; } catch { prompt('Send this link to the player:', u); } setTimeout(() => { cp.textContent = 'Copy test link'; }, 2000); }; }
   app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; S.err = ''; history.replaceState(null, '', '#' + S.tab); render(); loadTab(); }));
-  if ($('rng')) $('rng').onchange = (e) => { S.days = +e.target.value; S.stats = S.drops = S.combat = S.diags = S.mail = null; render(); loadTab(); };
-  if ($('rf')) $('rf').onclick = () => { S.stats = S.drops = S.combat = S.diags = S.mail = null; render(); loadTab(); };
+  const reset = () => { S.stats = S.drops = S.combat = S.prog = S.diags = S.mail = null; };
+  if ($('rng')) $('rng').onchange = (e) => { S.days = +e.target.value; reset(); render(); loadTab(); };
+  if ($('verf')) $('verf').onchange = (e) => { S.ver = e.target.value; reset(); render(); loadTab(); };
+  if ($('rf')) $('rf').onclick = () => refreshTab(false);
+  if ($('autoOn')) $('autoOn').onchange = (e) => { try { localStorage.setItem('ev_admin_auto', e.target.checked ? '1' : '0'); } catch {} };
   bind();
 }
-function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, honor: honorH, bugs: bugsH, tuning: tuningH, gear: gearH, mail: mailH, diag: diagH })[S.tab]?.() || ''; }
+function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, progress: progH, honor: honorH, bugs: bugsH, tuning: tuningH, gear: gearH, mail: mailH, diag: diagH })[S.tab]?.() || ''; }
 function bind() { ({ players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB, mail: mailB, diag: diagB })[S.tab]?.(); }
+const vArgs = () => ({ p_days: S.days, p_ver: S.ver || null });
+// fetch one tab's data (no state change); OFFLINE = sample data
+async function fetchTab(tab) {
+  if (OFFLINE) return MOCK[tab]?.() ?? null;
+  switch (tab) {
+    case 'players': return rpc('admin_players', { p_search: S.q, p_anon: S.anon });
+    case 'stats': return rpc10('admin_stats2', vArgs(), 'admin_stats', { p_days: S.days });
+    case 'drops': return rpc10('admin_drops2', vArgs(), 'admin_drops', { p_days: S.days });
+    case 'combat': return rpc10('admin_combat2', vArgs(), 'admin_combat', { p_days: S.days });
+    case 'progress': return rpc10('admin_progress', vArgs(), null);
+    case 'honor': return S.hk === 'honor' ? rpc('admin_honor_board', { p_bracket: S.hb, p_period: S.hp, p_limit: 100 }) : rpc10('admin_boards', { p_kind: S.hk, p_limit: 100 }, null);
+    case 'mail': return rpc('admin_mail', { p_days: S.days, p_search: S.mq || null });
+    case 'diag': return rpc('admin_diags', { p_days: S.days, p_search: S.dq || null });
+    case 'bugs': return rpc('admin_bugs', { p_status: S.bugF === 'all' ? null : S.bugF });
+    case 'tuning': case 'gear': { const { data, error } = await sb.from('game_knobs').select('key,value,description,updated_at'); if (error) throw error; return data || []; }
+  }
+  return null;
+}
+const FIELD = { players: 'players', stats: 'stats', drops: 'drops', combat: 'combat', progress: 'prog', mail: 'mail', diag: 'diags', bugs: 'bugs', tuning: 'knobs', gear: 'knobs' };
+const fieldOf = (tab) => (tab === 'honor' ? (S.hk === 'honor' ? 'honor' : 'board') : FIELD[tab]);
 async function loadTab() {
-  if (OFFLINE) return render();
+  const tab = S.tab, f = fieldOf(tab);
   try {
-    if (S.tab === 'players' && !S.players) S.players = await rpc('admin_players', { p_search: S.q, p_anon: S.anon });
-    if (S.tab === 'stats' && !S.stats) S.stats = await rpc('admin_stats', { p_days: S.days });
-    if (S.tab === 'drops' && !S.drops) S.drops = await rpc('admin_drops', { p_days: S.days });
-    if (S.tab === 'combat' && !S.combat) S.combat = await rpc('admin_combat', { p_days: S.days });
-    if (S.tab === 'honor' && !S.honor) S.honor = await rpc('admin_honor_board', { p_bracket: S.hb, p_period: S.hp, p_limit: 100 });
-    if (S.tab === 'mail' && !S.mail) S.mail = await rpc('admin_mail', { p_days: S.days, p_search: S.mq || null });
-    if (S.tab === 'diag' && !S.diags) S.diags = await rpc('admin_diags', { p_days: S.days, p_search: S.dq || null });
-    if (S.tab === 'bugs' && !S.bugs) S.bugs = await rpc('admin_bugs', { p_status: S.bugF === 'all' ? null : S.bugF });
-    if ((S.tab === 'tuning' || S.tab === 'gear') && !S.knobs) { const { data, error } = await sb.from('game_knobs').select('key,value,description,updated_at'); if (error) throw error; S.knobs = data || []; }
+    if (f && S[f] == null) { const d = await fetchTab(tab); if (S.tab !== tab) return; S[f] = d ?? (tab === 'progress' || tab === 'honor' ? { missing: true } : d); S.upd[tab] = Date.now(); }
+    if (tab === 'diag' && (OFFLINE || !S.tele)) await loadTele();
+    if (tab === 'diag' && !S.knobs) { try { S.knobs = await fetchTab('tuning'); } catch {} }
   } catch (e) { S.err = e.message || String(e); }
   render();
 }
+// ---- auto refresh: live tabs re-fetch every AUTO_SEC while the page is visible (paused when hidden; catches up on return).
+// Data is swapped in place: no "Loading…" flash, scroll position, focus and open <details> are kept; skipped while typing.
+const autoOn = () => { try { return localStorage.getItem('ev_admin_auto') !== '0'; } catch { return true; } };
+const AUTO = (window.__adminAuto = { fires: 0, skippedHidden: 0, last: 0 });
+async function refreshTab(silent) {
+  const tab = S.tab, f = fieldOf(tab); if (!f || S.busy) return;
+  const ae = document.activeElement;
+  if (silent && ae && app.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.type !== 'checkbox') return; // don't yank what they're typing
+  S.busy = true;
+  try {
+    const d = await fetchTab(tab); if (S.tab !== tab) return;
+    S[f] = d; S.upd[tab] = Date.now(); if (!silent) S.err = '';
+    if (tab === 'diag' || VER_TABS.includes(tab)) loadTele();
+  } catch (e) { if (!silent) S.err = e.message || String(e); else { console.warn('auto refresh', e); S.upd[tab] = Date.now(); } }
+  finally { S.busy = false; }
+  const y = scrollY, open = [...app.querySelectorAll('#tabBody details')].map((d) => d.open), fid = ae && ae.id;
+  render();
+  [...app.querySelectorAll('#tabBody details')].forEach((d, i) => { if (open[i]) d.open = true; });
+  if (fid && $(fid) && !silent) $(fid).focus();
+  scrollTo(0, y);
+}
+setInterval(() => {
+  if (!S.me || !AUTO_TABS.includes(S.tab) || !autoOn()) return;
+  if (document.hidden) { AUTO.skippedHidden++; return; }
+  const at = S.upd[S.tab] || 0;
+  if (Date.now() - at >= AUTO_SEC * 1000 && !S.busy) { AUTO.fires++; AUTO.last = Date.now(); refreshTab(true); }
+}, 1000);
+document.addEventListener('visibilitychange', () => {
+  const u = $('updAt'); if (u && S.upd[S.tab]) u.textContent = `Updated ${new Date(S.upd[S.tab]).toLocaleTimeString()}${document.hidden ? ' · paused (page hidden)' : ''}`;
+  if (!document.hidden) checkLiveVersion();
+});
 const loading = '<p class="soft">Loading…</p>';
 
 // ---------------------------------------------------------------- Players
@@ -524,23 +655,29 @@ function playerDetail() {
     ${me === 'owner' && p.role !== 'owner' && p.email ? `<div class="row" style="margin-top:10px">${p.role === 'mod' ? '<button id="rmMod" class="danger">Remove mod</button>' : '<button id="mkMod">Make mod</button>'}<span class="soft tiny">Mods can use this portal. Only the owner can add or remove mods or reset a mod's password.</span></div>` : ''}
     ${S.pmsg ? `<div class="msg ${S.pmsg.ok ? 'ok' : 'err'}">${esc(S.pmsg.text)}</div>` : ''}</div>
    <div class="card"><h2>Heroes</h2>${tbl(p.characters, [
-      ['Hero', (c) => `<b>${esc(c.name)}</b><div class="soft tiny">${esc(c.id)}</div>`], ['Class', (c) => esc(CLS(c.cls))], ['Lv', (c) => c.level, 'n'], ['Zone', (c) => esc(ZONE(c.zone))],
+      ['Hero', (c) => `<b>${esc(c.name)}</b><div class="soft tiny">${esc(c.id)}</div>`], ['Class', (c) => `${esc(CLS(c.cls))} ${promoCell(c)}`], ['Lv', (c) => c.level, 'n'], ['GS', (c) => num(c.gs), 'n'], ['Zone', (c) => `${esc(ZONE(c.zone))} ${zoneTag(c.zone)}`],
       ['Gold', (c) => num(c.gold), 'n'], ['Kills', (c) => num(c.kills), 'n'], ['Deaths', (c) => num(c.deaths), 'n'], ['Played', (c) => mins(c.playtime_min), 'n'], ['Saved', (c) => `<span title="${esc(full(c.updated_at))}">${when(c.updated_at)}</span>`],
       ['', (c) => `<div class="row" style="gap:4px;min-width:110px"><button class="sm" data-hist="${esc(c.id)}" data-name="${esc(c.name)}">History</button><button class="sm" data-dl="${esc(c.id)}" data-name="${esc(c.name)}">Download</button></div>`]], 'No heroes saved to the cloud yet.')}
     ${p.deleted?.length ? `<h3>Deleted heroes</h3>${tbl(p.deleted, [['Hero', (c) => `${esc(c.name)} <span class="soft tiny">L${c.level} ${esc(CLS(c.cls))}</span>`], ['Last copy', (c) => full(c.saved_at)], ['', (c) => `<button class="sm" data-hist="${esc(c.id)}" data-name="${esc(c.name)}">History / restore</button>`]])}` : ''}</div>
    ${S.histChar ? histH() : ''}
    <div class="card"><h2>Temporary password</h2><p class="soft small" style="margin-top:0">Makes a new random password, signs them out everywhere and confirms their email. When they sign in with it, the game asks them to choose their own.</p>
     ${!canReset ? '<p class="soft">Only the owner can reset a mod or the owner.</p>' : S.temp ? `<p class="small">Temporary password for ${esc(p.email)}:</p><div class="temp" id="tp">${esc(S.temp)}</div><div class="row" style="margin-top:8px"><button id="cp" class="sm">Copy</button><span class="soft tiny">Send it to them privately. It won't be shown again.</span></div>` : '<button class="pri" id="tpw">Make a temporary password</button>'}</div>
-   <div class="card"><h2>Recent activity</h2>${tbl(p.events, [['When', (e) => `<span title="${esc(full(e.at))}">${when(e.at)}</span>`], ['Event', (e) => `<b>${esc(e.type)}</b>`], ['Hero', heroCell], ['Zone', (e) => esc(ZONE(e.zone))], ['Details', (e) => `<span class="tiny soft">${esc(evDetail(e))}</span>`]], 'No events yet.')}</div>
+   <div class="card"><h2>Recent activity</h2>${tbl(p.events, [['When', (e) => `<span title="${esc(full(e.at))}">${when(e.at)}</span>`], ['Event', (e) => `<b>${esc(e.type)}</b>${e.ver ? `<div class="soft tiny">${esc(e.ver)}</div>` : ''}`], ['Hero', heroCell], ['Zone', (e) => esc(ZONE(e.zone))], ['Details', (e) => `<span class="tiny soft">${esc(evDetail(e))}</span>`]], 'No events yet.')}</div>
    ${p.actions?.length ? `<div class="card"><h2>Staff actions</h2>${tbl(p.actions, [['When', (a) => when(a.at)], ['Action', (a) => esc(a.action)], ['By', (a) => esc(a.by || '–')], ['Hero', (a) => esc(a.char || '')]])}</div>` : ''}`;
 }
 function evDetail(e) {
   const d = e.data || {};
-  if (e.type === 'drop') return `${RAR(d.rarity).name} ${SLOT(d.slot)}: ${d.name || ''}${d.jewel ? ' (boss jewel)' : ''}`;
-  if (e.type === 'death') return `by ${d.by || '?'}${d.pvp ? ' (PvP)' : ''}`;
+  if (e.type === 'drop') return `${RAR(d.rarity).name} ${SLOT(d.slot)}${d.wtype ? ' (' + WT(d.wtype) + ')' : ''}: ${d.name || ''}${d.jewel ? ' (boss jewel)' : ''}${d.src ? ' · ' + (SRC[d.src] || d.src) : ''}${d.bag ? ' · ' + d.bag : ''}`;
+  if (e.type === 'death') return `by ${d.by || '?'}${d.mlvl ? ' L' + d.mlvl : ''}${d.pvp ? ' (PvP)' : ''}${d.auto ? ' · auto-' + d.auto : ''}`;
   if (e.type === 'kill') return MON(d.mob) + (d.boss ? ' (boss)' : '');
   if (e.type === 'boss') return `${MON(d.boss)} in ${dur(d.secs)}`;
   if (e.type === 'levelup') return `reached level ${d.level ?? e.level}`;
+  if (e.type === 'promote') return `promotion ${d.promo || 1}: ${PATH(d.path)}`;
+  if (e.type === 'enhance') return `+${d.from} → +${d.to} ${d.success ? 'success' : 'failed'}${d.protect ? ' (protected)' : ''} · ${RAR(d.rarity).name} ${SLOT(d.slot)}`;
+  if (e.type === 'play') return `session · hotbar ${d.hb ?? '?'} (${d.hbUsed ?? '?'} used) · ${d.wtype ? WT(d.wtype) + ' · ' : ''}GS ${d.gs ?? '?'} · ${d.touch ? 'touch' : 'mouse'} · ${d.q || ''}`;
+  if (e.type === 'autoplay') return `auto-${d.mode || '?'} ${d.on ? 'on' : 'off'}${d.reason ? ' (' + d.reason + ')' : ''}`;
+  if (e.type === 'enc_start' || e.type === 'enc_end') return `${d.type || 'encounter'} ${e.type === 'enc_start' ? 'started' : d.win ? 'won' : 'failed' + (d.why ? ': ' + d.why : '')}`;
+  if (e.type === 'loot_cons') return `${CONS(d.key)} ×${d.qty || 1}`;
   const s = JSON.stringify(d); return s === '{}' ? '' : s.slice(0, 120);
 }
 function histH() {
@@ -591,13 +728,20 @@ function playersB() {
 }
 
 // ---------------------------------------------------------------- Live stats
+const verNote = () => (S.ver ? `<span class="badge warn" title="Event counts only include this game version; hero counts are all heroes">${esc(S.ver.replace('.%', '.x'))}</span>` : '');
+const promoCell = (r) => (r.promo ? `<span class="soft tiny">${r.promo >= 2 ? '★★' : '★'} ${esc(PATH(r.path) || '')}</span>` : '');
 function statsH() {
   const s = S.stats; if (!s) return loading;
-  const P = s.players || {}, per = S.days === 1 ? 'in 24 h' : `in ${S.days} days`;
+  const P = s.players || {}, per = S.days === 1 ? 'in 24 h' : `in ${S.days} days`, cap = s.level_cap ?? CAT.capDefault;
+  const lv = bands(s.levels);
+  const vers = (S.tele?.versions || []).slice(0, 8);
   return `<div class="kpis" style="margin-top:12px">
+     <div class="kpi"><b>${num(P.online)}</b><span>online now (15 min)</span></div>
      <div class="kpi"><b>${num(P.total)}</b><span>players</span></div><div class="kpi"><b>${num(P.new)}</b><span>new ${per}</span></div>
-     <div class="kpi"><b>${num(P.active)}</b><span>active ${per}</span></div><div class="kpi"><b>${num(P.active_today)}</b><span>active today</span></div>
-     <div class="kpi"><b>${num(P.heroes)}</b><span>heroes</span></div><div class="kpi"><b>${num(s.kills)}</b><span>kills ${per}</span></div>
+     <div class="kpi"><b>${num(P.active)}</b><span>active ${per} ${verNote()}</span></div><div class="kpi"><b>${num(P.active_today)}</b><span>active today</span></div>
+     <div class="kpi"><b>${num(P.heroes)}</b><span>heroes</span></div><div class="kpi"><b>${num(P.at_cap)}</b><span>at the level cap (Lv ${num(cap)} of ${CAT.maxLevel})</span></div>
+     <div class="kpi"><b>${num(s.sessions)}</b><span>play sessions ${per}</span></div>
+     <div class="kpi"><b>${num(s.kills)}</b><span>kills ${per}</span></div>
      <div class="kpi"><b>${num(s.deaths)}</b><span>deaths ${per}</span></div><div class="kpi"><b>${num(s.levelups)}</b><span>level-ups ${per}</span></div></div>
    <div class="grid2" style="margin-top:12px">
      <div class="card"><h2>Active players per day</h2>${colChart(s.days, 'active', { label: 'players' })}</div>
@@ -605,59 +749,115 @@ function statsH() {
      <div class="card"><h2>Kills per day</h2>${colChart(s.days, 'kills', { label: 'kills' })}</div>
      <div class="card"><h2>Deaths per day</h2>${colChart(s.days, 'deaths', { label: 'deaths' })}</div>
      <div class="card"><h2>Level-ups per day</h2>${colChart(s.days, 'levelups', { label: 'level-ups' })}</div>
-     <div class="card"><h2>Hero levels</h2>${hbars(s.levels, (r) => `Lv ${r.band}–${r.band + 4}`, (r) => r.n)}</div>
-     <div class="card"><h2>Classes</h2>${hbars(s.classes, (r) => esc(CLS(r.cls)), (r) => r.n)}</div>
-     <div class="card"><h2>Top heroes</h2>${tbl(s.top, [['Hero', (r) => esc(r.name)], ['Class', (r) => esc(CLS(r.cls))], ['Lv', (r) => r.level, 'n']])}</div>
-     <div class="card"><h2>Deaths by zone</h2>${hbars(s.deaths_zone, (r) => esc(ZONE(r.zone)), (r) => r.n)}</div>
-     <div class="card"><h2>Deaths by killer</h2>${hbars(s.deaths_by, (r) => esc(r.by), (r) => r.n)}</div></div>`;
+     <div class="card"><h2>Hero levels</h2><p class="soft tiny" style="margin-top:0">Every 5 levels up to ${CAT.maxLevel}. Level cap now: <b>Lv ${num(cap)}</b> (Tuning → levelCap).</p>${hbars(lv, (r) => `${bandLab(r.band)}${r.band <= cap && cap <= r.band + 4 ? ' <span class="badge warn">cap</span>' : ''}`, (r) => r.n, { color: (r) => (r.band > cap ? '#6a5a48' : '') })}</div>
+     <div class="card"><h2>Classes & promotions</h2>${tbl(s.classes, [['Class', (r) => esc(CLS(r.cls))], ['Heroes', (r) => num(r.n), 'n'], ['Not promoted', (r) => num(r.p0 ?? '–'), 'n'], ['1st promotion', (r) => num(r.p1 ?? '–'), 'n'], ['2nd promotion', (r) => num(r.p2 ?? '–'), 'n']])}
+       ${s.paths?.length ? `<h3>Paths</h3>${hbars(s.paths, (r) => `${r.promo >= 2 ? '★★' : '★'} ${esc(PATH(r.path) || r.path || '?')} <span class="soft tiny">${esc(CLS(r.cls))}</span>`, (r) => r.n)}` : ''}</div>
+     <div class="card"><h2>Top heroes</h2>${tbl(s.top, [['Hero', (r) => esc(r.name)], ['Class', (r) => `${esc(CLS(r.cls))} ${promoCell(r)}`], ['Lv', (r) => r.level, 'n']])}</div>
+     <div class="card"><h2>Deaths by zone ${verNote()}</h2>${hbars(s.deaths_zone, (r) => `${esc(ZONE(r.zone))} ${zoneTag(r.zone)}`, (r) => r.n)}</div>
+     <div class="card"><h2>Deaths by killer ${verNote()}</h2>${hbars(s.deaths_by, (r) => esc(r.by), (r) => r.n)}</div>
+     <div class="card"><h2>Game versions in use</h2>${vers.length ? tbl(vers, [['Version', (r) => `<b>${esc(r.ver)}</b>${r.ver === PAGE_VER ? ' <span class="badge">this page</span>' : ''}`], ['Players', (r) => num(r.players), 'n'], ['Events', (r) => num(r.n), 'n'], ['Last seen', (r) => when(r.last)]]) : '<p class="empty">No telemetry yet.</p>'}</div></div>`;
 }
 
 // ---------------------------------------------------------------- Drops
+const rarDot = (k) => `<i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${RAR(k).color};margin-right:5px"></i>`;
+const bagBadge = (b) => (b === 'lost' ? '<span class="badge open">lost: bag full</span>' : b === 'held' ? '<span class="badge warn">held</span>' : b === 'storage' ? '<span class="badge">to storage</span>' : '');
 function dropsH() {
   const d = S.drops; if (!d) return loading;
-  const R = d.rarity || {}, order = ['white', 'green', 'blue', ...Object.keys(R).filter((k) => !['white', 'green', 'blue'].includes(k))];
-  return `<div class="kpis" style="margin-top:12px"><div class="kpi"><b>${num(d.total)}</b><span>items dropped</span></div>
-     ${order.filter((k) => R[k] != null).map((k) => `<div class="kpi"><b>${num(R[k])}</b><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${RAR(k).color};margin-right:5px"></i>${esc(RAR(k).name)}${d.total ? ` · ${((100 * R[k]) / d.total).toFixed(1)}%` : ''}</span></div>`).join('')}</div>
+  const R = d.rarity || {}, order = [...CAT.rarities, ...Object.keys(R).filter((k) => !CAT.rarities.includes(k))];
+  const wt = CAT.wtypes.map((k) => (d.wtypes || []).find((r) => r.wtype === k) || { wtype: k, n: 0, blue: 0, orange: 0 }).concat((d.wtypes || []).filter((r) => !CAT.wtypes.includes(r.wtype)));
+  const bag = d.bag || {};
+  return `<div class="kpis" style="margin-top:12px"><div class="kpi"><b>${num(d.total)}</b><span>gear drops ${verNote()}</span></div>
+     ${order.map((k) => `<div class="kpi"><b>${num(R[k] || 0)}</b><span>${rarDot(k)}${esc(RAR(k).name)}${d.total ? ` · ${pct(R[k] || 0, d.total)}` : ''}</span></div>`).join('')}
+     ${d.bag ? `<div class="kpi"><b>${num(bag.lost || 0)}</b><span>lost (bag full)</span></div><div class="kpi"><b>${num((bag.held || 0) + (bag.storage || 0))}</b><span>held / sent to storage</span></div>` : ''}</div>
    <div class="grid2" style="margin-top:12px">
      <div class="card"><h2>Drops per day</h2>${colChart(d.days, 'n', { label: 'drops' })}</div>
-     <div class="card"><h2>Set & jewel drops per day</h2>${colChart(d.days, 'blue', { label: 'blue drops' })}</div>
-     <div class="card"><h2>By slot</h2>${tbl(d.slots, [['Slot', (r) => esc(SLOT(r.slot))], ['Drops', (r) => num(r.n), 'n'], ['Blue', (r) => num(r.blue), 'n'], ['Share', (r) => `${d.total ? ((100 * r.n) / d.total).toFixed(1) : 0}%`, 'n']])}</div>
-     <div class="card"><h2>By zone</h2>${tbl(d.zones, [['Zone', (r) => esc(ZONE(r.zone))], ['Drops', (r) => num(r.n), 'n'], ['Blue', (r) => num(r.blue), 'n']])}</div>
-     ${d.sets?.length ? `<div class="card"><h2>Set pieces by set</h2>${hbars(d.sets, (r) => esc(r.set), (r) => r.n)}</div>` : ''}</div>
-   <div class="card"><h2>Set pieces & boss jewels</h2>${tbl(d.notable, [['When', (r) => `<span title="${esc(full(r.at))}">${when(r.at)}</span>`], ['Item', (r) => `<span class="rar" style="color:${RAR(r.rarity).color}">${esc(r.name || '?')}</span> <span class="soft tiny">${esc(SLOT(r.slot))}${r.jewel ? ' · boss jewel' : r.set ? ' · set' : ''}</span>`],
-      ['Hero', heroCell], ['Player', (r) => (r.user_id ? `<a href="#players" data-goto="${esc(r.user_id)}">${esc(r.email || r.user_id.slice(0, 8))}</a>` : '–')], ['Where', (r) => `${esc(ZONE(r.zone))}${r.boss ? ` <span class="soft tiny">(${esc(MON(r.boss))})</span>` : ''}`]], 'No set pieces or jewels dropped in this period.')}</div>`;
+     <div class="card"><h2>Blue & orange per day</h2>${colChart((d.days || []).map((x) => ({ ...x, bo: (+x.blue || 0) + (+x.orange || 0) })), 'bo', { label: 'blue + orange drops' })}</div>
+     ${d.sources ? `<div class="card"><h2>By source</h2>${tbl(d.sources, [['Source', (r) => esc(SRC[r.src] || r.src)], ['Drops', (r) => num(r.n), 'n'], ['Blue', (r) => num(r.blue), 'n'], ['Orange', (r) => num(r.orange), 'n']])}</div>` : ''}
+     ${d.wtypes ? `<div class="card"><h2>Weapons by type</h2>${tbl(wt, [['Type', (r) => `${esc(WT(r.wtype))} <span class="soft tiny">${esc(CLS(D.WEAPON_TYPES?.[r.wtype]?.cls))}</span>`], ['Drops', (r) => num(r.n), 'n'], ['Blue', (r) => num(r.blue), 'n'], ['Orange', (r) => num(r.orange), 'n']])}</div>` : ''}
+     ${d.bands ? `<div class="card"><h2>By item level</h2>${hbars(bands(d.bands), (r) => bandLab(r.band), (r) => r.n, { title: (r) => `${r.blue || 0} blue, ${r.orange || 0} orange` })}</div>` : ''}
+     <div class="card"><h2>By slot</h2>${tbl(d.slots, [['Slot', (r) => esc(SLOT(r.slot))], ['Drops', (r) => num(r.n), 'n'], ['Blue', (r) => num(r.blue), 'n'], ...(d.sources ? [['Orange', (r) => num(r.orange), 'n']] : []), ['Share', (r) => pct(r.n, d.total), 'n']])}</div>
+     <div class="card"><h2>By zone</h2>${tbl(d.zones, [['Zone', (r) => `${esc(ZONE(r.zone))} ${zoneTag(r.zone)}`], ['Drops', (r) => num(r.n), 'n'], ['Blue', (r) => num(r.blue), 'n'], ...(d.sources ? [['Orange', (r) => num(r.orange), 'n']] : [])])}</div>
+     ${d.cons ? `<div class="card"><h2>Rare consumables</h2><p class="soft tiny" style="margin-top:0">Re-roll Stones and return scrolls from monsters (potions and shards aren't tracked: too many).</p>${tbl(d.cons, [['Item', (r) => esc(CONS(r.key))], ['Drops', (r) => num(r.drops), 'n'], ['Total', (r) => num(r.qty), 'n'], ['Lost', (r) => num(r.lost), 'n']], 'None in this period.')}</div>` : ''}
+     ${d.sets?.length ? `<div class="card"><h2>Set pieces by set</h2>${hbars(d.sets, (r) => esc(D.SETS?.[r.set]?.name || D.JEWEL_SETS?.[r.set]?.name || r.set), (r) => r.n)}</div>` : ''}</div>
+   <div class="card"><h2>Notable drops</h2><p class="soft tiny" style="margin-top:0">Blue and orange items, set pieces, boss jewels, and anything lost or held because the bag was full.</p>${tbl(d.notable, [['When', (r) => `<span title="${esc(full(r.at))}">${when(r.at)}</span>`], ['Item', (r) => `<span class="rar" style="color:${RAR(r.rarity).color}">${esc(r.name || '?')}</span> <span class="soft tiny">${esc(SLOT(r.slot))}${r.wtype ? ' · ' + esc(WT(r.wtype)) : ''}${r.ilvl ? ' · L' + r.ilvl : ''}${r.jewel ? ' · boss jewel' : r.set ? ' · set' : ''}</span> ${bagBadge(r.bag)}`],
+      ['Hero', heroCell], ['Player', (r) => (r.user_id ? `<a href="#players" data-goto="${esc(r.user_id)}">${esc(r.email || r.user_id.slice(0, 8))}</a>` : '–')], ['Where', (r) => `${esc(ZONE(r.zone))}${r.boss ? ` <span class="soft tiny">(${esc(MON(r.boss))})</span>` : r.src && r.src !== 'mob' ? ` <span class="soft tiny">(${esc(SRC[r.src] || r.src)})</span>` : ''}`]], 'No notable drops in this period.')}</div>`;
 }
 
 // ---------------------------------------------------------------- Combat
 function combatH() {
   const c = S.combat; if (!c) return loading;
-  const pv = c.pvp || {};
-  return `<div class="kpis" style="margin-top:12px"><div class="kpi"><b>${num((c.bosses || []).reduce((a, b) => a + (+b.kills || 0), 0))}</b><span>boss kills</span></div>
-     <div class="kpi"><b>${num((c.deaths_zone || []).reduce((a, b) => a + (+b.n || 0), 0))}</b><span>player deaths</span></div>
+  const pv = c.pvp || {}, rd = c.raid, co = c.colo, dz = c.deaths_zone || [];
+  const deaths = dz.reduce((a, b) => a + (+b.n || 0), 0), autoD = Object.entries(c.deaths_auto || {}).filter(([k]) => k !== 'manual').reduce((a, [, n]) => a + n, 0);
+  const brk = CAT.brackets.map((b) => (pv.brackets || []).find((x) => +x.bracket === b.id) || { bracket: b.id, matches: 0, honor: 0, players: 0 });
+  return `<div class="kpis" style="margin-top:12px"><div class="kpi"><b>${num((c.bosses || []).reduce((a, b) => a + (+b.kills || 0), 0))}</b><span>boss & champion kills ${verNote()}</span></div>
+     <div class="kpi"><b>${num(deaths)}</b><span>PvE deaths</span></div>${c.deaths_auto ? `<div class="kpi"><b>${pct(autoD, deaths)}</b><span>of deaths on auto-play</span></div>` : ''}
+     ${rd ? `<div class="kpi"><b>${num(rd.kills)} / ${num(rd.pulls)}</b><span>Vyrnax kills / pulls</span></div>` : ''}${co ? `<div class="kpi"><b>${num(co.kills)} / ${num(co.starts)}</b><span>Colosseum clears / runs</span></div>` : ''}
      <div class="kpi"><b>${num(pv.wins)}</b><span>PvP wins</span></div><div class="kpi"><b>${num(pv.deaths)}</b><span>PvP deaths</span></div></div>
-   <div class="card"><h2>Bosses</h2>${tbl(c.bosses, [['Boss', (r) => `<b>${esc(MON(r.boss))}</b>`], ['Kills', (r) => num(r.kills), 'n'], ['Players', (r) => num(r.players), 'n'], ['Avg clear', (r) => dur(r.avg_secs), 'n'], ['Best clear', (r) => dur(r.best_secs), 'n'], ['Last kill', (r) => when(r.last)]], 'No bosses killed in this period.')}</div>
+   <div class="card"><h2>Bosses & champions</h2>${tbl(c.bosses, [['Boss', (r) => `<b>${esc(MON(r.boss))}</b>${r.champion ? ' <span class="badge warn">champion</span>' : ''}`], ['Kills', (r) => num(r.kills), 'n'], ['Players', (r) => num(r.players), 'n'], ['Avg lv', (r) => r.avg_level ?? '–', 'n'], ['Avg clear', (r) => dur(r.avg_secs), 'n'], ['Best clear', (r) => dur(r.best_secs), 'n'], ['Avg fight', (r) => dur(r.avg_fight), 'n'], ['Last kill', (r) => when(r.last)]], 'No bosses killed in this period.')}</div>
+   <div class="card"><h2>Deaths by zone</h2><p class="soft tiny" style="margin-top:0">Use with Tuning → Monsters & Difficulty (expHp / expDmg / expDef, hardFrom…). "Per 1k kills" = deaths for every 1,000 monsters killed there.</p>${tbl(dz, [['Zone', (r) => `${esc(ZONE(r.zone))} ${zoneTag(r.zone)}`], ['Deaths', (r) => num(r.n), 'n'], ['Players', (r) => num(r.players), 'n'], ['Avg lv', (r) => r.avg_level ?? '–', 'n'], ...(c.deaths_auto ? [['On auto', (r) => pct(r.auto || 0, r.n), 'n'], ['Per 1k kills', (r) => (r.kills ? (1000 * r.n / r.kills).toFixed(1) : '–'), 'n']] : [])], 'No deaths in this period.')}</div>
    <div class="grid2">
-     <div class="card"><h2>Death hotspots</h2>${hbars(c.deaths_zone, (r) => esc(ZONE(r.zone)), (r) => r.n, { title: (r) => `${r.players} players, avg level ${r.avg_level}` })}</div>
-     <div class="card"><h2>Deadliest monsters</h2>${tbl(c.deadliest, [['Monster', (r) => esc(r.by)], ['Zone', (r) => esc(ZONE(r.zone))], ['Kills', (r) => num(r.n), 'n'], ['Avg victim lv', (r) => r.avg_level ?? '–', 'n']])}</div>
+     <div class="card"><h2>Deadliest monsters</h2>${tbl(c.deadliest, [['Monster', (r) => `${esc(r.mob ? MON(r.mob) : r.by)}${r.boss ? ' <span class="badge">boss</span>' : r.elite ? ' <span class="badge">elite</span>' : ''}`], ['Zone', (r) => esc(ZONE(r.zone))], ['Kills', (r) => num(r.n), 'n'], ['Victim lv', (r) => r.avg_level ?? '–', 'n'], ...(c.deaths_auto ? [['Mob lv', (r) => r.mob_level ?? '–', 'n'], ['Auto', (r) => num(r.auto), 'n']] : [])])}</div>
+     ${c.deaths_band ? `<div class="card"><h2>Deaths by hero level</h2>${hbars(bands(c.deaths_band), (r) => bandLab(r.band), (r) => r.n, { title: (r) => `${r.auto || 0} on auto-play, ${r.players || 0} players` })}</div>` : ''}
+     ${c.deaths_auto ? `<div class="card"><h2>Where & how</h2><h3>Area type</h3>${hbars(Object.entries(c.deaths_kind || {}).map(([k, n]) => ({ k, n })), (r) => esc(r.k), (r) => r.n)}<h3>Auto-play</h3>${hbars(Object.entries(c.deaths_auto || {}).map(([k, n]) => ({ k, n })), (r) => esc(r.k === 'manual' ? 'Playing by hand' : 'Auto ' + r.k), (r) => r.n)}</div>` : ''}
      <div class="card"><h2>Kills per day</h2>${colChart(c.days, 'kills', { label: 'kills' })}</div>
      <div class="card"><h2>Boss kills per day</h2>${colChart(c.days, 'bosses', { label: 'boss kills' })}</div></div>
-   <div class="card"><h2>Recent boss kills</h2>${tbl(c.boss_recent, [['When', (r) => when(r.at)], ['Boss', (r) => esc(MON(r.boss))], ['Clear time', (r) => dur(r.secs), 'n'], ['Hero', heroCell], ['Player', (r) => esc(r.email || '–')]], 'None yet.')}</div>
-   <div class="grid2"><div class="card"><h2>PvP leaders</h2>${tbl(pv.top, [['Hero', heroCell], ['Wins', (r) => num(r.wins), 'n']], 'No PvP yet.')}</div>
-     <div class="card"><h2>Recent PvP</h2>${tbl(pv.recent, [['When', (r) => when(r.at)], ['Hero', heroCell], ['Result', (r) => (r.type === 'pvp' ? '<b class="good">won</b>' : '<b class="bad">died</b>')], ['vs', (r) => esc(r.data?.rival || r.data?.by || '')]], 'No PvP yet.')}</div></div>`;
+   ${rd || co ? `<div class="grid2">
+     ${rd ? `<div class="card"><h2>Raid: ${esc(MON('vyrnax'))}</h2><div class="kpis"><div class="kpi"><b>${num(rd.pulls)}</b><span>pulls</span></div><div class="kpi"><b>${num(rd.kills)}</b><span>kills</span></div><div class="kpi"><b>${num(rd.players)}</b><span>players</span></div><div class="kpi"><b>${dur(rd.avg_secs)}</b><span>avg kill (best ${dur(rd.best_secs)})</span></div><div class="kpi"><b>${num(rd.avg_gs)}</b><span>avg gear score at pull</span></div><div class="kpi"><b>${rd.avg_party ?? '–'}</b><span>avg party</span></div></div>
+       <h3>How attempts ended</h3>${hbars(Object.entries(rd.ends || {}).map(([k, n]) => ({ k, n })), (r) => esc(r.k), (r) => r.n)}</div>` : ''}
+     ${co ? `<div class="card"><h2>${esc(ZONE('colosseum'))}</h2><div class="kpis"><div class="kpi"><b>${num(co.starts)}</b><span>runs</span></div><div class="kpi"><b>${num(co.kills)}</b><span>Varok kills</span></div><div class="kpi"><b>${num(co.chests)}</b><span>weekly chests</span></div><div class="kpi"><b>${dur(co.avg_secs)}</b><span>avg clear (best ${dur(co.best_secs)})</span></div><div class="kpi"><b>${num(co.avg_gs)}</b><span>avg gear score</span></div></div>
+       <h3>Waves</h3>${tbl(co.waves, [['Wave', (r) => `${r.stage}${r.key ? ` <span class="soft tiny">${esc(r.key)}</span>` : ''}`, 'n'], ['Cleared', (r) => num(r.cleared), 'n'], ['Wipes', (r) => num(r.wipes), 'n'], ['Avg time', (r) => dur(r.avg_secs), 'n']], 'No runs yet.')}</div>` : ''}</div>` : ''}
+   ${c.enc ? `<div class="grid2"><div class="card"><h2>Encounters</h2>${tbl(c.enc, [['Type', (r) => esc(r.type)], ['Started', (r) => num(r.starts), 'n'], ['Won', (r) => num(r.wins), 'n'], ['Failed', (r) => num(r.fails), 'n'], ['Win rate', (r) => pct(r.wins, r.wins + r.fails), 'n'], ['Avg win time', (r) => dur(r.avg_t), 'n']], 'No escort / defend / survival encounters in this period.')}
+       ${c.enc_fail?.length ? `<h3>Why they failed</h3>${hbars(c.enc_fail, (r) => esc(r.why), (r) => r.n)}` : ''}</div>
+     <div class="card"><h2>Trial of the Mirror</h2>${hbars(Object.entries(c.mirror || {}).map(([k, n]) => ({ k, n })), (r) => esc(r.k), (r) => r.n)}<p class="soft tiny">Mercenary deaths: ${num(c.merc_deaths)}</p></div></div>` : ''}
+   <div class="grid2">${pv.brackets ? `<div class="card"><h2>Warfront matches</h2><p class="soft tiny" style="margin-top:0">${num(pv.matches)} matches · avg ${num(pv.avg_honor)} honor</p>${tbl(brk, [['Bracket', (r) => `${r.bracket} <span class="soft tiny">${esc(BRK[r.bracket] || '')}</span>`], ['Matches', (r) => num(r.matches), 'n'], ['Players', (r) => num(r.players), 'n'], ['Honor', (r) => num(r.honor), 'n']])}</div>` : ''}
+     <div class="card"><h2>PvP leaders</h2>${tbl(pv.top, [['Hero', heroCell], ['Wins', (r) => num(r.wins), 'n']], 'No PvP yet.')}</div>
+     <div class="card"><h2>Recent PvP</h2>${tbl(pv.recent, [['When', (r) => when(r.at)], ['Hero', heroCell], ['Result', (r) => (r.type === 'pvp' ? '<b class="good">won</b>' : '<b class="bad">died</b>')], ['vs', (r) => esc(r.data?.rival || r.data?.by || '')]], 'No PvP yet.')}</div></div>
+   <div class="card"><h2>Recent boss kills</h2>${tbl(c.boss_recent, [['When', (r) => when(r.at)], ['Boss', (r) => `${esc(MON(r.boss))}${r.champion ? ' <span class="badge warn">champion</span>' : ''}`], ['Clear time', (r) => dur(r.secs), 'n'], ['Hero', heroCell], ['Player', (r) => esc(r.email || '–')]], 'None yet.')}</div>`;
 }
 
-// ---------------------------------------------------------------- Leaderboards (schema_v4)
-const BRK = { 1: 'Lv 1–9', 2: 'Lv 10–17', 3: 'Lv 18–25', 4: 'Lv 26–35' };
+// ---------------------------------------------------------------- Progression (schema_v10 admin_progress)
+function progH() {
+  const g = S.prog; if (!g) return loading;
+  if (g.missing) return '<div class="card"><p class="soft" style="margin:0">This tab needs <b>supabase/schema_v10.sql</b>. Run it once in the Supabase SQL editor, then refresh.</p></div>';
+  const enh = []; for (let t = 1; t <= CAT.enhMax; t++) enh.push((g.enhance || []).find((r) => +r.to === t) || { to: t, tries: 0, ok: 0, protected: 0 });
+  const ss = g.sessions || {}, m = g.misc || {}, sv = g.salvage || {};
+  const wt = CAT.wtypes.map((k) => (g.wtypes || []).find((r) => r.wtype === k) || { wtype: k, heroes: 0 });
+  const promos = []; for (const c of CAT.classes) for (const p of CAT.promo[c]) promos.push({ cls: c, tier: p.tier, key: p.key, name: p.name, n: (g.promotions || []).filter((r) => r.cls === c && (r.path === p.key || (!r.path && p.tier === 1 && +r.promo === 1))).reduce((a, r) => a + (+r.n || 0), 0) });
+  return `<div class="kpis" style="margin-top:12px"><div class="kpi"><b>${num(ss.n)}</b><span>play sessions ${verNote()}</span></div><div class="kpi"><b>${num(ss.players)}</b><span>players</span></div>
+     <div class="kpi"><b>${num((g.enhance || []).reduce((a, r) => a + (+r.tries || 0), 0))}</b><span>enhance attempts</span></div><div class="kpi"><b>${num((g.reroll || []).reduce((a, r) => a + (+r.n || 0), 0))}</b><span>re-rolls</span></div>
+     <div class="kpi"><b>${num(sv.items)}</b><span>items salvaged → ${num(sv.shards)} shards</span></div><div class="kpi"><b>${num((g.promotions || []).reduce((a, r) => a + (+r.n || 0), 0))}</b><span>promotions</span></div>
+     <div class="kpi"><b>${num((g.autoplay || []).reduce((a, r) => a + (+r.starts || 0), 0))}</b><span>auto-play starts</span></div><div class="kpi"><b>${num(m.held)}</b><span>items held (bag + storage full)</span></div></div>
+   <div class="grid2" style="margin-top:12px">
+     <div class="card"><h2>Enhancement</h2>${tbl(enh, [['Strike to', (r) => `+${r.to}`, 'n'], ['Tries', (r) => num(r.tries), 'n'], ['Success', (r) => (r.tries ? pct(r.ok, r.tries) : '–'), 'n'], ['Expected', (r) => (CAT.enhChance[r.to - 1] != null ? `${Math.round(CAT.enhChance[r.to - 1] * 100)}%` : '–'), 'n'], ['Protected', (r) => num(r.protected), 'n']])}</div>
+     <div class="card"><h2>Re-rolls</h2>${tbl(g.reroll, [['Rarity', (r) => `${rarDot(r.rarity)}${esc(RAR(r.rarity).name)}`], ['Re-rolls', (r) => num(r.n), 'n'], ['Stones', (r) => num(r.stones), 'n'], ['Avg roll #', (r) => r.avg_n ?? '–', 'n'], ['Hit the limit', (r) => num(r.maxed), 'n']], 'No re-rolls in this period.')}<p class="soft tiny">Limit: ${CAT.rerollMax} re-rolls per item by default (Tuning → rerollMax).</p>
+       <h3>Salvage</h3><p class="small" style="margin:0">${num(sv.actions)} salvages by ${num(sv.players)} players: ${num(sv.items)} items → ${num(sv.shards)} Forge Shards.</p></div>
+     <div class="card"><h2>Promotions</h2>${tbl(promos, [['Path', (r) => `${r.tier >= 2 ? '★★' : '★'} <b>${esc(r.name)}</b> <span class="soft tiny">${esc(CLS(r.cls))}</span>`], ['Tier', (r) => r.tier, 'n'], ['Promoted', (r) => num(r.n), 'n']])}</div>
+     <div class="card"><h2>Auto-play</h2>${tbl(g.autoplay, [['Mode', (r) => esc(r.mode)], ['Starts', (r) => num(r.starts), 'n'], ['Players', (r) => num(r.players), 'n']], 'No auto-play in this period.')}
+       ${g.autoplay_stop?.length ? `<h3>Why it stopped</h3>${hbars(g.autoplay_stop, (r) => esc(r.reason), (r) => r.n)}` : ''}${g.autoplay_zones?.length ? `<h3>Where</h3>${hbars(g.autoplay_zones, (r) => `${esc(ZONE(r.zone))} ${zoneTag(r.zone)}`, (r) => r.n)}` : ''}</div>
+     <div class="card"><h2>Weapon types in use</h2><p class="soft tiny" style="margin-top:0">Each hero's weapon at their latest session.</p>${tbl(wt, [['Type', (r) => `${esc(WT(r.wtype))} <span class="soft tiny">${esc(CLS(D.WEAPON_TYPES?.[r.wtype]?.cls))}</span>`], ['Heroes', (r) => num(r.heroes), 'n']])}
+       ${g.wtype_switch?.length ? `<h3>Switches</h3>${tbl(g.wtype_switch, [['From', (r) => esc(WT(r.from))], ['To', (r) => esc(WT(r.to))], ['Times', (r) => num(r.n), 'n']])}` : ''}</div>
+     <div class="card"><h2>Sessions</h2><h3>Hotbar</h3>${tbl(ss.hotbar, [['Slots', (r) => esc(r.hb), 'n'], ['Sessions', (r) => num(r.n), 'n'], ['Avg skills on it', (r) => r.used ?? '–', 'n']], 'No sessions yet.')}
+       <h3>Device</h3>${hbars(Object.entries(ss.touch || {}).map(([k, n]) => ({ k, n })), (r) => esc(r.k), (r) => r.n)}<h3>Graphics quality</h3>${hbars(Object.entries(ss.quality || {}).map(([k, n]) => ({ k, n })), (r) => esc(r.k), (r) => r.n)}
+       <h3>Client versions</h3>${tbl(ss.versions, [['Version', (r) => esc(r.ver)], ['Sessions', (r) => num(r.n), 'n'], ['Players', (r) => num(r.players), 'n'], ['Last', (r) => when(r.last)]])}</div>
+     <div class="card"><h2>Gear score by level</h2>${hbars(bands(g.gs).filter((r) => r.heroes || r.avg_gs), (r) => bandLab(r.band), (r) => r.avg_gs, { title: (r) => `${r.heroes || 0} heroes` })}</div>
+     <div class="card"><h2>Other</h2>${tbl([['Stat resets', m.respec_stats], ['Skill resets', m.respec_skills], ['XP locks', m.xplock_on], ['Quests turned in', m.quests], ['Auto-equips', m.autoequips], ['Raid vendor buys', m.raid_buys], ['Colosseum vendor buys', m.colo_buys], ['Honor shop buys', m.honor_buys]], [['', (r) => esc(r[0])], ['Count', (r) => num(r[1]), 'n']])}
+       ${g.mercs?.length ? `<h3>Mercenaries hired</h3>${tbl(g.mercs, [['Role', (r) => esc(r.role)], ['Hires', (r) => num(r.n), 'n'], ['Gold', (r) => num(r.gold), 'n']])}` : ''}</div></div>`;
+}
+
+// ---------------------------------------------------------------- Leaderboards (honor: schema_v4/v9; others: schema_v10 admin_boards)
 const PER = { week: 'This week', lastweek: 'Last week', all: 'All time' };
+const BOARDS = [['honor', 'Warfront honor'], ['level', 'Levels'], ['gear', 'Gear score'], ['raid', 'Raid kills'], ['colo', 'Colosseum']];
 function honorH() {
+  const kinds = `<div class="row" style="margin:12px 0 4px" role="group" aria-label="Board">${BOARDS.map(([k, n]) => `<button class="sm ${S.hk === k ? 'pri' : ''}" data-hk="${k}">${n}</button>`).join('')}</div>`;
+  if (S.hk !== 'honor') return kinds + boardH();
   const H = S.honor;
-  const ctl = `<div class="row" style="margin:12px 0">${[1, 2, 3, 4].map((b) => `<button class="sm ${S.hb === b ? 'pri' : ''}" data-hb="${b}">${BRK[b]}</button>`).join('')}
-    <span class="grow"></span><label class="sr" for="hper">Period</label><select id="hper" style="width:auto">${Object.entries(PER).map(([k, n]) => `<option value="${k}" ${S.hp === k ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="sm" id="hrf">Refresh</button></div>`;
-  if (!H) return ctl + loading;
+  const ctl = `<div class="row" style="margin:8px 0 12px">${CAT.brackets.map((b) => `<button class="sm ${S.hb === b.id ? 'pri' : ''}" data-hb="${b.id}">${BRK[b.id]}</button>`).join('')}
+    <span class="grow"></span><label class="sr" for="hper">Period</label><select id="hper" style="width:auto">${Object.entries(PER).map(([k, n]) => `<option value="${k}" ${S.hp === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
+  if (!H) return kinds + ctl + loading;
   const cap = H.caps || {};
-  return ctl + `${S.hmsg ? `<div class="msg ${S.hmsg.ok ? 'ok' : 'err'}">${esc(S.hmsg.text)}</div>` : ''}
-   <div class="card"><div class="row"><h2 class="grow" style="margin:0">Warfront ${BRK[S.hb]} · ${PER[S.hp]}</h2><span class="soft tiny">${H.period !== 'all' ? `Week ${esc(H.week)} · resets Monday 00:00 UTC` : 'All time'}</span></div>
-    ${tbl(H.rows, [['#', (r) => `<b>${r.rank}</b>`, 'n'], ['Hero', (r) => `<b>${esc(r.name)}</b> <span class="soft tiny">L${r.level} ${esc(CLS(r.cls))}</span>`], ['Rank', (r) => `<span class="badge owner">${esc(r.title)}</span>`],
+  return kinds + ctl + `${S.hmsg ? `<div class="msg ${S.hmsg.ok ? 'ok' : 'err'}">${esc(S.hmsg.text)}</div>` : ''}
+   <div class="card"><div class="row"><h2 class="grow" style="margin:0">Warfront ${BRK[S.hb] || 'bracket ' + S.hb} · ${PER[S.hp]}</h2><span class="soft tiny">${H.period !== 'all' ? `Week ${esc(H.week)} · resets Monday 00:00 UTC` : 'All time'}</span></div>
+    ${tbl(H.rows, [['#', (r) => `<b>${r.rank}</b>`, 'n'], ['Hero', (r) => `<b>${esc(r.name)}</b> <span class="soft tiny">L${r.level} ${esc(CLS(r.cls))}</span>${NET.bracketOf && NET.bracketOf(r.level) !== S.hb ? ' <span class="badge" title="Has since levelled into another bracket">now ' + esc(BRK[NET.bracketOf(r.level)] || '') + '</span>' : ''}`], ['Rank', (r) => `<span class="badge owner">${esc(r.title)}</span>`],
       ['Honor', (r) => num(r.honor), 'n'], ['Matches', (r) => num(r.matches), 'n'], ['Player', (r) => (r.user_id ? `<a href="#players" data-goto="${esc(r.user_id)}">${esc(r.email || r.user_id.slice(0, 8))}</a>` : '–')],
       ['', (r) => `<button class="sm danger" data-hreset="${esc(r.char_id)}" data-name="${esc(r.name)}">Reset</button>`]], 'No honor in this bracket yet.')}
     <p class="soft tiny" style="margin:8px 0 0">Reset clears the hero's leaderboard honor in this bracket (all time and every week). It doesn't touch the honor they can spend in the game. Every reset is logged under the player's staff actions.</p></div>
@@ -665,10 +865,19 @@ function honorH() {
     ${tbl(H.recent, [['When', (r) => `<span title="${esc(full(r.at))}">${when(r.at)}</span>`], ['Hero', (r) => `${esc(r.name || r.char_id)} <span class="soft tiny">L${r.level ?? '?'}</span>`], ['Player', (r) => esc(r.email || '–')],
       ['Honor', (r) => (r.asked > r.amount ? `<b class="warn" title="asked for ${r.asked}">${num(r.amount)} / ${num(r.asked)}</b>` : num(r.amount)), 'n'], ['Match', (r) => `<span class="tiny soft">${esc(JSON.stringify(r.match || {}).slice(0, 120))}</span>`]], 'No submissions yet.')}</div>`;
 }
+function boardH() {
+  const B = S.board; if (!B) return loading;
+  if (B.missing) return '<div class="card"><p class="soft" style="margin:0">This board needs <b>supabase/schema_v10.sql</b>. Run it once in the Supabase SQL editor, then refresh.</p></div>';
+  const cap = +((S.knobs || []).find((k) => k.key === 'levelCap')?.value) || CAT.capDefault;
+  const val = { level: ['Level', (r) => `${r.level}${r.level >= cap ? ' <span class="badge warn">cap</span>' : ''}`], gear: ['Gear score', (r) => num(r.gs)], raid: ['Vyrnax kills', (r) => num(r.raid_kills)], colo: ['Clears', (r) => `${num(r.colo_clears)} <span class="soft tiny">${num(r.colo_runs)} runs${r.colo_best ? ' · best ' + dur(r.colo_best) : ''}</span>`] }[S.hk];
+  const note = { level: `Every hero on a real account, highest level first (cap now Lv ${cap}, content to Lv ${CAT.maxLevel}).`, gear: 'Gear score of the equipped gear at the hero\'s last save (saved from v0.19.7; older saves appear after the hero plays again).', raid: 'Emberwyrm Vyrnax kills (hero.raid.kills).', colo: 'Sunken Colosseum clears, then best time.' }[S.hk];
+  return `<div class="card"><h2>${esc(BOARDS.find((b) => b[0] === S.hk)[1])}</h2><p class="soft tiny" style="margin-top:0">${note} ${num(B.total)} heroes.</p>
+    ${tbl(B.rows, [['#', (r) => `<b>${r.rank}</b>`, 'n'], ['Hero', (r) => `<b>${esc(r.name)}</b> <span class="soft tiny">L${r.level} ${esc(CLS(r.cls))}</span> ${promoCell(r)}`], [val[0], val[1], 'n'], ['Saved', (r) => when(r.updated_at)], ['Player', (r) => (r.user_id ? `<a href="#players" data-goto="${esc(r.user_id)}">${esc(r.email || r.user_id.slice(0, 8))}</a>` : '–')]], 'Nobody on this board yet.')}</div>`;
+}
 function honorB() {
+  app.querySelectorAll('[data-hk]').forEach((b) => (b.onclick = () => { S.hk = b.dataset.hk; S.board = null; S.hmsg = null; render(); loadTab(); }));
   app.querySelectorAll('[data-hb]').forEach((b) => (b.onclick = () => { S.hb = +b.dataset.hb; S.honor = null; S.hmsg = null; render(); loadTab(); }));
   if ($('hper')) $('hper').onchange = (e) => { S.hp = e.target.value; S.honor = null; S.hmsg = null; render(); loadTab(); };
-  if ($('hrf')) $('hrf').onclick = () => { S.honor = null; render(); loadTab(); };
   app.querySelectorAll('[data-hreset]').forEach((b) => (b.onclick = async () => {
     const why = prompt(`Reset ${b.dataset.name}'s leaderboard honor in ${BRK[S.hb]}? It can't be undone. Reason (logged):`, '');
     if (why === null) return;
@@ -788,7 +997,7 @@ const ACC_FIELDS_UI = [['res', 'Resist ×', 0.05], ['st', 'Stat/buff budget ×',
 const WT_COLS = [['dmg', 'Damage ×', 0.01], ['spd', 'Swing time ×', 0.01], ['crit', 'Crit +%', 0.5], ['range', 'Range ×', 0.01], ['pierce', 'Pierce %', 1], ['sp', 'Power ×', 0.01], ['cast', 'Cast ×', 0.01]]; // admin knobs wt_<type>[_<field>]
 const RAR_COLS = [['white', 'White'], ['green', 'Green'], ['unique', 'Green unique'], ['blue', 'Blue (ultra)'], ['orange', 'Orange (raid)']];
 const RAR_FIELDS = [['dmg', 'Damage ×', 0.01], ['st', 'Stat base ×', 0.01], ['nMin', 'Min stats', 1], ['nMax', 'Max stats', 1], ['arm', 'Shield armor ×', 0.01], ['block', 'Shield block %', 1]];
-const PREV_LV = [1, 8, 15, 22, 25, 29, 35];
+const PREV_LV = [1, 8, 15, 22, 29, 35, 43, 50, 60].filter((l) => l <= (D.CONTENT_MAX_LVL || 60)); // gear tiers through the Lv60 expansion
 const gDef = (k) => D.gearDefault?.(k);
 const gSaved = (k) => { const r = (S.knobs || []).find((x) => x.key === k); return r ? +r.value : null; };
 const gCur = (k) => (k in S.gd ? S.gd[k] : gSaved(k) ?? gDef(k));
@@ -810,14 +1019,14 @@ function gearPrevH() {
   if (!I.rollRange || !D.applyGearKnobs) return '<p class="soft">Preview needs the game files (js/items.js).</p>';
   gApplyDraft();
   const c = S.gcls, shield = S.gwt === 'shield', wt = shield ? 'shield' : S.gwt;
-  const rows = PREV_LV.map((lv) => `<tr><th class="n">Lv ${lv}</th>${RAR_COLS.map(([rk]) => { const o = wPrev(c, rk, lv, wt); const dim = (rk === 'blue' && lv !== 25) || (rk === 'orange' && lv !== 35);
+  const rows = PREV_LV.map((lv) => `<tr><th class="n">Lv ${lv}</th>${RAR_COLS.map(([rk]) => { const o = wPrev(c, rk, lv, wt); const dim = rk === 'orange' && lv < 35;
     return `<td style="${dim ? 'opacity:.45' : ''}"><b>${o.main}</b><div class="tiny soft">${o.stats}</div></td>`; }).join('')}</tr>`).join('');
   const arm = ['top', 'pants', 'boots', 'helmet'].map((sl) => `<tr><th>${esc(SLOT(sl))}</th>${PREV_LV.map((lv) => `<td class="n">${['white', 'green'].map((r) => rg(I.rollRange(I.armorAt(lv, sl, c, r), lv, I.armorAt(lv + D.GEAR_TUNE.rollLevels, sl, c, r)))).join(' · ')}</td>`).join('')}</tr>`).join('');
   const named = D.namedList().filter((n) => n.cls === c || (n.cls === 'shield' && D.OFFHAND_CLASSES.includes(c))).map((n) => {
     const lv = n.lvl || 20, o = wPrev(c, n.rar, lv, n.cls === 'shield' ? 'shield' : (n.wtype || (c === 'fighter' ? 'greatsword' : D.CLASS_WTYPES?.[c]?.[0] || null)), n.key);
     return `<tr><td><span style="color:${n.rar === 'orange' ? '#ff8a2a' : n.rar === 'blue' ? '#4fa3ff' : '#ffd86a'}">${esc(n.name)}</span><div class="tiny soft">${esc(n.key)}${n.lvl ? '' : ' · drops at boss level (shown at Lv 20)'}</div></td>
       <td>${gIn('nw_' + n.key + '_dmg', 0.05, 70)}</td><td>${gIn('nw_' + n.key + '_st', 0.05, 70)}</td><td><b>${o.main}</b><div class="tiny soft">${o.stats}</div></td></tr>`; }).join('');
-  return `<div class="card"><h2>Preview: ${esc(CLS(c))} ${shield ? 'shields' : 'weapons'}</h2><p class="soft tiny" style="margin-top:0">Floor–cap for each roll, using the numbers on this page (unsaved edits included). Faded cells: that rarity doesn't drop at that level (blue is Lv 25, orange Lv 35).</p>
+  return `<div class="card"><h2>Preview: ${esc(CLS(c))} ${shield ? 'shields' : 'weapons'}</h2><p class="soft tiny" style="margin-top:0">Floor–cap for each roll, using the numbers on this page (unsaved edits included). Faded cells: orange (raid / Colosseum) gear doesn't drop below Lv 35.</p>
     <div class="tw"><table><thead><tr><th></th>${RAR_COLS.map(([, n]) => `<th>${n}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></div>
    <div class="card"><h2>Named weapons & shields</h2><p class="soft tiny" style="margin-top:0">Extra multipliers on top of the rarity row (1 = no change). Damage × also scales a shield's armor.</p>
     <div class="tw"><table><thead><tr><th>Item</th><th>Damage ×</th><th>Stats ×</th><th>Range</th></tr></thead><tbody>${named}</tbody></table></div></div>
@@ -895,17 +1104,111 @@ function diagH() {
   const ex = (c) => (DG.explain ? DG.explain(c) : '');
   const letters = (c) => { const L = String(c).split('-')[0]; return (DG.CHECKS || []).map((k, i) => `<span title="${esc(k.name)}" style="display:inline-block;min-width:16px;text-align:center;border-radius:4px;margin-right:2px;font:700 12px ui-monospace,monospace;padding:1px 3px;background:${L[i] === k.k ? '#1f4a2a' : '#5a1f1a'};color:${L[i] === k.k ? '#8ff09a' : '#ffb0a6'}">${esc(L[i] || '?')}</span>`).join(''); };
   const rows = S.diags.map((d) => `<tr><td class="n" title="${esc(full(d.at))}">${esc(when(d.at))}</td><td><b style="font-family:ui-monospace,monospace">${esc(d.code)}</b><div>${letters(d.code)}</div></td><td>${esc(d.email || '—')}<div class="tiny soft">${esc(d.source || '')}${d.ver ? ' · ' + esc(d.ver) : ''}</div></td><td class="small">${esc(ex(d.code))}<details><summary class="tiny soft">details</summary><pre class="tiny" style="white-space:pre-wrap;max-width:520px">${esc(JSON.stringify(d.data, null, 1))}\n${esc(d.ua || '')}</pre></details></td></tr>`).join('');
-  return `<div class="card"><h2>Decode a code</h2><p class="soft small" style="margin-top:0">Players get a code like <b>GJBBB-7K2Q</b> from the connection test or after a failed login. Letters, in order: <b>G</b> game files · <b>J</b> game library · <b>S</b> account server · <b>R</b> save server · <b>A</b> login server. The check's own letter = reached; <b>B</b> = blocked, <b>T</b> = timed out, <b>4</b>/<b>5</b> = error answer. The part after the dash finds the full report below.</p>
+  return buildH() + teleH() + `<div class="card"><h2>Decode a code</h2><p class="soft small" style="margin-top:0">Players get a code like <b>GJBBB-7K2Q</b> from the connection test or after a failed login. Letters, in order: <b>G</b> game files · <b>J</b> game library · <b>S</b> account server · <b>R</b> save server · <b>A</b> login server. The check's own letter = reached; <b>B</b> = blocked, <b>T</b> = timed out, <b>4</b>/<b>5</b> = error answer. The part after the dash finds the full report below.</p>
     <div class="row"><input id="dcode" placeholder="Paste a code, email or report id" value="${esc(S.dq || '')}" style="flex:1"><button id="dgo" class="pri">Search</button></div>
     ${S.dq && /^[GJSRABT45]{5}/i.test(S.dq) ? `<div class="msg ok" style="margin-top:8px">${letters(S.dq.toUpperCase())} ${esc(ex(S.dq.toUpperCase()))}</div>` : ''}</div>
    <div class="card"><h2>Reports (${S.diags.length})</h2><p class="soft tiny" style="margin-top:0">Sent by the connection test page and by the game when a login can't reach the server. Reports from devices that were offline arrive the next time they reach the server. Players can open the test at <a href="diag.html" target="_blank" rel="noopener">diag.html</a>.</p>
     ${S.diags.length ? `<div class="tw"><table><thead><tr><th>When</th><th>Code</th><th>Player</th><th>What it means</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="soft">No reports in this period.</p>'}</div>`;
+}
+// telemetry contract: event types the dashboards read (a type with no events in the period is flagged)
+const EXPECTED = { login: 'Live stats', play: 'Progression (sessions, hotbar, weapon types)', kill: 'Live stats / Combat', death: 'Combat', levelup: 'Live stats', drop: 'Drops', loot_cons: 'Drops (rare consumables)', boss: 'Combat',
+  enhance: 'Progression', reroll: 'Progression', salvage: 'Progression', promote: 'Progression', autoplay: 'Progression', zone: 'Players (activity)', quest: 'Progression',
+  enc_start: 'Combat (encounters)', enc_end: 'Combat (encounters)', raid_pull: 'Combat (raid)', raid_kill: 'Combat (raid)', colo_start: 'Combat (Colosseum)', colo_wave: 'Combat (Colosseum)', colo_kill: 'Combat (Colosseum)',
+  pvp_match: 'Combat (Warfront)', honor: 'Leaderboards', wtype_equip: 'Progression' };
+function buildH() {
+  const cap = +((S.knobs || []).find((k) => k.key === 'levelCap')?.value) || null;
+  const ch = CAT.chapters.map((c) => `<tr><th class="n">Ch${c.n}</th><td><b>${esc(c.name)}</b> <span class="soft tiny">to Lv ${c.cap}</span><div class="small">${c.zones.map((z) => `${esc(ZONE(z))} ${zoneTag(z)}`).join(' · ')}</div></td></tr>`).join('');
+  const extra = CAT.zones.filter((z) => !z.ch && z.kind !== 'town').map((z) => `${esc(z.name)} <span class="soft tiny">${esc(z.kind)}${z.lvl ? ' ' + esc(z.lvl) : ''}</span>`).join(' · ');
+  return `<div class="card" id="buildCard"><h2>Game build & content</h2><p class="soft tiny" style="margin-top:0">Read live from the game's own files (js/data.js, js/net.js): new zones, classes, weapon types and brackets appear here and in every tab without changing the admin page.</p>
+    <div class="kpis"><div class="kpi"><b>${esc(S.liveVer || PAGE_VER)}</b><span>game version on the server${S.liveVer && S.liveVer !== PAGE_VER ? ` <span class="bad">(page has ${esc(PAGE_VER)}: reload)</span>` : ''}</span></div>
+     <div class="kpi"><b>${esc(newestVer() || '–')}</b><span>newest version in telemetry</span></div>
+     <div class="kpi"><b>Lv ${cap ?? CAT.capDefault}</b><span>level cap ${cap ? '(levelCap knob)' : '(default)'} · content to Lv ${CAT.maxLevel}</span></div>
+     <div class="kpi"><b>${CAT.zones.length}</b><span>zones (${CAT.dungeons.length} dungeons, ${CAT.raids.length} raids)</span></div></div>
+    <div class="tw"><table id="catChapters"><tbody>${ch}${extra ? `<tr><th class="n">Other</th><td class="small">${extra}</td></tr>` : ''}</tbody></table></div>
+    <div class="grid2" style="margin-top:8px"><div><h3>Classes & promotions</h3><div class="small" id="catClasses">${CAT.classes.map((c) => `<div><b>${esc(CLS(c))}</b>: ${CAT.promo[c].map((p) => `${p.tier >= 2 ? '★★' : '★'} ${esc(p.name)} <span class="soft tiny">Lv${p.lvl}</span>`).join(' · ')}</div>`).join('')}</div>
+      <h3>Weapon types</h3><div class="chips" id="catWtypes">${CAT.wtypes.map((k) => `<span class="chip" data-wt="${esc(k)}">${esc(WT(k))} <span class="soft">${esc(CLS(D.WEAPON_TYPES?.[k]?.cls))}</span></span>`).join('')}</div></div>
+     <div><h3>PvP brackets</h3><div class="chips" id="catBrackets">${CAT.brackets.map((b) => `<span class="chip" data-br="${b.id}">${b.id}: ${esc(BRK[b.id])}</span>`).join('')}</div>
+      <h3>Rarities</h3><div class="chips">${CAT.rarities.map((k) => `<span class="chip">${rarDot(k)}${esc(RAR(k).name)}</span>`).join('')}</div>
+      <h3>Pouch items</h3><div class="chips">${CAT.pouch.map((k) => `<span class="chip">${esc(CONS(k))}</span>`).join('')}</div>
+      <h3>Bosses & champions</h3><div class="small">${CAT.bosses.map((b) => `${esc(b.name)}${b.champion ? ' <span class="soft tiny">champion</span>' : ''}`).join(' · ')}</div></div></div></div>`;
+}
+function teleH() {
+  const T = S.tele; if (!T) return `<div class="card"><h2>Telemetry</h2>${S.v10 === false ? '<p class="soft">Needs supabase/schema_v10.sql.</p>' : loading}</div>`;
+  const live = S.liveVer || PAGE_VER, types = T.types || [], byT = Object.fromEntries(types.map((t) => [t.type, t]));
+  const rows = [...Object.keys(EXPECTED).map((k) => byT[k] || { type: k, n: 0 }), ...types.filter((t) => !EXPECTED[t.type])];
+  const stale = Object.keys(EXPECTED).filter((k) => !byT[k]);
+  return `<div class="card" id="teleCard"><h2>Telemetry</h2><p class="soft tiny" style="margin-top:0">Every event carries the game version. Last event received: <b>${T.last_event ? when(T.last_event) : 'never'}</b>${T.last_event && Date.now() - new Date(T.last_event) > 3600e3 ? ' <span class="bad">(over an hour ago: is anyone playing, or is tracking broken?)</span>' : ''}.</p>
+    <div class="grid2"><div><h3>Versions (last ${Math.max(S.days, 7)} days)</h3>${tbl(T.versions, [['Version', (r) => `<b>${esc(r.ver)}</b>${r.ver === live ? ' <span class="badge mod">live</span>' : cmpVer(r.ver, live) < 0 ? ' <span class="badge">old</span>' : ''}`], ['Players', (r) => num(r.players), 'n'], ['Events', (r) => num(r.n), 'n'], ['Last', (r) => when(r.last)]], 'No events yet.')}</div>
+     <div><h3>Event types</h3>${stale.length ? `<p class="small warn" style="margin:0 0 6px">No events yet for: ${stale.map(esc).join(', ')}.</p>` : '<p class="small good" style="margin:0 0 6px">Every tracked event type is arriving.</p>'}
+      <div class="tw" style="max-height:340px;overflow:auto">${tbl(rows, [['Type', (r) => `<b>${esc(r.type)}</b>${EXPECTED[r.type] ? `<div class="soft tiny">${esc(EXPECTED[r.type])}</div>` : ''}`], ['Events', (r) => (r.n ? num(r.n) : '<span class="warn">0</span>'), 'n'], ['Players', (r) => num(r.players), 'n'], ['Last', (r) => (r.last ? when(r.last) : '–')], ['Last ver', (r) => (r.last_ver ? `${esc(r.last_ver)}${r.last_ver !== live ? ' <span class="soft">·old</span>' : ''}` : '–')]])}</div></div></div></div>`;
 }
 function diagB() {
   const go = $('dgo'); if (!go) return;
   const run = async () => { S.dq = $('dcode').value.trim(); const m = S.dq.match(/-([A-Z0-9]{4})$/i); S.diags = null; render(); try { S.diags = await rpc('admin_diags', { p_days: S.days, p_search: m ? m[1] : S.dq || null }); } catch (e) { S.err = e.message; S.diags = []; } render(); };
   go.onclick = run; $('dcode').onkeydown = (e) => { if (e.key === 'Enter') run(); };
 }
+
+// ---------------------------------------------------------------- offline sample data (?offline=1): built from the game's data
+// modules, so it always includes the newest zones, classes, weapon types and brackets. Numbers drift a little on every refresh.
+const MOCK = (() => {
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), ri = (a, b) => a + Math.floor(rnd() * (b - a + 1)), pk = (a) => a[Math.floor(rnd() * a.length)];
+  const now = Date.now(), ago = (m) => new Date(now - m * 60e3).toISOString(), uidm = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+  const fields = CAT.zones.filter((z) => z.kind === 'field' || z.kind === 'dungeon'), vers = [PAGE_VER, 'v0.19.5', 'v0.19.4'];
+  const names = ['Aria', 'Bane', 'Corwin', 'Dessa', 'Elric', 'Fenna', 'Garrick', 'Hilde', 'Ivo', 'Jora', 'Kael', 'Lyra'];
+  const hero = (i) => ({ char_name: names[i % names.length], level: ri(5, CAT.maxLevel - 2), cls: CAT.classes[i % CAT.classes.length] });
+  const days = (f) => { const out = []; for (let i = S.days - 1; i >= 0; i--) out.push({ d: new Date(now - i * 864e5).toISOString().slice(0, 10), ...f() }); return out; };
+  const mobs = Object.keys(D.MONSTERS || {});
+  const promoPaths = CAT.classes.flatMap((c) => CAT.promo[c].map((p) => ({ cls: c, promo: p.tier, path: p.key })));
+  return {
+    tele: () => ({ now: new Date().toISOString(), last_event: ago(1), versions: vers.map((v, i) => ({ ver: v, n: ri(200, 5000) >> i, players: ri(3, 40) >> i, first: ago(9000 * (i + 1)), last: ago(i * 600 + 1) })),
+      types: Object.keys(EXPECTED).filter((k) => k !== 'loot_cons' || rnd() < 2).map((k) => ({ type: k, n: ri(1, 900), players: ri(1, 30), last: ago(ri(1, 300)), last_ver: PAGE_VER })).concat([{ type: 'merc_hire', n: 12, players: 4, last: ago(40), last_ver: 'v0.19.5' }]), diag_versions: [] }),
+    players: () => names.slice(0, 8).map((n, i) => ({ user_id: uidm(i + 1), email: n.toLowerCase() + '@example.com', role: i === 0 ? 'owner' : i === 1 ? 'mod' : 'player', last_sign_in: ago(i * 90), last_seen: ago(i * 30), heroes: [{ name: n, level: ri(1, 60), cls: CAT.classes[i % 4] }] })),
+    stats: () => ({ level_cap: CAT.capDefault, players: { total: 140 + ri(0, 3), new: ri(4, 9), active: ri(30, 40), active_today: ri(10, 20), online: ri(2, 9), heroes: 230, at_cap: ri(5, 12) },
+      kills: ri(40000, 50000), deaths: ri(600, 800), levelups: ri(300, 400), sessions: ri(500, 700), days: days(() => ({ kills: ri(4000, 9000), deaths: ri(50, 150), levelups: ri(20, 80), active: ri(10, 30), new: ri(0, 4) })),
+      levels: Array.from({ length: CAT.maxLevel / 5 }, (_, i) => ({ band: i * 5 + 1, n: ri(0, 30) })),
+      classes: CAT.classes.map((c) => ({ cls: c, n: ri(30, 80), p0: ri(10, 30), p1: ri(10, 30), p2: ri(0, 10) })),
+      paths: promoPaths.map((p) => ({ ...p, n: ri(1, 20) })),
+      top: names.slice(0, 10).map((n, i) => ({ name: n, cls: CAT.classes[i % 4], level: CAT.maxLevel - i, promo: i < 5 ? 2 : 1, path: CAT.promo[CAT.classes[i % 4]][i < 5 ? 1 : 0]?.key })),
+      deaths_zone: fields.map((z) => ({ zone: z.key, n: ri(1, 120) })).sort((a, b) => b.n - a.n), deaths_by: mobs.slice(0, 10).map((m) => ({ by: MON(m), n: ri(5, 60) })) }),
+    drops: () => { const R = Object.fromEntries(CAT.rarities.map((k, i) => [k, ri(10, 3000) >> i])), tot = Object.values(R).reduce((a, b) => a + b, 0);
+      return { total: tot, rarity: R, bag: { bag: tot - 60, lost: ri(5, 30), held: ri(1, 6), storage: ri(1, 8) },
+        days: days(() => ({ n: ri(200, 600), blue: ri(0, 12), orange: ri(0, 3) })), slots: CAT.slots.slice(0, 9).map((k) => ({ slot: k.replace(/\d$/, ''), n: ri(50, 400), blue: ri(0, 9), orange: ri(0, 2) })),
+        zones: CAT.zones.filter((z) => z.kind !== 'town' && z.kind !== 'pvp').map((z) => ({ zone: z.key, n: ri(10, 500), blue: ri(0, 9), orange: z.kind === 'raid' ? ri(1, 9) : 0 })),
+        sources: Object.keys(SRC).filter((k) => k !== '?').map((k) => ({ src: k, n: ri(5, 800), blue: ri(0, 9), orange: /raid|colo/.test(k) ? ri(1, 9) : 0 })),
+        wtypes: CAT.wtypes.map((k) => ({ wtype: k, n: ri(10, 200), blue: ri(0, 5), orange: ri(0, 3) })), bands: Array.from({ length: CAT.maxLevel / 5 }, (_, i) => ({ band: i * 5 + 1, n: ri(10, 300), blue: ri(0, 5), orange: i > 6 ? ri(0, 3) : 0 })),
+        cons: CAT.pouch.filter((k) => /reroll|recall/.test(k)).map((k) => ({ key: k, drops: ri(5, 50), qty: ri(5, 60), lost: 0 })), sets: [],
+        notable: Array.from({ length: 8 }, (_, i) => ({ at: ago(i * 37), name: pk(['Stormlatch Arbalest', 'Dawnpeal Greathammer', 'Wand of the Ninth Ember', 'Tidecaller Blade']), rarity: pk(['blue', 'orange']), slot: 'weapon', wtype: pk(CAT.wtypes), ilvl: ri(36, 60), src: pk(['boss', 'raid', 'colo', 'elite']), bag: i === 2 ? 'held' : i === 5 ? 'lost' : null, zone: pk(fields).key, user_id: uidm(i + 1), email: 'p' + i + '@example.com', ...hero(i) })) }; },
+    combat: () => ({ bosses: CAT.bosses.map((b) => ({ boss: b.key, champion: b.champion, kills: ri(1, 60), players: ri(1, 20), avg_secs: ri(200, 900), best_secs: ri(100, 200), avg_fight: ri(40, 200), avg_level: ri(10, 58), last: ago(ri(1, 900)) })),
+      boss_recent: CAT.bosses.slice(0, 6).map((b, i) => ({ at: ago(i * 50), boss: b.key, champion: b.champion, secs: ri(100, 900), email: 'p@example.com', ...hero(i) })),
+      deaths_zone: fields.map((z) => ({ zone: z.key, n: ri(1, 120), players: ri(1, 20), avg_level: ri(5, 58), auto: ri(0, 40), kills: ri(500, 9000) })).sort((a, b) => b.n - a.n),
+      deadliest: mobs.slice(-12).map((m) => ({ mob: m, by: MON(m), zone: pk(fields).key, n: ri(3, 60), players: ri(1, 9), avg_level: ri(36, 58), mob_level: ri(36, 60), elite: rnd() < 0.3, boss: !!D.MONSTERS[m]?.boss, auto: ri(0, 20) })).sort((a, b) => b.n - a.n),
+      deaths_band: Array.from({ length: CAT.maxLevel / 5 }, (_, i) => ({ band: i * 5 + 1, n: ri(0, 90), auto: ri(0, 20), players: ri(0, 9) })), deaths_kind: { field: ri(100, 300), dungeon: ri(50, 150), raid: ri(5, 30) }, deaths_auto: { manual: ri(100, 300), hunt: ri(20, 80), quest: ri(10, 60) },
+      raid: { pulls: ri(20, 40), kills: ri(5, 15), players: ri(3, 9), avg_secs: 640, best_secs: 410, avg_gs: 4200, avg_party: 3.4, ends: { kill: 9, wipe: 14, enrage: 3, leave: 2 } },
+      colo: { starts: ri(10, 30), kills: ri(2, 8), players: ri(2, 7), avg_secs: 900, best_secs: 610, avg_gs: 5100, chests: 4, waves: [1, 2, 3, 4, 5].map((st) => ({ stage: st, key: 'wave' + st, cleared: ri(5, 25), wipes: ri(0, 6), avg_secs: ri(60, 200) })), wipes: { dead: 9, leave: 2 } },
+      enc: ['escort', 'defend', 'survival'].map((k) => ({ type: k, starts: ri(10, 60), wins: ri(5, 40), fails: ri(0, 15), avg_t: ri(60, 240) })), enc_fail: [{ why: 'The caravan fell', n: 6 }, { why: 'You left the area', n: 3 }],
+      mirror: { start: 12, win: 7, loss: 5 }, merc_deaths: ri(0, 30),
+      pvp: { wins: ri(10, 60), deaths: ri(10, 60), matches: ri(20, 90), avg_honor: 96, brackets: CAT.brackets.map((b) => ({ bracket: b.id, matches: ri(0, 30), honor: ri(0, 3000), players: ri(0, 9) })), top: [0, 1, 2].map((i) => ({ ...hero(i), wins: ri(3, 20) })), recent: [0, 1].map((i) => ({ at: ago(i * 20), type: i ? 'death' : 'pvp', ...hero(i), data: { rival: 'Kaelthorn' } })) },
+      days: days(() => ({ kills: ri(4000, 9000), deaths: ri(50, 150), bosses: ri(5, 40) })) }),
+    progress: () => ({ enhance: Array.from({ length: CAT.enhMax }, (_, i) => { const t = ri(5, 300) >> (i >> 1); return { to: i + 1, tries: t, ok: Math.round(t * (CAT.enhChance[i] ?? 0.5)), protected: i >= 6 ? ri(0, t) : 0 }; }),
+      reroll: CAT.rarities.map((k) => ({ rarity: k, n: ri(5, 200), stones: ri(10, 600), avg_n: +(rnd() * 8 + 1).toFixed(1), maxed: ri(0, 9) })), salvage: { actions: ri(50, 200), items: ri(300, 900), shards: ri(400, 1600), players: ri(5, 30) },
+      promotions: promoPaths.map((p) => ({ ...p, n: ri(1, 15), avg_level: p.promo === 2 ? 51 : 26 })),
+      autoplay: [{ mode: 'hunt', starts: ri(100, 300), players: ri(5, 30) }, { mode: 'quest', starts: ri(50, 200), players: ri(5, 20) }], autoplay_stop: [{ reason: 'manual', n: 80 }, { reason: 'death', n: 22 }, { reason: 'zone', n: 9 }],
+      autoplay_zones: fields.slice(-6).map((z) => ({ zone: z.key, n: ri(5, 60) })),
+      sessions: { n: ri(500, 700), players: ri(20, 40), hotbar: [{ hb: '10', n: ri(300, 600), used: 6.4 }], quality: { high: 120, medium: 220, low: 80 }, touch: { 'phone / tablet': 260, mouse: 160 }, versions: vers.map((v, i) => ({ ver: v, n: 300 >> i, players: 30 >> i, last: ago(i * 300 + 2) })), held: 3 },
+      wtypes: CAT.wtypes.map((k) => ({ wtype: k, heroes: ri(1, 40) })), wtype_switch: [{ from: 'sword_shield', to: 'greataxe', n: 14 }, { from: 'bow', to: 'crossbow', n: 9 }, { from: 'staff', to: 'wand', n: 6 }],
+      gs: Array.from({ length: CAT.maxLevel / 5 }, (_, i) => ({ band: i * 5 + 1, avg_gs: (i + 1) * 420 + ri(0, 200), heroes: ri(1, 20) })),
+      misc: { respec_stats: 12, respec_skills: 9, xplock_on: 4, held: 3, raid_buys: 11, colo_buys: 6, honor_buys: 15, quests: 940, autoequips: 1200 }, mercs: [{ role: 'tank', n: 30, gold: 90000 }, { role: 'healer', n: 22, gold: 70000 }], focus: { pve: 40, pvp: 8 } }),
+    honor: () => (S.hk === 'honor'
+      ? { bracket: S.hb, period: S.hp, week: '2026-W51', caps: { honorMaxPerMatch: 150, honorMatchesPerMinute: 4, honorPerHour: 2500 },
+          rows: names.slice(0, 6).map((n, i) => { const b = CAT.brackets.find((x) => x.id === S.hb) || CAT.brackets[0]; return { rank: i + 1, char_id: 'h' + i, name: n, cls: CAT.classes[i % 4], level: ri(b.min, b.max), honor: 3000 - i * 400, matches: 40 - i * 5, title: NET.rankTitle ? NET.rankTitle(3000 - i * 400) : 'Champion', user_id: uidm(i + 1), email: n.toLowerCase() + '@example.com' }; }),
+          recent: [0, 1, 2].map((i) => ({ at: ago(i * 15), char_id: 'h' + i, name: names[i], level: 40, email: 'p@example.com', amount: 120, asked: i ? 120 : 200, match: { kills: 3 } })) }
+      : { kind: S.hk, total: 12, rows: names.map((n, i) => ({ rank: i + 1, char_id: 'h' + i, name: n, cls: CAT.classes[i % 4], level: CAT.maxLevel - i, promo: i < 4 ? 2 : 1, path: CAT.promo[CAT.classes[i % 4]][i < 4 ? 1 : 0]?.key, gs: 6000 - i * 300, raid_kills: 30 - i * 2, colo_clears: 12 - i, colo_runs: 20 - i, colo_best: 600 + i * 20, updated_at: ago(i * 45), user_id: uidm(i + 1), email: n.toLowerCase() + '@example.com' })) }),
+    mail: () => [0, 1, 2].map((i) => ({ created_at: ago(i * 60), from_name: names[i], to_name: names[i + 1], kind: 'item', note: '', item: 'Re-roll Stone', rarity: 'white', qty: 3, gold: i * 100, cod: 0, state: ['taken', 'waiting', 'returned'][i] })),
+    diag: () => [0, 1].map((i) => ({ id: i + 1, at: ago(i * 120), code: i ? 'GJBBB-7K2Q' : 'GJSRA-1A2B', email: 'p@example.com', source: 'diag-page', ver: PAGE_VER, ua: 'Mozilla/5.0', data: {} })),
+    bugs: () => [{ id: 1, status: 'open', at: ago(30), text: 'Sample bug report (offline preview).', email: 'p@example.com', context: { zone: fields[fields.length - 1]?.key, ver: PAGE_VER } }],
+    tuning: () => [], gear: () => [],
+  };
+})();
 
 // cross-links (e.g. from Drops to a player)
 app.addEventListener('click', (e) => { const a = e.target.closest('[data-goto]'); if (!a) return; e.preventDefault(); S.tab = 'players'; history.replaceState(null, '', '#players'); render(); loadTab().then(() => pick(a.dataset.goto)); });
