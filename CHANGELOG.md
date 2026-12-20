@@ -2,6 +2,19 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-20 — v0.19.7: Tighter enhancement glows, 1 m auto-hunt
+
+- **Enhancement glows reworked:** the glow now hugs the weapon, as a thin flowing shell along its outline with a few small sparks rising off it. The big fans, rings and flares are gone. Each tier keeps its colour up to +8, +9 shifts toward violet, and **+10 is a dark violet aura** on every weapon. Shields glow on the rim, boss and emblem only.
+- **1 m auto-hunt:** a new hunting radius. The hero stays on the spot and fights whatever comes to it, with no roaming and no elite hunting.
+- **Admin portal:**
+    - Live tabs refresh every 45 s.
+    - New Progression tab, and leaderboards for honor brackets 1-6, levels, gear score, raid and Colosseum.
+    - Drops show source, weapon type and level bands to 60. Deaths show monster, zone and auto-play.
+    - Version filter, and banners when the game is newer than the admin page.
+    - Content lists (zones, classes, promotions, weapon types, brackets) are read from the game itself.
+    - New telemetry for raid and Colosseum loot, held loot, rare consumables, death details and a per-session play summary. The detailed views need supabase/schema_v10.sql.
+- **Fix:** auto-play fights back monsters attacking from range (up to the hunt radius, at least 15 m). Before, it only reacted to attackers within about 5 m, so a ranged monster could shoot it unanswered.
+
 ## 2026-12-19 — v0.19.6: Fixes
 
 - **Raid and Colosseum loot is never lost:** if your bag and storage are both full, the item is held and handed to you as soon as a bag slot frees up.
@@ -51,7 +64,7 @@ Newest first. Each entry lists what changed for players; technical notes are ind
     - Defend, survival and escort encounters complete. Wave monsters used to drop aggro or ignore hits, and auto-quest stood idle beside them.
     - Restocking potions and selling now use the nearest merchant instead of walking back to Thornwick.
     - "Kill any monster" bounties no longer camp at a champion's spawn.
-- **PvP brackets for Lv36+ fixed:** Lv36-45 and Lv46-60 heroes are matched, ranked and paid honor in their own brackets (they were treated as Lv26-35).
+- **PvP brackets for Lv36+ fixed:** Lv36-47 and Lv48-60 heroes are matched, ranked and paid honor in their own brackets (they were treated as Lv26-35).
 - **Companions and Bane level up with you** during a contract.
 - Fixes: quest items could be sold for 0g; the travel fee was taken even when travel was refused; the raid death screen said "Return to Thornwick"; Vyrnax and Warfront labels on the world map; the story-cap banner at Lv45; old or partial saves could fail to load; skills that no longer exist kept their points (now refunded); "Re-roll stats" on items with no stats; the Colosseum HUD covered the menu on phones; overlapping zone names on the landscape world map.
 

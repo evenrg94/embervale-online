@@ -611,18 +611,19 @@ function bossKilled(e) {
   if (!BOT.on) openPanel('loot');
   G.after(25, () => removeEnt(e));
 }
-function grant(it) {
+function grant(it, src = 'colo') { // telemetry: 'drop' with src + where it went (bag / storage / held)
+  const ev = (bag) => I.track?.('drop', { rarity: it.rarity, slot: it.slot, ...(it.slot === 'weapon' ? { wtype: it.wtype } : {}), name: it.name, set: it.jset || it.set, jewel: !!it.unique, lvl: it.lvl, zone: G.s?.zone, src, ...(bag ? { bag } : {}) });
   if (!it) return false;
-  if (G.addItem(it)) { G.log(`Looted <b style="color:${it.rarity === 'orange' ? '#ff9a3a' : '#7ad86a'}">${it.name}</b>`); I.pillar(G.p.pos, 0x7ae8ff); return true; }
-  if ((G.s.storage || []).some((x, i) => { if (!x) { G.s.storage[i] = it; G.log(`<b>${it.name}</b> was sent to your storage (bag full)`); return true; } return false; })) return false;
-  G.holdLoot?.(it); // bag and storage both full: held until a slot frees (was lost)
+  if (G.addItem(it)) { G.log(`Looted <b style="color:${it.rarity === 'orange' ? '#ff9a3a' : '#7ad86a'}">${it.name}</b>`); I.pillar(G.p.pos, 0x7ae8ff); ev(); return true; }
+  if ((G.s.storage || []).some((x, i) => { if (!x) { G.s.storage[i] = it; G.log(`<b>${it.name}</b> was sent to your storage (bag full)`); return true; } return false; })) { ev('storage'); return false; }
+  ev('held'); G.holdLoot?.(it); // bag and storage both full: held until a slot frees (was lost)
   return false;
 }
 function waveLoot() { // every wave pays a little, every run
   const X = ensure(), s = G.s, gold = Math.round((1500 + 60 * s.level) * (I.knob?.('goldMult') ?? 1));
   s.gold += gold; X.marks += 1; X.waves++;
   if (s.level < D.LEVEL_CAP && !s.xpLocked) G.gainXp(Math.round(D.xpToNext(s.level) * 0.03), true);
-  let item = null; if (Math.random() < 0.15 * K.lootMult()) { item = genItem({ slot: pick(['helmet', 'top', 'pants', 'boots', 'weapon']), rarity: 'green', lvl: Math.min(D.LEVEL_CAP, 59), cls: s.cls }); grant(item); }
+  let item = null; if (Math.random() < 0.15 * K.lootMult()) { item = genItem({ slot: pick(['helmet', 'top', 'pants', 'boots', 'weapon']), rarity: 'green', lvl: Math.min(D.LEVEL_CAP, 59), cls: s.cls }); grant(item, 'colo_wave'); }
   G.log(`🏛️ Wave reward: 🪙 ${gold} · 🎖️ 1 Arena Mark${item ? ` · <b>${item.name}</b>` : ''}`);
   S.lastWaveLoot = { gold, marks: 1, item: item?.name || null };
 }

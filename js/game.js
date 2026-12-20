@@ -60,7 +60,7 @@ function sweepPouch(s) {
 }
 G.sweepPouch = (s = G.s) => sweepPouch(s);
 // owner (12-19): loot that finds the bag AND storage full is held (hero.overflow) and handed over as soon as a bag slot frees up
-G.holdLoot = (it) => { const s = G.s; (s.overflow ||= []).push(it); G.toast(`Bag and storage are full: <b>${itemName(it)}</b> is held for you. Free a bag slot to receive it.`, true); };
+G.holdLoot = (it) => { const s = G.s; (s.overflow ||= []).push(it); track('held', { name: itemName(it), rarity: it.rarity, n: s.overflow.length }); G.toast(`Bag and storage are full: <b>${itemName(it)}</b> is held for you. Free a bag slot to receive it.`, true); };
 function deliverOverflow() {
   const s = G.s; if (!s?.overflow?.length) return;
   while (s.overflow.length && s.bag.some((x) => !x)) { const it = s.overflow.shift(); if (!G.addItem(it)) { s.overflow.unshift(it); break; } G.toast(`Received held loot: <b>${itemName(it)}</b>`); UI.bagChanged?.(); }
@@ -83,6 +83,7 @@ G.saveNow = () => {
   s.hp = Math.round(G.p.hp); s.mp = Math.round(G.p.mp);
   if (D.ZONES[s.zone]?.kind !== 'dungeon') s.pos = [+G.p.pos.x.toFixed(1), +G.p.pos.z.toFixed(1)];
   s.savedAt = Date.now();
+  try { const gs = G.gearScore?.(s); if (gs > 0) s.gs = Math.round(gs); } catch {} // admin gear-score leaderboard
   const i = G.store.chars.findIndex((c) => c.id === s.id);
   if (i >= 0) G.store.chars[i] = s; else G.store.chars.push(s);
   G.writeStore();
@@ -1418,14 +1419,19 @@ function dropGear(lvl, rarity, slot) {
   const it = genItem({ slot, rarity, lvl: clamp(lvl + randi(-1, 0), 1, D.LEVEL_CAP), cls });
   giveLoot(it);
 }
+// telemetry: where a drop came from (admin Drops tab: by source)
+const lootSrcTag = (src) => (!src ? undefined : src.raid ? 'raid' : src.boss ? 'boss' : src.def?.champion ? 'champion' : src.def?.elite ? 'elite' : 'mob');
+const TRACK_CONS = new Set(['reroll', 'recall', 'recall2']); // rare consumable drops worth tracking (not potions / shards)
 function giveLoot(it, src = lootSrc) {
-  if (G.addItem(it)) {
+  const ok = G.addItem(it);
+  if (ok) {
     const c = it.type === 'gear' ? (it.unique && it.rarity === 'green' ? '#ffd86a' : D.RARITY[it.rarity].color) : '#e6e1d6'; // green uniques: gold name
     G.log(`Looted <b style="color:${c}">${itemIconHtml(it, itemIcon(it), 'gi')} ${itemName(it)}</b>${it.qty > 1 ? ' ×' + it.qty : ''}`);
     if (it.rarity === 'blue' || it.rarity === 'orange' || (it.unique && it.rarity === 'green')) { const col = it.unique && it.rarity === 'green' ? '#ffd86a' : D.RARITY[it.rarity].color; G.toast(`<span style="color:${col}">★ ${itemName(it)} ★</span>`, true); pillar(G.p.pos, parseInt(col.slice(1), 16)); }
-    if (it.type === 'gear') track('drop', { rarity: it.rarity, slot: it.slot, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it) } : {}), name: itemName(it), set: it.set, jewel: !!it.unique, boss: src?.boss ? src.key : undefined, lvl: it.lvl, zone: G.s.zone });
-    UI.bagChanged();
   }
+  if (it.type === 'gear') track('drop', { rarity: it.rarity, slot: it.slot, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it) } : {}), name: itemName(it), set: it.set || it.jset, jewel: !!it.unique, boss: src?.boss ? src.key : undefined, src: lootSrcTag(src), dung: G.Z?.kind === 'dungeon' || undefined, lvl: it.lvl, zone: G.s.zone, bag: ok ? undefined : 'lost' });
+  else if (it.type === 'cons' && TRACK_CONS.has(it.key)) track('loot_cons', { key: it.key, qty: it.qty || 1, src: lootSrcTag(src), lvl: src?.lvl, bag: ok ? undefined : 'lost' });
+  if (ok) UI.bagChanged();
 }
 let lootSrc = null; // the monster whose loot is being rolled (telemetry)
 // bracket (1-4) whose dungeon/elite jewelry drops in this zone (D.DROP_SETS src), null if none
@@ -1560,7 +1566,7 @@ function playerDie(src) {
     s.xp -= lost;
     if (lost) msg += ` You lost ${lost.toLocaleString()} XP.`;
   }
-  track('death', { by: src?.name, pvp: !!G.Z.pvp, zone: s.zone, lvl: s.level });
+  track('death', { by: src?.name, mob: src?.key, mlvl: src?.lvl, elite: src?.def?.elite ? 1 : undefined, champ: src?.def?.champion ? 1 : undefined, boss: src?.boss ? 1 : undefined, pvp: !!G.Z.pvp, zone: s.zone, lvl: s.level, kind: G.Z.kind, exp: G.Z.exp ? 1 : undefined, auto: AP?.mode || undefined, enc: ENC?.o?.t || undefined, trial: trial || undefined }); // admin Combat: deaths by zone / monster / auto-play
   if (src?.kind === 'rival') track('pvp', { won: false, rival: src.name, lvl: s.level });
   if (G.Z.pvp && PVPM) { PVPM.deaths++; endMatch('death'); }
   $('deathMsg').textContent = msg;
@@ -2682,7 +2688,7 @@ function apPickTarget(filler) { // filler (owner 12-19): quest hunt area has no 
       if (!focus && !dBoss && (e.boss || e.def.elite || e.lvl > lv + 3)) continue;
       if (focus && e.lvl > lv + 5 && !e.boss) continue;
       if (Math.hypot(e.pos.x - A.x, e.pos.z - A.z) > R) continue;
-    } else if (dist2(e.pos, p.pos) > R) continue;
+    } else if (dist2(e.pos, p.pos) > Math.max(R, 15) ** 2) continue; // attackers: fight back within the radius (min 15 m) — was squared distance vs R, i.e. ~5 m
     const sc = dist2(e.pos, p.pos) + Math.max(0, 2 - G.clearanceAt(e.pos.x, e.pos.z)) * 8 /* monsters hugging walls/props last */
       + (AP.dungeon ? Math.abs(roomOf(e.pos.x, e.pos.z) - roomOf(p.pos.x, p.pos.z)) * 25 : 0) /* dungeons: same room first, then the next rooms */
       + (AP.dungeon && e.boss && !attacking && !F?.has(e.key) ? 1e6 : 0) - (attacking ? 1000 : 0) - (F?.has(e.key) || encM ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
@@ -2752,7 +2758,7 @@ function updateAutoPlay(dt) {
     if (Math.hypot(p.pos.x - R0.x, p.pos.z - R0.z) < 2.5) { stopAutoPlay('nopots', 'Auto-play stopped: out of healing potions.'); return false; }
     return apMoveTo(R0, dt);
   }
-  if (!quest && !AP.dungeon && G.settings.autoElite !== false) eliteRoam(dt);
+  if (!quest && !AP.dungeon && G.settings.autoElite !== false && !(G.settings.autoRadius <= 1)) eliteRoam(dt); // owner (12-20): 1 m radius = stay put
   const A = AP.anchor, dA = Math.hypot(p.pos.x - A.x, p.pos.z - A.z);
   // target
   AP.think -= dt;
@@ -3612,6 +3618,8 @@ G.startGame = (s) => {
   UI.initHud();
   G.bindMountButton?.(); G.bindSkillButtons?.();
   G.running = true;
+  // telemetry: one 'play' per session (admin Progress tab: hotbar, promotions, weapon types, settings; every event also carries VERSION)
+  try { track('play', { hb: HOTBAR_N, hbUsed: (s.hotbar || []).filter(Boolean).length, promo: s.promo || 0, path: s.promoPath2 || s.promoPath || undefined, wtype: s.equip?.weapon ? wtypeOf(s.equip.weapon, s.cls) : undefined, gs: Math.round(G.gearScore?.() || 0), cap: D.LEVEL_CAP, held: s.overflow?.length || undefined, q: G.settings.quality, ae: G.settings.autoEquip !== false, touch: !!matchMedia?.('(pointer:coarse)').matches, scr: `${innerWidth}x${innerHeight}` }); } catch {}
   if (!s.quests.done.m1 && !s.quests.active.m1) G.after(1.5, () => G.toast('Elder Maren has a task for you. Look for the <b style="color:#ffd54f">!</b>'));
 };
 G.quitToTitle = () => { G.cancelAutoWalk(); AP = null; G.saveNow(); G.running = false; clearZone(); if (G.p?.mesh) scene.remove(G.p.mesh); G.p = null; G.s = null; $('hud').classList.add('hidden'); UI.closePanel(); UI.showTitle(); };

@@ -499,11 +499,12 @@ function endFight(why) {
 
 // ---------- loot ----------
 const ensureRaid = () => (G.s.raid ||= { embers: 0, kills: 0, mounts: [], killedAt: null, first: null });
-function grant(it) {
+function grant(it, src = 'raid') { // telemetry: 'drop' with src + where it went (bag / storage / held)
+  const ev = (bag) => I.track?.('drop', { rarity: it.rarity, slot: it.slot, ...(it.slot === 'weapon' ? { wtype: it.wtype } : {}), name: it.name, set: it.jset || it.set, jewel: !!it.unique, lvl: it.lvl, zone: G.s?.zone, src, ...(bag ? { bag } : {}) });
   if (!it) return false;
-  if (G.addItem(it)) { const c = it.rarity === 'blue' ? '#4fa3ff' : '#e6e1d6'; G.log(`Looted <b style="color:${c}">${it.name}</b>`); I.pillar(G.p.pos, 0xff8a2a); return true; }
-  if ((G.s.storage || []).some((x, i) => { if (!x) { G.s.storage[i] = it; G.log(`<b>${it.name}</b> was sent to your storage (bag full)`); return true; } return false; })) return false;
-  G.holdLoot?.(it); // bag and storage both full: held until a slot frees (was lost)
+  if (G.addItem(it)) { const c = it.rarity === 'blue' ? '#4fa3ff' : '#e6e1d6'; G.log(`Looted <b style="color:${c}">${it.name}</b>`); I.pillar(G.p.pos, 0xff8a2a); ev(); return true; }
+  if ((G.s.storage || []).some((x, i) => { if (!x) { G.s.storage[i] = it; G.log(`<b>${it.name}</b> was sent to your storage (bag full)`); return true; } return false; })) { ev('storage'); return false; }
+  ev('held'); G.holdLoot?.(it); // bag and storage both full: held until a slot frees (was lost)
   return false;
 }
 export function eligibility(u = G.p) {
