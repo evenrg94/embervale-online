@@ -532,11 +532,14 @@ export const CONSUMABLES = {
   shard: { name: 'Forge Shard', icon: '🔶', price: 0, sell: 6, mat: true, desc: 'Used by the Blacksmith to enhance gear.' },
   reroll: { name: 'Re-roll Stone', icon: '🔷', price: 0, sell: 0, mat: true, desc: 'Re-rolls the primary stats of a piece of gear (new stats, same count). Each item can be re-rolled up to 10 times. From elites, dungeon bosses and Vyrnax.' },
   recall: { name: 'Hearthstone Scroll', icon: '📜', price: 25, lvl: 1, recall: true, desc: 'Return to Thornwick.' },
+  recall2: { name: 'Solspire Return Scroll', icon: '📜', price: 60, lvl: 36, recall: 'solspire', color: '#ffd86a', desc: 'Return to Solspire, the expansion town. Works once you have reached Solspire.' },
 };
 
-// Pouch (owner 12-18): potions, Forge Shards and Re-roll Stones live in the pouch (hero.pouch = {key: qty}) and take no bag space.
-export const POUCH_KEYS = ['hp1', 'hp2', 'hp3', 'hp4', 'mp1', 'mp2', 'mp3', 'mp4', 'shard', 'reroll'];
+// Pouch (owner 12-18): potions, Forge Shards, Re-roll Stones and return scrolls live in the pouch (hero.pouch = {key: qty}) and take no bag space.
+export const POUCH_KEYS = ['hp1', 'hp2', 'hp3', 'hp4', 'mp1', 'mp2', 'mp3', 'mp4', 'shard', 'reroll', 'recall', 'recall2']; // + return scrolls (owner 12-19)
 export const inPouch = (key) => POUCH_KEYS.includes(key);
+export const POTION_CAP = 999; // owner (12-19): max of each potion in the pouch (shards/re-roll stones uncapped)
+export const isPotion = (key) => /^(hp|mp)\d$/.test(key);
 
 // Quest items (go in bag, no value)
 export const QUEST_ITEMS = {
@@ -706,7 +709,7 @@ export const ZONES = {
     perRoom: 5, boss: { key: 'hollowfrost', lvl: 37, room: 5 }, setTier: 2,
   },
   warfront: {
-    name: 'The Warfront', kind: 'pvp', size: 200, lvl: '1–35 (brackets)', pvp: true,
+    name: 'The Warfront', kind: 'pvp', size: 200, lvl: '1–60 (brackets)', pvp: true,
     sky: 0xb08a6a, fog: 0x9a7a62, ground: [0x7a6a4a, 0x8e7a52, 0x5e4e3a], seed: 77,
     spawn: [0, 76],
     portals: [{ to: 'town', x: 0, z: 86, label: 'Thornwick Village' }],
@@ -1008,10 +1011,12 @@ ZONE_MAP_POS['caldera'] = [0.6, 0.22];
 JEWEL_SETS.wyrmforged = { name: 'Wyrmforged', pieces: ['helmet', 'top', 'pants', 'boots'], size: 4, bonus: { 2: { hpPct: 8, dr: 3 }, 4: { dmgPct: 12, crit: 4 } }, raid: true, skill: 'Wyrmfire (4): critical hits erupt in wyrmfire around the target (every 6 s)' };
 JEWEL_SETS.hoard = { name: "Vyrnax's Hoard", pieces: ['necklace', 'earring', 'ring', 'ring'], size: 4, bonus: { 2: { crit: 5, critDmg: 16 }, 4: { dmgPct: 12, dr: 5 } }, raid: true };
 // ---------- Level 60 expansion content (Chapter 5+): zones/mobs/NPCs live in data60.js ----------
+const ZONES_PRE_EXP = new Set(Object.keys(ZONES)); // owner (12-19): zones added by the expansion (Ch5-7) are flagged exp: true
 installLv60({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
 installC6({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
 installPromo2({ ZONES, NPCS, QUESTS, QUEST_ITEMS, qx });
 installC7({ ZONES, MONSTERS, NPCS, BOSS_UNIQUES, UNIQUE_WEAPONS, ZONE_MAP_POS, QUESTS, QUEST_ITEMS, CHAPTERS, SETS, qx });
+for (const k of Object.keys(ZONES)) if (!ZONES_PRE_EXP.has(k) && !ZONES[k].promo && ZONES[k].kind !== 'arena') ZONES[k].exp = true;
 installEnc({ QUESTS, qx });
 // world map with the Lv60 lands: the original continent fills the left ~60%, the Sunward Reaches (Ch5-7) the east
 { const NEW = { solspire: [0.71, 0.36], stormbreak: [0.73, 0.6], thornwild: [0.84, 0.72], bastion: [0.95, 0.86], glasswind: [0.84, 0.46], observatory: [0.95, 0.56], starfall: [0.9, 0.26], voidscar: [0.74, 0.12], ashthrone: [0.9, 0.06] };

@@ -82,6 +82,23 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0f0a07;border:1px sol
 .rar{font-weight:800}
 .knob{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line2)}
 .knob input{max-width:130px}
+.ktools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 8px}.ktools input{flex:1 1 220px;width:auto}
+@media(max-width:520px){.ktools input{flex-basis:100%}.ktools button{flex:1}}
+details.kcat{border:1px solid var(--line2);border-radius:10px;background:var(--card2);margin:8px 0}
+details.kcat>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:10px 12px;font:600 15px Cinzel,Georgia,serif;color:var(--gold2);letter-spacing:.02em;min-height:44px}
+details.kcat>summary::-webkit-details-marker{display:none}
+details.kcat>summary::before{content:'▸';color:var(--gold);font-size:13px;transition:transform .15s;display:inline-block;width:10px}
+details.kcat[open]>summary::before{transform:rotate(90deg)}
+details.kcat>summary:focus-visible{outline:2px solid var(--gold2);outline-offset:-2px;border-radius:10px}
+.kcount{margin-left:auto;font:800 12px "Nunito Sans",system-ui,sans-serif;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:1px 9px}
+.kbody{padding:0 12px 4px}.kbody>.knob:last-child{border-bottom:0}
+.kmain{position:relative;min-width:0}
+button.kinfo{min-height:24px;width:24px;padding:0;border-radius:50%;font:700 14px/1 system-ui,sans-serif;color:var(--gold2);background:#2a1d12;border:1px solid var(--line);box-shadow:none;vertical-align:1px;margin:0 2px}
+button.kinfo[aria-expanded=true]{background:var(--gold);color:#2a1608;border-color:var(--gold2)}
+.khelp{display:none;margin:6px 0 2px;padding:8px 10px;border-radius:9px;background:#0f0a07;border:1px solid var(--gold);font-size:13px;line-height:1.4}
+.khelp div+div{margin-top:3px}.khelp .up{color:var(--good)}.khelp .dn{color:var(--warn)}
+.khelp.on{display:block}
+@media(hover:hover){.kmain:hover .khelp:not(.on){display:block;position:absolute;left:0;top:100%;z-index:6;width:min(440px,92vw);margin-top:2px;box-shadow:0 8px 22px #000c}}
 input.gch{outline:2px solid var(--gold2);outline-offset:-1px}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--soft)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
@@ -110,14 +127,16 @@ const MON = (k) => D.MONSTERS?.[k]?.name || k || '–';
 const RAR = (k) => D.RARITY?.[k] || { name: k, color: '#e6e1d6' };
 const SLOT = (k) => D.SLOT_NAMES?.[k] || (k ? k[0].toUpperCase() + k.slice(1) : '–');
 
+// ?offline=1: read-only preview of the Tuning tab from KNOWN_KNOBS (no server calls, Save disabled). Used by tests.
+const OFFLINE = new URLSearchParams(location.search).get('offline') === '1';
 let sb;
-try {
+if (!OFFLINE) try {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   sb = createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
 } catch (e) { app.innerHTML = `<div class="card login"><h2>Can't reach Supabase</h2><p class="soft">${esc(e.message || e)}</p></div>`; throw e; }
 
 const S = { me: null, tab: (location.hash.slice(1) || 'players'), days: 7, q: '', anon: false, players: null, sel: null, P: null, hist: null, histChar: null, temp: '', pmsg: null,
-  stats: null, drops: null, combat: null, honor: null, hb: 1, hp: 'week', hmsg: null, bugs: null, bugF: 'open', bugSel: null, knobs: null, kmsg: null, gd: {}, gcls: 'fighter', gwt: 'sword_shield', gmsg: null, err: '' };
+  stats: null, drops: null, combat: null, honor: null, hb: 1, hp: 'week', hmsg: null, bugs: null, bugF: 'open', bugSel: null, knobs: null, kmsg: null, gd: {}, gcls: 'fighter', gwt: 'sword_shield', gmsg: null, err: '', kq: '', kopen: new Set() };
 let I = {}, DG = {};
 try { DG = await import('./js/diag.js'); } catch (e) { console.warn('diag.js not loaded', e); }
 try { I = await import('./js/items.js'); } catch (e) { console.warn('items.js not loaded', e); }
@@ -238,24 +257,153 @@ const KNOWN_KNOBS = {
   rerollElite: ['Re-roll Stone: elite chance', 'Chance per elite kill to drop a Re-roll Stone (0.02 = 2%).', 0, 1, 0.005, 0.02],
   rerollBoss: ['Re-roll Stone: dungeon boss chance', 'Chance per dungeon boss kill (0.25 = 25%).', 0, 1, 0.01, 0.25],
   rerollRaid: ['Re-roll Stone: Vyrnax 2nd stone', 'Vyrnax always drops 1; this is the chance of a 2nd (0.5 = 50%).', 0, 1, 0.05, 0.5],
-  rerollCostWhite: ['Re-roll cost: white', 'Stones per re-roll.', 1, 20, 1], rerollCostGreen: ['Re-roll cost: green', '', 1, 20, 1], rerollCostUnique: ['Re-roll cost: green unique', '', 1, 20, 1],
-  rerollCostBlue: ['Re-roll cost: blue', '', 1, 20, 1], rerollCostOrange: ['Re-roll cost: orange', '', 1, 20, 1],
+  rerollCostWhite: ['Re-roll cost: white', 'Re-roll Stones per re-roll of a white item.', 1, 20, 1, 1], rerollCostGreen: ['Re-roll cost: green', 'Re-roll Stones per re-roll of a green item.', 1, 20, 1, 1], rerollCostUnique: ['Re-roll cost: green unique', 'Re-roll Stones per re-roll of a green unique.', 1, 20, 1, 2],
+  rerollCostBlue: ['Re-roll cost: blue', 'Re-roll Stones per re-roll of a blue item.', 1, 20, 1, 3], rerollCostOrange: ['Re-roll cost: orange', 'Re-roll Stones per re-roll of an orange item.', 1, 20, 1, 5],
   hardFrom: ['Harder zones: from level', 'Mobs above this level get the extra HP/damage below.', 1, 60, 1, 35],
   hardHp: ['Harder zones: HP per level', 'Extra mob HP per level above the start (0.03 = +3% per level; Lv60 = +75%).', 0, 0.2, 0.005, 0.03],
   hardDmg: ['Harder zones: damage per level', 'Extra mob damage per level above the start (0.02 = +2% per level; Lv60 = +50%).', 0, 0.2, 0.005, 0.02],
   hardDung: ['Harder zones: dungeon extra', 'Dungeons above the start get this much more on top (0.1 = +10%).', 0, 1, 0.05, 0.1],
   baneDmgMult: ['Bane: damage', 'Multiplier on Bane the mercenary\'s attack and spell power.', 0, 2, 0.05, 0.65],
   baneHpMult: ['Bane: HP', 'Multiplier on Bane the mercenary\'s HP.', 0, 2, 0.05, 0.8],
+  expHp: ['Expansion zones: monster HP ×', 'HP multiplier for every monster in the Ch5-7 zones and dungeons (on top of the per-level ramp).', 0.25, 5, 0.05, 2],
+  expDmg: ['Expansion zones: monster damage ×', 'Damage multiplier for every monster in the Ch5-7 zones and dungeons (on top of the per-level ramp).', 0.25, 5, 0.05, 1],
+  expDef: ['Expansion zones: monster armor ×', 'Armor multiplier for every monster in the Ch5-7 zones and dungeons: more armor = heroes deal less damage per hit.', 0.25, 5, 0.05, 1.5],
+  autoChampLv: ['Auto-hunt: champion level margin', 'Auto-hunt takes on a world champion up to this many levels above the hero (needs 3+ HP potions).', 0, 10, 1, 1],
   rerollMax: ['Re-rolls per item', 'How many times one piece of gear can be re-rolled.', 1, 100, 1, 10],
   xpMult: ['XP multiplier', 'All XP gained. 1 = normal, 2 = double XP event.', 0, 10, 0.05],
   goldMult: ['Gold multiplier', 'Gold from monsters, quests and sales.', 0, 10, 0.05],
   dropMult: ['Drop multiplier', 'Item drop chances (gear, set pieces, boss jewels).', 0, 10, 0.05],
   bossRespawnMult: ['Boss respawn multiplier', 'Boss respawn timers. 0.5 = bosses return twice as fast.', 0.1, 5, 0.05, 1],
-  enhProtectMult: ['Enhance protection cost', 'Gold to protect a +7 and up strike from dropping a level, as a multiple of the strike\'s gold cost.', 0, 20, 0.25],
+  enhProtectMult: ['Enhance protection cost', 'Gold to protect a +7 and up strike from dropping a level, as a multiple of the strike\'s gold cost.', 0, 20, 0.25, 3],
   salvageMult: ['Salvage multiplier', 'Forge Shards from salvaging gear. 1 = normal, 2 = double.', 0, 10, 0.05],
-  honorMaxPerMatch: ['Honor per match (cap)', 'Most leaderboard honor one Warfront match can award.', 1, 5000, 1],
-  honorMatchesPerMinute: ['Honor submissions per minute', 'More per account per minute are refused.', 1, 60, 1],
-  honorPerHour: ['Honor per hour (cap)', 'Most leaderboard honor an account can earn per hour.', 1, 100000, 10],
+  honorMaxPerMatch: ['Honor per match (cap)', 'Most leaderboard honor one Warfront match can award.', 1, 5000, 1, 150],
+  honorMatchesPerMinute: ['Honor submissions per minute', 'More per account per minute are refused.', 1, 60, 1, 4],
+  honorPerHour: ['Honor per hour (cap)', 'Most leaderboard honor an account can earn per hour.', 1, 100000, 10, 2500],
+};
+// Tuning sections. To file a new knob: add `key: 'section'` to KNOB_CAT (or rely on a prefix rule). Unknown keys land in Other.
+const KNOB_CATS = [
+  ['economy', 'Economy & Gold', '💰'], ['xp', 'Experience & Leveling', '📈'], ['loot', 'Loot & Drops', '🎁'],
+  ['gear', 'Gear, Enhancement & Re-rolls', '⚒️'], ['monsters', 'Monsters & Difficulty', '👹'], ['bosses', 'Bosses, Champions & Respawns', '💀'],
+  ['raid', 'Raid: Emberwyrm Vyrnax', '🐉'], ['colo', 'Sunken Colosseum', '🏟️'], ['pvp', 'PvP & Honor', '⚔️'],
+  ['comp', 'Companions & Mercenaries', '🤝'], ['auto', 'Auto-play', '🤖'], ['misc', 'Mail & Misc', '✉️'], ['other', 'Other / uncategorized', '❔'],
+];
+const KNOB_CAT = {
+  goldMult: 'economy', statResetMult: 'economy', skillResetMult: 'economy',
+  xpMult: 'xp', levelCap: 'xp', xpPace35: 'xp',
+  dropMult: 'loot', ultraMult: 'loot', rerollElite: 'loot', rerollBoss: 'loot', rerollRaid: 'loot',
+  rerollMax: 'gear', enhProtectMult: 'gear', salvageMult: 'gear',
+  bossRespawnMult: 'bosses', raidLootMult: 'raid', raidLootWeapon: 'raid',
+};
+const KNOB_CAT_RULES = [
+  [/^(gt|wr|wt|am|nw|ar|bw|bf|bp|eg)_/, 'gear'], [/^rerollCost/, 'gear'], [/^(hard|exp)[A-Z]/, 'monsters'], [/^promo2/, 'bosses'],
+  [/^raid/, 'raid'], [/^colo/, 'colo'], [/^(pvp|honor|warfront)/, 'pvp'], [/^(comp|bane)/, 'comp'], [/^auto/, 'auto'], [/^mail/, 'misc'],
+];
+const knobCat = (k) => KNOB_CAT[k] || KNOB_CAT_RULES.find(([re]) => re.test(k))?.[1] || 'other';
+// Hover / ⓘ help: [what players notice when you raise it, ... when you lower it]
+const KNOB_HELP = {
+  // economy
+  goldMult: ['More gold from monsters, quests and selling: players get rich faster.', 'Less gold everywhere: things feel more expensive.'],
+  statResetMult: ['Resetting stat points costs more gold (price grows with level²).', 'Cheaper stat resets. 0 = free.'],
+  skillResetMult: ['Resetting skills costs more gold (price grows with level²).', 'Cheaper skill resets. 0 = free.'],
+  // xp
+  xpMult: ['Every XP gain is bigger: faster leveling (2 = double XP event).', 'Slower leveling everywhere. 0 = no XP at all.'],
+  levelCap: ['Heroes can keep leveling higher. Only raise it when that chapter\'s content is live.', 'Heroes stop leveling sooner. Don\'t go below what players already have.'],
+  xpPace35: ['Levels after 35 shrink less (above 1 they get longer): a slower road to Lv60.', 'Each level after 35 gets quicker than the last: a faster road to Lv60.'],
+  // loot
+  dropMult: ['More gear, set pieces, boss jewels and Re-roll Stones drop.', 'Fewer drops: loot feels rarer.'],
+  ultraMult: ['The ultra-rare blue weapon from Lv18+ monsters drops more often.', 'It drops less often. 0 = never.'],
+  rerollElite: ['Elites drop Re-roll Stones more often.', 'Fewer stones from elites. 0 = none.'],
+  rerollBoss: ['Dungeon bosses drop Re-roll Stones more often.', 'Fewer stones from dungeon bosses.'],
+  rerollRaid: ['Vyrnax more often drops a 2nd Re-roll Stone (he always drops 1).', 'The 2nd stone is rarer. 0 = always just 1.'],
+  // gear
+  rerollMax: ['Each item can be re-rolled more times before it locks.', 'Fewer re-rolls per item: perfect rolls are harder to chase.'],
+  rerollCostWhite: ['Re-rolling a white item needs more stones.', 'Cheaper re-rolls of white items (min 1).'],
+  rerollCostGreen: ['Re-rolling a green item needs more stones.', 'Cheaper re-rolls of green items (min 1).'],
+  rerollCostUnique: ['Re-rolling a green unique needs more stones.', 'Cheaper re-rolls of green uniques (min 1).'],
+  rerollCostBlue: ['Re-rolling a blue item needs more stones.', 'Cheaper re-rolls of blue items (min 1).'],
+  rerollCostOrange: ['Re-rolling an orange item needs more stones.', 'Cheaper re-rolls of orange items (min 1).'],
+  enhProtectMult: ['Protecting a +7 and up strike from losing a level costs more gold.', 'Cheaper protection: safer enhancing. 0 = free.'],
+  salvageMult: ['Salvaging gear gives more Forge Shards: enhancing gets cheaper.', 'Fewer shards from salvage.'],
+  // monsters
+  hardFrom: ['The extra toughness starts at a higher monster level: fewer zones are affected (easier).', 'It starts at a lower level: more zones get the extra HP/damage (harder).'],
+  hardHp: ['Monsters above the start level gain more HP per level: longer fights in high zones.', 'They gain less HP per level: faster kills. 0 = no extra.'],
+  hardDmg: ['Monsters above the start level hit harder per level: more deaths in high zones.', 'They hit softer per level. 0 = no extra.'],
+  hardDung: ['Dungeons above the start level get even tougher on top (HP and damage).', 'Those dungeons are no tougher than the fields. 0 = no extra.'],
+  expHp: ['Every monster in the expansion zones and dungeons (Ch5-7) has more HP: slower kills.', 'Ch5-7 monsters die faster. 1 = no expansion bonus (2 = twice as tough).'],
+  expDmg: ['Every monster in the expansion zones and dungeons (Ch5-7) hits harder: more deaths.', 'Ch5-7 monsters hit softer. 1 = no expansion bonus (was 2 = twice as hard).'],
+  expDef: ['Ch5-7 monsters soak more of each hit: fights there take longer (1.5 = +50% armor, about 9% less damage taken at Lv45).', 'Ch5-7 monsters take more damage per hit: faster kills. 1 = no expansion armor bonus.'],
+  // bosses
+  bossRespawnMult: ['Dungeon bosses and world champions take longer to come back.', 'They come back faster (0.5 = twice as fast): more boss farming.'],
+  promo2CloneHp: ['The promotion trial\'s mirror copy of the hero has more HP: harder trial.', 'The mirror copy has less HP: easier trial.'],
+  promo2CloneDmg: ['The mirror copy hits harder.', 'The mirror copy hits softer.'],
+  promo2CloneSkill: ['The mirror copy\'s skills hit harder.', 'Its skills hit softer.'],
+  promo2ClonePotCd: ['The mirror copy drinks its potion less often: easier.', 'It heals itself more often: harder.'],
+  promo2MirrorCd: ['After losing, players wait longer before trying the mirror again.', 'Shorter wait between attempts.'],
+  // raid
+  raidHpMult: ['Vyrnax has more HP: longer fights that need better gear or more damage.', 'Vyrnax dies faster: an easier raid.'],
+  raidDmgMult: ['All of Vyrnax\'s hits land harder: more wipes, healers work harder.', 'His hits hurt less: easier to survive.'],
+  raidDefMult: ['Vyrnax blocks more of each hit: player damage numbers drop and the fight drags.', 'Player hits land fuller: a faster kill.'],
+  raidMagicMult: ['Breath, meteors and pylon pulses hit harder (Resist matters more).', 'Those magic attacks hurt less.'],
+  raidEnrageMin: ['More time before the hard enrage wipes the raid: weaker groups can still win.', 'Tighter timer: groups must deal damage faster or wipe.'],
+  raidHpPerMember: ['Each extra companion/player adds more boss HP: big groups gain less.', 'Extra members add less HP: groups find it easier.'],
+  raidRespawnH: ['Vyrnax wakes less often: fewer kills and less raid loot per week.', 'He wakes sooner: more attempts and loot.'],
+  raidWarnMin: ['The "Vyrnax is waking" warning shows earlier.', 'The warning shows later. 0 = no warning.'],
+  raidPotCd: ['Potions usable less often in the caldera: mistakes are harder to heal through.', 'Potions usable more often: easier to survive.'],
+  raidRecGsPct: ['The portal recommends a higher gear score (players are told to gear up more). The fight itself doesn\'t change.', 'A lower recommended gear score is shown.'],
+  raidLootMult: ['Better odds of the bonus 3rd raid drop.', 'The bonus drop is rarer.'],
+  raidLootWeapon: ['Raid drops are more often a weapon.', 'Raid drops are less often a weapon.'],
+  raidBaseHp: ['Vyrnax\'s base HP before the ×multiplier goes up: longer fight.', 'Lower base HP: shorter fight.'],
+  raidBaseRaw: ['Vyrnax\'s base hit before the ×multiplier goes up: he hits harder.', 'Lower base hit: he hits softer.'],
+  raidPeriodMin: ['(Not read by the current build.) Older raid schedule setting.', '(Not read by the current build.)'],
+  raidDespawnMin: ['(Not read by the current build.) Older raid schedule setting.', '(Not read by the current build.)'],
+  raidOffsetMin: ['(Not read by the current build.) Older raid schedule setting.', '(Not read by the current build.)'],
+  // colosseum
+  coloHpMult: ['Every Colosseum champion and Varok has more HP: longer waves.', 'They die faster: an easier run.'],
+  coloBossHp: ['Lanista Varok starts with more HP: a longer final fight.', 'Varok has less HP: a shorter final fight.'],
+  coloHpPerMember: ['Each extra companion/player adds more enemy HP: groups gain less.', 'Extra members add less HP: groups find it easier.'],
+  coloBaseRaw: ['Every Colosseum enemy hit is bigger (before armor/Resist).', 'Colosseum enemies hit softer.'],
+  coloDmgMult: ['All Colosseum enemy hits land harder: more deaths.', 'They hit softer: easier to survive.'],
+  coloDefMult: ['Champions and Varok block more of each hit: slower kills.', 'Player hits land fuller: faster kills.'],
+  coloBreatherSec: ['Longer rest between waves to heal and regroup.', 'Waves come back-to-back: more pressure.'],
+  coloEnrageMin: ['Varok waits longer before enraging (he still does at 25% HP).', 'Varok enrages sooner: a tighter DPS check.'],
+  coloVolleyPct: ['Spear Volley hurts more if you stand outside the golden circles.', 'Missing the circles is less punishing.'],
+  coloMirrorShare: ['More of each hit on one Mirror Duelist is passed to its twin, so the pair\'s health moves together.', 'Less is passed on: each twin has to be worn down more on its own.'],
+  coloModPower: ['The weekly modifiers are stronger: harder weeks.', 'The modifiers are milder. 0 = almost no effect.'],
+  coloTideDps: ['Standing in the Rising Tide water hurts more each second.', 'The water hurts less.'],
+  coloTideMin: ['The safe area stays bigger when the tide is fully in: easier.', 'The safe area shrinks smaller: harder to stay dry.'],
+  coloLootMult: ['Better odds of the chest\'s 3rd piece and wave items.', 'Those bonus drops are rarer.'],
+  coloMountPct: ['The Tidecharger mount drops more often from the weekly chest.', 'The mount is rarer. 0 = never.'],
+  coloSaluteShield: ['Varok\'s Salute to the Crowd shield is thicker: more to break through.', 'A thinner shield: easier to break.'],
+  coloFavorMax: ['Varok can stack more Crowd\'s Favor (+6% damage each): he can snowball harder.', 'Fewer stacks: his damage stays lower.'],
+  coloForceMods: ['(Testing) a 4-digit code forces those four modifiers for everyone, e.g. 1234.', 'Set 0 to go back to the normal weekly rotation.'],
+  coloWeekOffset: ['(Testing) shows the modifiers of a later week.', 'Set 0 to show this week\'s modifiers.'],
+  // pvp
+  pvpPotCd: ['Potions usable less often in the Warfront: fights are more decisive.', 'Potions more often: longer, tankier fights.'],
+  pvpRegenMult: ['More HP regen while fighting in PvP zones: longer fights.', 'Less in-combat regen: fights end faster. 0 = none.'],
+  pvpArmorK: ['Armor blocks less PvP damage: fights end faster, glass cannons do better.', 'Armor blocks more: tanky builds win, fights drag.'],
+  pvpDmgMult: ['All damage between heroes and rivals is bigger: faster kills.', 'PvP damage is smaller: longer fights.'],
+  pvpRivalPct: ['Warfront rivals are geared closer to (or above) the hero: harder PvP.', 'Rivals are weaker than the hero: easier wins.'],
+  warfrontRivals: ['More rival NPCs fill the Warfront: busier, more dangerous.', 'Fewer rivals. 0 = none (for when real players are in).'],
+  honorMaxPerMatch: ['One Warfront match can award more leaderboard honor.', 'Each match is capped lower: slower climbing.'],
+  honorMatchesPerMinute: ['More honor submissions per minute are accepted.', 'Fewer per minute (stops spam/cheating).'],
+  honorPerHour: ['A player can earn more leaderboard honor per hour.', 'A lower hourly cap: limits grinding or cheating.'],
+  // companions
+  compSkill: ['Hired companions dodge telegraphs, react faster and time Shield Wall better (max 1).', 'They stand in more attacks and react slower.'],
+  compDmgMult: ['Hired companions hit harder: they carry more of the fight.', 'Companions hit softer: the hero does more of the work.'],
+  compHpMult: ['Companions have more HP: they die less.', 'Companions are squishier.'],
+  compGearPlus: ['Companions wear higher-enhanced gear: stronger all round.', 'Weaker companion gear.'],
+  compCostMult: ['Hiring companions costs more gold.', 'Cheaper hires. 0 = free.'],
+  compContractMin: ['A hire lasts longer before it ends.', 'Hires expire sooner.'],
+  baneCostMult: ['Hiring Bane (raid only) costs more gold.', 'Bane is cheaper to hire.'],
+  baneMirrorLevel: ['1 = Bane fights at the hiring hero\'s level (his gear and points scale to it).', '0 = Bane fights at his real level.'],
+  baneDmgMult: ['Bane hits harder (attack and spell power): he carries the raid more.', 'Bane hits softer: players have to pull their weight.'],
+  baneHpMult: ['Bane has more HP: he dies less.', 'Bane is squishier.'],
+  // auto
+  autoChampLv: ['Auto-hunt takes on world champions further above the hero\'s level: riskier, more deaths.', 'Only champions closer to the hero\'s level. 0 = never above the hero\'s level.'],
+  // mail
+  mailPostage: ['Mailing each item costs more gold.', 'Cheaper item mail. 0 = free.'],
+  mailGoldFeePct: ['A bigger cut is taken from gold sent by mail.', 'A smaller cut. 0 = no fee.'],
+  mailPerHour: ['Accounts can send more letters per hour.', 'Fewer letters per hour: stops mail spam.'],
 };
 
 async function rpc(name, args) {
@@ -287,6 +435,7 @@ function loginView(err, info) {
 }
 
 async function boot() {
+  if (OFFLINE) { S.me = { role: 'owner', email: 'Offline preview: nothing is saved' }; S.tab = 'tuning'; S.knobs = []; return render(); }
   const { data } = await sb.auth.getSession();
   if (!data.session || data.session.user?.is_anonymous) return loginView();
   try { S.me = await rpc('whoami'); } catch (e) { S.me = null; S.err = e.message; }
@@ -325,7 +474,7 @@ function render() {
    <nav class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" aria-selected="${S.tab === k}" data-tab="${k}">${n}</button>`).join('')}</nav>
    ${S.err ? `<div class="msg err" role="alert">${esc(S.err)}</div>` : ''}
    <section id="tabBody">${body()}</section>`;
-  $('so').onclick = async () => { await sb.auth.signOut(); loginView(); };
+  $('so').onclick = async () => { if (OFFLINE) return; await sb.auth.signOut(); loginView(); };
   app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; S.err = ''; history.replaceState(null, '', '#' + S.tab); render(); loadTab(); }));
   if ($('rng')) $('rng').onchange = (e) => { S.days = +e.target.value; S.stats = S.drops = S.combat = S.diags = S.mail = null; render(); loadTab(); };
   if ($('rf')) $('rf').onclick = () => { S.stats = S.drops = S.combat = S.diags = S.mail = null; render(); loadTab(); };
@@ -334,6 +483,7 @@ function render() {
 function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, honor: honorH, bugs: bugsH, tuning: tuningH, gear: gearH, mail: mailH, diag: diagH })[S.tab]?.() || ''; }
 function bind() { ({ players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB, mail: mailB, diag: diagB })[S.tab]?.(); }
 async function loadTab() {
+  if (OFFLINE) return render();
   try {
     if (S.tab === 'players' && !S.players) S.players = await rpc('admin_players', { p_search: S.q, p_anon: S.anon });
     if (S.tab === 'stats' && !S.stats) S.stats = await rpc('admin_stats', { p_days: S.days });
@@ -564,19 +714,45 @@ function tuningH() {
   const respawn = `<div class="card"><h2>Bosses</h2><p class="soft small" style="margin-top:0">Respawn for every player: they see it within 3 minutes (or right away after a reload). The raid boss then stays up until it is killed, and its 24 h timer starts from that kill.</p>
    <div class="row"><button class="pri" data-respawn="raidResetGen">🐉 Respawn raid boss</button><button class="pri" data-respawn="dungeonResetGen">⚔️ Respawn dungeon bosses</button></div>
    <p class="soft tiny">Raid respawns so far: ${gen('raidResetGen')} · dungeon respawns so far: ${gen('dungeonResetGen')}</p></div>`;
-  return respawn + `<div class="card"><h2>Live tuning</h2><p class="soft small" style="margin-top:0">Numbers the game reads when it starts and every 3 minutes after. 1 = normal. Changes reach every player without an update. Blank / Reset = default.</p>
+  const row = (k) => { const kn = KNOWN_KNOBS[k], cur = byKey[k], h = KNOB_HELP[k], ek = esc(k), dflt = kn?.[5] ?? 1, lab = kn ? kn[0] : k;
+    return `<div class="knob" data-k="${ek}" data-s="${esc([k, lab, kn ? kn[1] : cur?.description || '', h ? h.join(' ') : ''].join(' ').toLowerCase())}"><div class="kmain"><b>${esc(lab)}</b> <button type="button" class="kinfo" data-ki="${ek}" aria-expanded="${S.kopen.has(k)}" aria-controls="kh-${ek}" aria-label="What raising or lowering ${esc(lab)} does">ⓘ</button> <span class="soft tiny">${ek}</span><div class="soft small" id="kd-${ek}">${esc(kn ? kn[1] : cur?.description || '')}</div>${cur ? `<div class="soft tiny">Now ${cur.value}${cur.updated_at ? ` · changed ${when(cur.updated_at)}` : ''}</div>` : `<div class="soft tiny">Not set (default ${dflt})</div>`}${KNOB_EFFECT[k] ? `<div class="tiny" id="ke-${ek}" style="color:var(--gold2);margin-top:2px">→ ${esc(knobEffect(k, cur ? cur.value : dflt))}</div>` : ''}
+        <div class="khelp${S.kopen.has(k) ? ' on' : ''}" id="kh-${ek}" role="note">${h ? `<div><b class="up">↑ Raise it:</b> ${esc(h[0])}</div><div><b class="dn">↓ Lower it:</b> ${esc(h[1])}</div>` : '<div class="soft">No help written for this knob yet: ask the developer what it does.</div>'}<div class="soft tiny" style="margin-top:4px">Default: ${esc(String(dflt))}${kn ? ` · allowed ${kn[2]}–${kn[3]}` : ''}</div></div></div>
+        <div class="row" style="flex-wrap:nowrap"><label class="sr" for="k-${ek}">${esc(lab)}</label><input type="number" id="k-${ek}" step="${kn ? kn[4] : 'any'}" min="${kn ? kn[2] : 0}" max="${kn ? kn[3] : 1000}" value="${cur ? cur.value : ''}" placeholder="${dflt}" aria-describedby="kd-${ek} kh-${ek}"><button class="sm pri" data-ks="${ek}"${OFFLINE ? ' disabled title="Offline preview: saving is off"' : ''}>Save</button>${cur ? `<button class="sm" data-kr="${ek}">Reset</button>` : ''}</div></div>`; };
+  const groups = KNOB_CATS.map(([id, name, ic]) => [id, name, ic, keys.filter((k) => knobCat(k) === id)]).filter((g) => g[3].length);
+  const shut = kcatShut();
+  return respawn + `<div class="card"><h2>Live tuning</h2><p class="soft small" style="margin-top:0">Numbers the game reads when it starts and every 3 minutes after. 1 = normal. Changes reach every player without an update. Blank / Reset = default. Hover a knob (or tap ⓘ) to see what raising or lowering it does.</p>
+   ${OFFLINE ? '<div class="msg err" role="status">Offline preview: shows the knobs and their help with default values. Saving is off.</div>' : ''}
    ${S.kmsg ? `<div class="msg ${S.kmsg.ok ? 'ok' : 'err'}">${esc(S.kmsg.text)}</div>` : ''}
-   ${keys.map((k) => { const kn = KNOWN_KNOBS[k], cur = byKey[k];
-      return `<div class="knob"><div><b>${esc(kn ? kn[0] : k)}</b> <span class="soft tiny">${esc(k)}</span><div class="soft small">${esc(kn ? kn[1] : cur?.description || '')}</div>${cur ? `<div class="soft tiny">Now ${cur.value}${cur.updated_at ? ` · changed ${when(cur.updated_at)}` : ''}</div>` : `<div class="soft tiny">Not set (default ${k.startsWith('honor') ? 'see SQL' : kn?.[5] ?? 1})</div>`}${KNOB_EFFECT[k] ? `<div class="tiny" id="ke-${esc(k)}" style="color:var(--gold2);margin-top:2px">→ ${esc(knobEffect(k, cur ? cur.value : kn?.[5] ?? 1))}</div>` : ''}</div>
-        <div class="row" style="flex-wrap:nowrap"><label class="sr" for="k-${esc(k)}">${esc(k)}</label><input type="number" id="k-${esc(k)}" step="${kn ? kn[4] : 'any'}" min="${kn ? kn[2] : 0}" max="${kn ? kn[3] : 1000}" value="${cur ? cur.value : ''}" placeholder="${kn?.[5] ?? 1}" title="Default ${kn?.[5] ?? 1}"><button class="sm pri" data-ks="${esc(k)}">Save</button>${cur ? `<button class="sm" data-kr="${esc(k)}">Reset</button>` : ''}</div></div>`; }).join('')}
-   <h3>Add a knob</h3><p class="soft tiny" style="margin-top:0">Only useful if the game reads it (ask the developer for the name).</p>
-   <div class="row"><input id="nk" placeholder="name, e.g. eliteHpMult" style="max-width:220px"><input id="nv" type="number" step="any" placeholder="value" style="max-width:120px"><button class="sm" id="nks">Add</button></div></div>`;
+   <div class="ktools"><label class="sr" for="kq">Filter knobs</label><input id="kq" type="search" placeholder="Filter knobs, e.g. bane, drop, raid" value="${esc(S.kq)}" autocomplete="off"><button class="sm" id="kxa">Open all</button><button class="sm" id="kca">Close all</button></div>
+   <p class="soft tiny" id="knone" style="margin:4px 0" hidden>No knobs match.</p>
+   ${groups.map(([id, name, ic, ks]) => `<details class="kcat" data-cat="${id}"${shut.includes(id) ? '' : ' open'}><summary><span aria-hidden="true">${ic}</span><span>${esc(name)}</span><span class="kcount" data-n="${ks.length}">${ks.length}</span></summary><div class="kbody">${ks.map(row).join('')}</div></details>`).join('')}
+   <h3>Add a knob</h3><p class="soft tiny" style="margin-top:0">Only useful if the game reads it (ask the developer for the name). New names show under "Other" until they are filed in KNOB_CAT.</p>
+   <div class="row"><input id="nk" placeholder="name, e.g. eliteHpMult" style="max-width:220px"><input id="nv" type="number" step="any" placeholder="value" style="max-width:120px"><button class="sm" id="nks"${OFFLINE ? ' disabled' : ''}>Add</button></div></div>`;
+}
+const KCAT_LS = 'ev_admin_kcat_closed';
+function kcatShut() { try { const v = JSON.parse(localStorage.getItem(KCAT_LS) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
+function kcatSave(list) { try { localStorage.setItem(KCAT_LS, JSON.stringify(list)); } catch {} }
+function kFilter() {
+  const q = (S.kq || '').trim().toLowerCase(), shut = kcatShut(); let any = false;
+  app.querySelectorAll('details.kcat').forEach((d) => {
+    let n = 0; d.querySelectorAll('.knob[data-k]').forEach((r) => { const ok = !q || q.split(/\s+/).every((w) => r.dataset.s.includes(w)); r.hidden = !ok; if (ok) n++; });
+    const c = d.querySelector('.kcount'); c.textContent = q ? `${n} / ${c.dataset.n}` : c.dataset.n;
+    d.hidden = q && !n; if (n) any = true;
+    d.open = q ? n > 0 : !shut.includes(d.dataset.cat);
+  });
+  const none = $('knone'); if (none) none.hidden = !q || any;
 }
 function tuningB() {
   const save = async (k, v) => {
     try { await rpc('set_knob', { p_key: k, p_value: v, p_desc: KNOWN_KNOBS[k]?.[1] || null }); S.kmsg = { ok: true, text: v == null ? `${k} reset to default.` : `${k} = ${v}. Players pick it up within 3 minutes.` }; S.knobs = null; await loadTab(); }
     catch (e) { S.kmsg = { ok: false, text: e.message }; render(); }
   };
+  if ($('kq')) { $('kq').oninput = () => { S.kq = $('kq').value; kFilter(); }; if (S.kq) kFilter(); }
+  app.querySelectorAll('details.kcat').forEach((d) => d.addEventListener('toggle', () => { if ((S.kq || '').trim()) return; /* the filter opens/closes sections itself: not a choice to remember */ const id = d.dataset.cat, l = kcatShut().filter((x) => x !== id); if (!d.open) l.push(id); kcatSave(l); }));
+  const allCats = (open) => { if ((S.kq || '').trim()) { S.kq = ''; $('kq').value = ''; kFilter(); } kcatSave(open ? [] : KNOB_CATS.map((c) => c[0])); app.querySelectorAll('details.kcat').forEach((d) => { d.open = open; }); };
+  if ($('kxa')) $('kxa').onclick = () => allCats(true);
+  if ($('kca')) $('kca').onclick = () => allCats(false);
+  app.querySelectorAll('[data-ki]').forEach((b) => (b.onclick = (e) => { e.preventDefault(); const k = b.dataset.ki, on = !S.kopen.has(k); on ? S.kopen.add(k) : S.kopen.delete(k); b.setAttribute('aria-expanded', on); $('kh-' + k)?.classList.toggle('on', on); }));
   app.querySelectorAll('input[id^="k-"]').forEach((inp) => (inp.oninput = () => { const k = inp.id.slice(2), el = $('ke-' + k); if (!el) return; const kn = KNOWN_KNOBS[k]; const v = inp.value.trim() === '' ? (S.knobs.find((x) => x.key === k)?.value ?? kn?.[5] ?? 1) : inp.value; el.textContent = '→ ' + knobEffect(k, v) + (inp.value.trim() === '' ? '' : '  (not saved yet)'); }));
   app.querySelectorAll('[data-ks]').forEach((b) => (b.onclick = () => { const k = b.dataset.ks, raw = $('k-' + k).value.trim(), v = raw === '' ? null : +raw; if (v != null && (!isFinite(v) || v < 0)) { S.kmsg = { ok: false, text: 'Enter a number of 0 or more.' }; return render(); } b.disabled = true; save(k, v); }));
   app.querySelectorAll('[data-respawn]').forEach((b) => (b.onclick = () => { const k = b.dataset.respawn, cur = +((S.knobs || []).find((x) => x.key === k)?.value || 0);

@@ -2,6 +2,33 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-19 — v0.19.4: Expansion rebalance, fixes and quality of life
+
+- **Expansion difficulty rebalanced:** the doubled monster damage from v0.19.3 is reverted (it let bosses one-shot archers and mages). Ch5-7 monsters keep double HP and now have 50% more armor. Knobs expHp (2), expDmg (1), expDef (1.5).
+- **10-slot hotbar:** ten skill slots plus the set skill. On phones, 5 skills per page (tap the page button); on desktop one row. Keys 1-9 and 0, set skill on - (or G). Existing hotbars keep their skills.
+- **Potions cap at 999** of each kind in the pouch.
+- **Return scrolls in the pouch:** Hearthstone and Solspire Return Scrolls now live in the pouch too (no bag space).
+- **Solspire Return Scroll:** takes you back to Solspire once you have been there; sold by Solspire's healer (and potion sellers) and dropped by expansion monsters (2%, elites 10%). Auto-quest uses it.
+- **Respawn nearby:** dying in a field zone now respawns you at that zone's camp (nearest friendly NPC), in a dungeon at its entrance, instead of back in Thornwick.
+- **Blacksmith and jeweler quests:** Brom and Ilsa in Solspire had quests you could only get on auto-quest (their menu had no Quests tab). Every quest NPC now shows the Quests tab.
+- **Auto-quest fixes for the expansion:**
+    - Open-world bosses are now fought: Thalassa, Colossus, Ozmar, Celestine, Nyxar, Shardheart, Brinescar, Kaa'ruk, Prism Hulk and Sirocco were skipped before.
+    - Defend, survival and escort encounters complete. Wave monsters used to drop aggro or ignore hits, and auto-quest stood idle beside them.
+    - Restocking potions and selling now use the nearest merchant instead of walking back to Thornwick.
+    - "Kill any monster" bounties no longer camp at a champion's spawn.
+- **PvP brackets for Lv36+ fixed:** Lv36-45 and Lv46-60 heroes are matched, ranked and paid honor in their own brackets (they were treated as Lv26-35).
+- **Companions and Bane level up with you** during a contract.
+- Fixes: quest items could be sold for 0g; the travel fee was taken even when travel was refused; the raid death screen said "Return to Thornwick"; Vyrnax and Warfront labels on the world map; the story-cap banner at Lv45; old or partial saves could fail to load; skills that no longer exist kept their points (now refunded); "Re-roll stats" on items with no stats; the Colosseum HUD covered the menu on phones; overlapping zone names on the landscape world map.
+
+## 2026-12-19 — v0.19.3: Smarter auto-play, tougher expansion
+
+- **Auto-quest:** while waiting in a quest area for the quest's monsters to respawn, auto-quest now hunts the other monsters in that area instead of standing idle. It switches back to quest monsters as soon as one appears.
+- **Expansion zones twice as hard:** every monster in the Chapter 5-7 zones and dungeons (Solspire, Stormbreak, Thornwild, Glasswind, Starfall, Voidscar, Drowned Bastion, the Observatory, the Ash Throne) has double HP and double damage, on top of the per-level ramp. Raids are unchanged.
+    - Knobs expHp / expDmg (default 2).
+- **Auto-hunt priority:** Champions first, then Elites, then normal monsters. Champions are only taken on when they are at most 1 level above you and you carry 3+ healing potions; if you run out of potions below 25% HP, auto-hunt backs off that champion for 10 minutes.
+    - Knob autoChampLv (default 1); settings autoQuestFill / autoChamp (default on).
+- **Admin portal:** the Tuning tab is grouped into collapsible sections with a filter box, and every knob has a help tip (ⓘ, or hover) explaining what raising or lowering it does. `admin.html?offline=1` previews it without signing in.
+
 ## 2026-12-18 — v0.19.2: Pouch, gear rules, tougher expansion
 
 - **Pouch:** potions, Forge Shards and Re-roll Stones now live in a Pouch at the top of your bag and take no bag space. They are picked up even when your bag is full. Tap one in the pouch to use or sell it. Anything already in your bag or storage moves there automatically. Mail can still send them.
