@@ -1132,7 +1132,7 @@ function npcHasQuestStuff(id) { return !!G.npcQuestState(id) || Object.keys(G.s.
 function tQuests(id) {
   const s = G.s;
   const ready = Object.keys(s.quests.active).filter((q) => G.questTurnInNpc(q) === id && G.questReady(q));
-  const avail = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && G.questAvailable(q));
+  const avail = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && G.questAvailable(q)).sort((a, b) => (D.QUESTS[b].main ? 1 : 0) - (D.QUESTS[a].main ? 1 : 0)); // main story first
   const prog = Object.keys(s.quests.active).filter((q) => D.QUESTS[q].giver === id && !ready.includes(q));
  const later = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && D.QUESTS[q].lvl > s.level && !s.quests.active[q] && !s.quests.done[q] && !G.questAvailable(q) && (!D.QUESTS[q].pre || s.quests.done[D.QUESTS[q].pre])); // only level-locked ones ("Come back at level N")
   let h = '';
