@@ -1163,7 +1163,7 @@ G.turnInQuest = (id, opts = {}) => {
     if (overflow.includes(it)) { // bag full: into storage (stack if possible)
       const st = G.s.storage, ex = st.find((x) => x && x.type === it.type && x.key === it.key && x.qty < 999);
       if (ex) ex.qty += it.qty; else st[st.findIndex((x) => !x)] = it;
-      G.log(`Bag full: <b>${itemName(it)}</b> ×${it.qty} sent to your storage (Pim in Thornwick).`); return;
+      G.log(`Bag full: <b>${itemName(it)}</b> ×${it.qty} sent to your storage (visit any Storage Keeper).`); return;
     }
     G.addItem(it);
   });
