@@ -293,14 +293,19 @@ export function worldMapHtml() {
   const perScreen = Math.max(4, Math.floor((innerWidth - 60) / 130)), wide = !tall ? Math.max(100, Math.round((maxX + 1) / perScreen * 100)) : 100; // landscape: ~130 px per column so names never touch; scroll sideways
   const tallH = tall ? `height:${H}px;min-height:${H}px;flex:none;` : '';
   return `<div style="overflow:auto;-webkit-overflow-scrolling:touch;${tall ? 'max-height:calc(100vh - 230px);border-radius:10px' : ''}" class="wscroll"><div class="worldmap" style="${wide > 100 ? `width:${wide}%;` : ''}${tallH}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="wroads">${svg}</svg>${nodes}<div class="mapcard hidden" id="wcard"></div></div></div>
-    <p class="soft" style="font-size:12px;margin:6px 2px 0">Tap a place to travel there on foot. Odo the Wayfinder in Thornwick can send you to places you have visited.</p>`;
+    <p class="soft" style="font-size:12px;margin:6px 2px 0">Tap a place to travel there on foot. The Wayfinders (Odo in Thornwick, Sorrel in Solspire) can send you to places you have visited.</p>`;
+}
+// the travel NPC to walk to: Sorrel in Solspire while in the expansion (once Solspire is discovered), else Odo in Thornwick
+function wayfinder() {
+  const s = G.s, find = (z) => { const n = (D.ZONES[z]?.npcs || []).find((x) => D.NPCS[x.id]?.services?.includes('travel')); return n && s.discovered.includes(z) ? { zone: z, id: n.id } : null; };
+  return (D.ZONES[s.zone]?.exp && find('solspire')) || find('town') || find('solspire');
 }
 export function mountWorldMap(onClose) {
   rcdStart();
   document.querySelectorAll('[data-wz]').forEach((b) => { b.onclick = (e) => {
     e.stopPropagation(); const k = b.dataset.wz, Z = D.ZONES[k], known = G.s.discovered.includes(k), c = document.getElementById('wcard');
     const sp = Z.kind === 'dungeon' && Z.rooms ? [Z.rooms[0][0], Z.rooms[0][1]] : Z.spawn || [0, 0];
-    const canWay = known && Z.kind !== 'dungeon' && k !== G.s.zone && G.s.discovered.includes('town');
+    const canWay = known && Z.kind !== 'dungeon' && k !== G.s.zone && !!wayfinder();
     c.innerHTML = `<div class="mci"><b>${known ? esc(Z.name) : '???'}</b>${rcdHtml(k)}<small>Level ${Z.lvl}${reqText(k, 0)}${raidGs(k)} · ${{ raid: 'Raid arena · world boss', town: 'Town (safe)', field: 'Hunting grounds', dungeon: 'Dungeon · boss respawns every 15–20 min', pvp: 'PvP zone' }[Z.kind]}${k === G.s.zone ? ' · you are here' : ''}</small></div>
       <div class="row">${k !== G.s.zone ? '<button class="btn pri sm" data-wgo="walk">Travel (walk)</button>' : ''}${canWay ? '<button class="btn sm" data-wgo="way">Via Wayfinder</button>' : ''}<button class="btn sm" data-wgo="x">✕</button></div>`;
     c.classList.remove('hidden');
@@ -308,7 +313,7 @@ export function mountWorldMap(onClose) {
       if (m === 'x') { c.classList.add('hidden'); return; }
       let ok;
       if (m === 'walk') ok = G.walkToPoint ? G.walkToPoint(k, sp[0], sp[1]) : G.autoWalkTo?.({ zone: k, x: sp[0], z: sp[1], label: Z.name });
-      else { const t = Object.entries(D.ZONES.town.npcs || []).map(([, n]) => n).find((n) => n.id === 'odo'); ok = t ? G.autoWalkTo?.({ zone: 'town', x: t.x, z: t.z, npc: 'odo', label: 'Odo the Wayfinder' }) : false; }
+      else { const w = wayfinder(), t = w && (D.ZONES[w.zone].npcs || []).find((n) => n.id === w.id); ok = t ? G.autoWalkTo?.({ zone: w.zone, x: t.x, z: t.z, npc: w.id, label: D.NPCS[w.id]?.name || 'Wayfinder' }) : false; }
       if (ok !== false) onClose?.('close'); else G.toast?.('No route found.'); }; });
   }; });
 }

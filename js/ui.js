@@ -598,6 +598,7 @@ function nextPromoQuest() {
   const act = chain.find((q) => s.quests.active[q]); if (act) return act;
   return chain.find((q) => !s.quests.done[q] && G.questAvailable?.(q)) || P.questId;
 }
+const aAn = (w) => (/^[aeiou]/i.test(String(w || '')) ? 'an' : 'a'); // "Become an Archmage"
 function showPromotion(id) { const s = G.s; promoW = s.equip.weapon?.wtype || s.wstyle || 'sword_shield'; sub = { promo: id }; renderPromotion(); }
 function renderPromotion() {
   const s = G.s, id = sub.promo, P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)] || {}, Q = D.QUESTS[id];
@@ -614,7 +615,7 @@ function renderPromotion() {
     <div class="qrew" style="border:0;justify-content:center">${bonus}${buffs}</div>
     ${promoSkills.length ? `<div class="sect">New skills unlocked</div><div class="prsk">${promoSkills.map((d) => `<span>${skillIconHtml({ ...d, cls: s.cls }, 'gi')} ${esc(d.name)}</span>`).join('')}</div>` : ''}
     ${W}
-    <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promook">Become a ${esc(P.name || 'champion')}</button><button class="btn" data-act="back">Not yet</button></div></div>`;
+    <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promook">Become ${aAn(P.name || 'champion')} ${esc(P.name || 'champion')}</button><button class="btn" data-act="back">Not yet</button></div></div>`;
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
 
@@ -629,7 +630,7 @@ function renderPromotion2(P, Q) {
     return `<div class="p2path" style="border:1px solid ${hex(x.color)}88;border-radius:10px;padding:10px;margin:8px 0;background:${hex(x.color)}14">
       <div class="prt" style="color:${hex(x.color)}">${esc(x.icon || '')} ${esc(x.name)}</div><p class="prd">${esc(x.desc)}</p>
       <div class="qrew" style="border:0;justify-content:center">${bonus}${buffs}</div><div class="prsk">${sk}</div>
-      <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promopath" data-path="${x.key}">Become a ${esc(x.name)}</button></div></div>`;
+      <div class="row" style="justify-content:center;margin-top:10px"><button class="btn pri big" data-act="promopath" data-path="${x.key}">Become ${aAn(x.name)} ${esc(x.name)}</button></div></div>`; // not sticky: two sticky rows piled up over "Not yet" on phones
   };
   $('pTabs').classList.add('hidden'); $('pTitle').innerHTML = `${gi('honor')} Second Promotion`;
   $('pBody').innerHTML = `<div class="promo"><div class="prc"><img src="${crestURL(s.cls)}" alt=""><i></i></div>
@@ -850,7 +851,7 @@ function pQuests() {
   const doneMain = Object.keys(D.QUESTS).filter((id) => D.QUESTS[id].main && s.quests.done[id]).length;
   const totalMain = Object.keys(D.QUESTS).filter((id) => D.QUESTS[id].main).length;
   setPanel(`${gi('quests')} Quest Log`, `
-    <div class="soft" style="margin-bottom:8px;font-size:13px">Main story: Chapter I · ${doneMain}/${totalMain} complete</div>
+    <div class="soft" style="margin-bottom:8px;font-size:13px">Main story: ${storyChapter()} · ${doneMain}/${totalMain} complete</div>
     ${ids.length ? '' : '<p class="soft">No active quests. NPCs with a <b style="color:#ffd54f">!</b> have work for you.</p>'}
     <div class="list">${ids.map((id) => { const q = D.QUESTS[id], ready = G.questReady(id); const z = D.ZONES[G.NPC_ZONE[G.questTurnInNpc(id)]];
       return `<div class="li" style="align-items:flex-start;${q.main ? 'border-color:#e0b25a' : ''}"><div class="ic round">${q.main ? `<img class="gly" src="${crestURL(G.s.cls, 72)}" alt="">` : glyph(q.repeat ? 'coin' : 'quests')}</div><div class="tx"><b style="${q.main ? 'color:#f5d58a' : ''}">${esc(q.name)}</b> <span class="soft" style="font-size:12px">Lv ${q.lvl}${q.main ? ' · Main story' : ''}</span><small>${esc(q.text)}</small>
@@ -858,6 +859,8 @@ function pQuests() {
       ${ready ? `<div class="up" style="font-size:13px;font-weight:800">Return to ${esc(D.NPCS[G.questTurnInNpc(id)].name)} (${esc(z.name)})</div>` : ''}
       <small>Reward: ${rewardText(q)}</small></div><div style="display:flex;flex-direction:column;gap:6px;flex:none">${G.autoWalkQuest ? `<button class="btn sm" data-act="autowalk" data-id="${id}">🧭 Go</button>` : ''}${q.main ? '' : `<button class="btn sm bad" data-act="abandon" data-id="${id}">✕</button>`}</div></div>`; }).join('')}</div>`, qTabs(ids.length, L.now.length));
 }
+// the chapter the hero is in (first one whose finale is not turned in); was hard-coded "Chapter I"
+function storyChapter() { const C = D.CHAPTERS || [], ch = C.find((c) => !G.s.quests.done[c.finale]) || C[C.length - 1]; if (!ch) return 'Chapter I'; const R = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']; return `Chapter ${R[ch.n] || ch.n} · ${esc(ch.name)}`; }
 function qTabs(a, n) { panelTab = qTab; return [['active', `Active <span class="tcount">${a}</span>`], ['available', `Available <span class="tcount ${n ? 'hot' : ''}">${n}</span>`], ['done', 'Completed']]; }
 function rewardText(q) {
   const r = q.reward, parts = [];
@@ -1039,6 +1042,7 @@ function renderCompare() {
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
 const hasPrimary = (it) => Object.keys(it?.stats || {}).some((k) => D.STATS.includes(k)); // re-roll needs primary stats (white items have none)
+const questItemNeeded = (key) => Object.keys(G.s.quests.active).some((q) => D.QUESTS[q]?.obj.some((o) => o.t === 'collect' && o.i === key));
 function renderItemView() {
   const o = sub, it = o.it, s = G.s;
   if (o.compare && G.compareInfo) return renderCompare();
@@ -1054,7 +1058,7 @@ function renderItemView() {
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
     if (it.type === 'gear') btn.push(`<button class="btn" data-act="lock">${it.locked ? '🔓 Unlock' : '🔒 Lock'}</button>`);
     if (it.type === 'gear' && !it.locked && G.salvageInfo) { const si = G.salvageInfo(it.uid); btn.push(`<button class="btn" data-act="salvage" ${si.ok ? '' : `disabled title="${esc(si.reason || '')}"`}>Salvage · +${si.shards || 0} ${ii({ type: 'cons', key: 'shard' })}</button>`); }
-    if (it.type !== 'quest' && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`);
+    if ((it.type !== 'quest' || !questItemNeeded(it.key)) && !it.locked) btn.push(`<button class="btn bad" data-act="destroy">Destroy</button>`); // leftover quest items (abandoned quest) can be thrown away
   } else if (o.from === 'pouch') {
     it.qty = +(s.pouch?.[it.key]) || 0;
     const c = D.CONSUMABLES[it.key], v = itemValue(it);
@@ -1130,7 +1134,7 @@ function tQuests(id) {
   const ready = Object.keys(s.quests.active).filter((q) => G.questTurnInNpc(q) === id && G.questReady(q));
   const avail = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && G.questAvailable(q));
   const prog = Object.keys(s.quests.active).filter((q) => D.QUESTS[q].giver === id && !ready.includes(q));
- const later = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && !s.quests.active[q] && !s.quests.done[q] && !G.questAvailable(q) && (!D.QUESTS[q].pre || s.quests.done[D.QUESTS[q].pre]));
+ const later = Object.keys(D.QUESTS).filter((q) => D.QUESTS[q].giver === id && forMe(q) && D.QUESTS[q].lvl > s.level && !s.quests.active[q] && !s.quests.done[q] && !G.questAvailable(q) && (!D.QUESTS[q].pre || s.quests.done[D.QUESTS[q].pre])); // only level-locked ones ("Come back at level N")
   let h = '';
   ready.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="qcard done"><div class="seal">✔</div><div class="qhead"><span class="qmark ok">?</span><b>${esc(Q.name)}</b><span class="qlv">Complete</span></div><p class="qtext">“${esc(Q.done)}”</p>${rewardChips(Q)}<div class="qact"><button class="btn pri" data-act="turnin" data-id="${q}">Complete quest</button></div></div>`; });
   avail.forEach((q) => { const Q = D.QUESTS[q]; h += `<div class="qcard ${Q.main ? 'main' : ''}"><div class="qhead"><span class="qmark">${Q.repeat ? '↻' : '!'}</span><b>${esc(Q.name)}</b><span class="qlv">Lv ${Q.lvl}${Q.main ? ' · Main story' : Q.repeat ? ' · Repeatable' : ''}</span></div><p class="qtext">${esc(Q.text)}</p>${objList(q)}${rewardChips(Q)}<div class="qact"><button class="btn pri" data-act="accept" data-id="${q}">Accept quest</button></div></div>`; });
@@ -1140,7 +1144,7 @@ function tQuests(id) {
 }
 function tHeal() {
   const p = G.p;
-  return `<div class="list"><div class="li"><div class="ic round">${glyph('heal')}</div><div class="tx"><b>Restore health and mana</b><small>${fmt(p.hp)}/${fmt(p.maxHp)} HP · ${fmt(p.mp)}/${fmt(p.maxMp)} MP · Free for Thornwick's defenders.</small></div><button class="btn pri sm" data-act="heal">Heal</button></div></div>`;
+  return `<div class="list"><div class="li"><div class="ic round">${glyph('heal')}</div><div class="tx"><b>Restore health and mana</b><small>${fmt(p.hp)}/${fmt(p.maxHp)} HP · ${fmt(p.mp)}/${fmt(p.maxMp)} MP · Free for ${esc(D.ZONES[G.s.zone]?.safe ? D.ZONES[G.s.zone].name : 'Thornwick')}'s defenders.</small></div><button class="btn pri sm" data-act="heal">Heal</button></div></div>`;
 }
 function tPotions() {
   const s = G.s;

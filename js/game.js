@@ -635,6 +635,7 @@ function migrateChar(s) {
     s.quests.done ||= {}; s.quests.active ||= {};
     for (const id of Object.keys(s.quests.active)) if (!D.QUESTS[id]) delete s.quests.active[id]; // removed/renamed quests (BUG-26)
     for (const id of Object.keys(s.quests.done)) if (!D.QUESTS[id]) delete s.quests.done[id];
+    for (const [id, a] of Object.entries(s.quests.active)) { const n = D.QUESTS[id].obj.length; if (!a || !Array.isArray(a.p) || a.p.length !== n) s.quests.active[id] = { ...(a || {}), p: Array.from({ length: n }, (_, i) => +(a?.p?.[i]) || 0) }; } // objective added since the save: undefined progress never counted up (kill: undefined < n)
     const reached = Object.keys(s.quests.done).concat(Object.keys(s.quests.active)).filter((id) => D.QUESTS[id]?.main);
     for (const id of reached) {
       let pre = D.QUESTS[id].pre, guard = 0;
@@ -686,7 +687,7 @@ G.promote = (opts = {}) => {
     const w = genItem({ slot: 'weapon', rarity: 'green', lvl: Math.max(s.level, P0.lvl), cls: s.cls, wtype }); w.lvl = Math.min(w.lvl, s.level);
     G.addItem(w); G.log(`Received <b style="color:#5fd068">${itemName(w)}</b>`);
     if (wtype === 'sword_shield') { const sh = genShield({ lvl: s.level, rarity: 'green' }); G.addItem(sh); G.log(`Received <b style="color:#5fd068">${itemName(sh)}</b>`); }
-    G.toast(`⭐ You are now a <b>${path.name}</b>! ⭐<br><span style="font-size:14px">${path.desc}</span>`, true);
+    G.toast(`⭐ You are now ${/^[aeiou]/i.test(path.name) ? 'an' : 'a'} <b>${path.name}</b>! ⭐<br><span style="font-size:14px">${path.desc}</span>`, true);
     track('promote', { cls: s.cls, promo: next, path: path.key, lvl: s.level });
     pillar(G.p.pos, path.color || 0xffd84a, 12); burst(G.p.pos, path.color || 0xffd84a, 60, 10, 1);
     levelCheck();
@@ -702,7 +703,7 @@ G.promote = (opts = {}) => {
     G.addItem(w); G.log(`Received <b style="color:#5fd068">${itemName(w)}</b>`);
     if (wtype === 'sword_shield') { const sh = genShield({ lvl: Math.min(s.level, Math.max(s.level, P.lvl)), rarity: 'green' }); G.addItem(sh); G.log(`Received <b style="color:#5fd068">${itemName(sh)}</b>`); }
   }
-  G.toast(`⭐ You are now a <b>${P.name}</b>! ⭐<br><span style="font-size:14px">${P.desc}</span>`, true);
+  G.toast(`⭐ You are now ${/^[aeiou]/i.test(P.name) ? 'an' : 'a'} <b>${P.name}</b>! ⭐<br><span style="font-size:14px">${P.desc}</span>`, true);
   track('promote', { cls: s.cls, promo: next, path: P.key, lvl: s.level });
   pillar(G.p.pos, 0xffd84a, 10); burst(G.p.pos, 0xffd84a, 40, 9, 1);
   levelCheck();
@@ -944,8 +945,8 @@ G.xpLockCost = () => D.xpLockFee(G.s?.level || 1);
 G.xpLocked = () => !!G.s?.xpLocked;
 G.toggleXpLock = () => {
   const s = G.s; if (!s) return { ok: false, reason: 'No hero' };
-  const near = G.ents.some((e) => e.kind === 'npc' && e.id === D.XPLOCK_NPC && dist2(e.pos, G.p.pos) < 8);
-  if (!near && !G._xpLockAnywhere) return { ok: false, reason: 'Visit the Chronicler in Thornwick.' };
+  const near = G.ents.some((e) => e.kind === 'npc' && (e.id === D.XPLOCK_NPC || D.NPCS[e.id]?.services?.includes('xplock')) && dist2(e.pos, G.p.pos) < 8); // any Chronicler (Thornwick, Tamsin in Solspire)
+  if (!near && !G._xpLockAnywhere) return { ok: false, reason: 'Visit a Chronicler (Thornwick or Solspire).' };
   if (s.xpLocked) { s.xpLocked = false; G.toast('🔓 Experience unlocked'); track('xplock', { on: false, lvl: s.level }); }
   else {
     const fee = G.xpLockCost(); if (s.gold < fee) return { ok: false, reason: `Not enough gold (${fee}g)` };
