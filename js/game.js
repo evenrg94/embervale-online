@@ -2706,6 +2706,7 @@ function apUseSkills(t) {
     if (!sk || sk.empty || sk.locked || sk.passive || !sk.id) continue;
     if ((G.cds[sk.id] || 0) > now() || p.mp < sk.mp) continue;
     if (sk.wreq && (G.st.wtype !== sk.wreq || (sk.wreq === 'sword_shield' && !G.st.shield))) continue;
+    if (MECH.holdAoe(sk, t)) continue; // multi-tick ground skills: not while dodging / while the target is still walking in
     let use = false;
     switch (sk.kind) {
       case 'buff': use = !!t && !G.buffs.some((b) => b.id === sk.id); break;

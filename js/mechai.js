@@ -140,12 +140,13 @@ function expected(h) { // damage this telegraph is expected to do to the hero (r
   const a = peek(s.key, h.ab); if (a?.d) return a.d;
   return (s.st?.dmg || 0) * abDef(s.key, h.ab).mult * 0.55;
 }
-// adds first: learned once adds did >= 25% of the damage taken in a boss fight (and enough of it to matter)
+// adds first: only for adds that change the fight (heal / shield the boss, or explode: def.heals / def.shieldsBoss / def.explodes).
+// Plain adds are left to cleave: tests showed switching to them cost 20+ s per boss (they die to AoE anyway), so the
+// adds' damage share is only remembered (s.mech[boss].adds: d = damage from adds, h = from the boss) for later tuning.
 export function addsFirst(boss) {
   if (!on() || !boss) return false;
-  const a = peek(boss.key, 'adds'); if (!a) return false;
-  const ok = (a.d || 0) > 0.25 * ((a.d || 0) + (a.h || 0)) && (a.d || 0) > (G.p?.maxHp || 1) * 0.3;
-  if (ok && !a.k) learned(boss, 'adds');
+  const ok = G.ents.some((x) => x.summoned && !x.dead && x.target === 'player' && (x.def?.heals || x.def?.shieldsBoss || x.def?.explodes));
+  if (ok) learned(boss, 'adds');
   return ok;
 }
 
@@ -206,6 +207,24 @@ export function tick(dt, t, opts = {}) {
   }
   return null;
 }
+busy.ok = () => on() && !!G.p && G.s?.zone !== 'caldera' && G.s?.zone !== 'colosseum' && !!G.autoPlay;
+// a dodge is under way or a telegraph is about to make us (and the boss chasing us) move: hold multi-tick ground skills
+// (Arrow Rain, Blizzard, Whirlwind...) for a moment, so their ticks don't land where we and the boss used to be
+export function busy() {
+  if (!busy.ok()) return false;
+  if (plan) return true;
+  const t = GT(), P = G.p.pos;
+  return C.hazards.some((h) => h.mech && h.until > t && danger(h, P.x, P.z, margin(h) + 0.5));
+}
+// multi-tick ground skills: wait until they'll land on a target that stays put
+export function holdAoe(sk, t) {
+  if ((sk.ticks || 1) < 2 || !['aoeTarget', 'aoeSelf', 'cone', 'line'].includes(sk.kind) || !busy.ok()) return false;
+  if (busy()) return true;
+  if (sk.kind === 'aoeTarget' && t && !t.dead && t.target === 'player' && !t.root && !(t.stun > 0)) { // still walking to us: the zone would be left behind
+    const P = G.p.pos; if (Math.hypot(t.pos.x - P.x, t.pos.z - P.z) > (t.st?.range || 2) + 0.6) return true;
+  }
+  return false;
+}
 function spotOk(sp, hz) { return !hz.some((h) => danger(h, sp.x, sp.z, margin(h))); }
 function pickSpot(hz, t) {
   const p = G.p, P = p.pos, now = GT(), spd = Math.max(2, G.st?.move || 6), range = (G.st?.range || 3) - 0.3;
@@ -238,7 +257,7 @@ function pickSpot(hz, t) {
       if (hz.some((h) => !h.inv && !danger(h, P.x, P.z, 0) && danger(h, x1, z1, 0.3) && (h.land ?? h.until) - now < tt + 0.4)) sc += 6;
     }
     if (d0 / spd > Math.min(...hz.map((h) => (h.land ?? h.until) - now)) + 0.1) sc += 3; // can't make it in time: prefer the nearer
-    if (t && !t.dead) { const dt2 = Math.hypot(x - t.pos.x, z - t.pos.z); sc += Math.max(0, dt2 - range) * 1.5; } // stay in reach (melee: step out and straight back in)
+    if (t && !t.dead) { const dt2 = Math.hypot(x - t.pos.x, z - t.pos.z); sc += Math.max(0, dt2 - range) * 1.5 + (t.target === 'player' ? Math.max(0, dt2 - (t.st?.range || 2.5) - 0.3) * 0.8 : 0); } // stay in reach (melee: step out and straight back in); ranged too: stay inside the boss's own reach so it doesn't walk off our ground spells
     for (const e of idle) { const ag = (e.st?.aggro || 8) + 1.5, de = Math.hypot(x - e.pos.x, z - e.pos.z); if (de < ag) sc += (ag - de) * 2; } // no new packs
     if (I.clearance(x, z) < 1.2) sc += 1;
     if (sc < bs) { bs = sc; best = { x, z }; }
