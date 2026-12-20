@@ -5,6 +5,7 @@ Newest first. Each entry lists what changed for players; technical notes are ind
 ## 2026-12-19 — v0.19.4: Expansion rebalance, fixes and quality of life
 
 - **Expansion difficulty rebalanced:** the doubled monster damage from v0.19.3 is reverted (it let bosses one-shot archers and mages). Ch5-7 monsters keep double HP and now have 50% more armor. Knobs expHp (2), expDmg (1), expDef (1.5).
+- **10-slot hotbar:** ten skill slots plus the set skill. On phones, 5 skills per page (tap the page button); on desktop one row. Keys 1-9 and 0, set skill on - (or G). Existing hotbars keep their skills.
 - **Potions cap at 999** of each kind in the pouch.
 - **Return scrolls in the pouch:** Hearthstone and Solspire Return Scrolls now live in the pouch too (no bag space).
 - **Solspire Return Scroll:** takes you back to Solspire once you have been there; sold by Solspire's healer (and potion sellers) and dropped by expansion monsters (2%, elites 10%). Auto-quest uses it.
