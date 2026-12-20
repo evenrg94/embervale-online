@@ -1504,54 +1504,80 @@ function enhTex(kind) { // particle + signature textures (64 px canvases, cached
 }
 const enhSpr = (tex, color, op) => new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: op }));
 const hrand = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
-// root: weapon or shield group. a: { c:[x,y,z] centre, len: half length (y), w: half width, tip:[x,y,z] glint spot, core:[x,y,z] gem spot, shield }
-export function addEnhFX(root, theme, plus, a) {
-  plus = Math.max(0, Math.min(10, plus | 0)); if (!plus) return null;
-  const T = ENH_THEME[theme] || ENH_THEME.w1, low = globalThis.__G?.settings?.quality === 'low', p = plus, s = a.shield;
-  const lvl = p >= 9 ? 3 : p >= 7 ? 2 : p >= 4 ? 1 : 0, k = p / 10;
-  const objs = [];
-  // 1 sheen / aura: an elongated soft glow over the blade or behind the shield face
-  const aura = enhSpr(glowSprite(), T.c, [0.22, 0.36, 0.52, 0.72][lvl] + 0.04 * (p % 3)); const aS = [1.0, 1.15, 1.45, 1.75][lvl];
-  aura.scale.set(a.w * 2.6 * aS, a.len * 2.3 * (s ? aS : 0.9 + 0.12 * lvl), 1); aura.position.set(...a.c); if (s) aura.position.z -= 0.06; objs.push(aura);
-  // 2 glint at the tip / boss: twinkle
-  const glint = enhSpr(enhTex('star'), T.c2, 0.4 + 0.05 * p); glint.scale.setScalar((s ? 0.26 : 0.2) + 0.02 * p); glint.position.set(...a.tip); objs.push(glint);
-  // 3 core / gem light (+4)
-  let core = null; if (p >= 4) { core = enhSpr(glowSprite(), T.c2, 0.45 + 0.05 * (p - 4)); core.scale.setScalar(0.18 + 0.025 * p); core.position.set(...a.core); objs.push(core); }
-  // 4 particles (+4), one Points object
-  let pts = null, n = low ? 0 : ENH_N[p];
-  if (n) {
-    const geo = new THREE.BufferGeometry(), arr = new Float32Array(n * 3); geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-    if (T.prism) { const col = new Float32Array(n * 3), P3 = [0x8ad8ff, 0xd0b8ff, 0xffffff, 0x8affd8, 0xffd0f0]; for (let i = 0; i < n; i++) { const cc = new THREE.Color(P3[i % P3.length]); col.set([cc.r, cc.g, cc.b], i * 3); } geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
-    pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: T.prism ? 0xffffff : T.c, vertexColors: !!T.prism, map: enhTex(T.tex), size: (T.tex === 'leaf' || T.tex === 'rune' ? 0.11 : 0.08) * (1 + 0.04 * p), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9 }));
-    pts.frustumCulled = false; objs.push(pts);
+// ================= ENHANCEMENT SHELL FX v3 (owner 12-20: tight to the weapon, Fiesta-quality; +10 = dark violet flame) =================
+// A shell = the weapon's own head/blade pieces merged into one geometry, inflated a little in the vertex shader, drawn with an
+// additive fresnel rim + noise that flows along the blade. Particles are few, born on the shell surface, living within ~0.12 of it.
+// +1-3 surface sheen only · +4-6 thin shell glow · +7-8 brighter flowing shell + a few motes · +9 strong flowing aura, colour shifting to
+// violet · +10 ENH_DARK: dark violet-black core, magenta-violet flowing edges, dark wisps. No sprites/rings/fans away from the weapon.
+export const ENH_DARK = { core: 0x14041e, edge: 0xb44aff, hot: 0xe8a8ff, wisp: 0x7a2ad8 }; // the +10 look (single place to tune)
+const ENH_U = { uT: { value: 0 } }; let _enhLastT = -1; // one shared time uniform for every shell (updated once per frame)
+const enhTick = () => { const t = performance.now() / 1000; if (t !== _enhLastT) { _enhLastT = t; ENH_U.uT.value = t; } };
+const SHELL_VS = `uniform float uInfl; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+void main(){ vec3 p = position + normal * uInfl; vec4 mv = modelViewMatrix * vec4(p, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vP = position; gl_Position = projectionMatrix * mv; }`;
+const SHELL_FS = `uniform vec3 uC; uniform vec3 uE; uniform vec3 uK; uniform float uT; uniform float uI; uniform float uFlat; uniform float uSpd; uniform float uDark;
+varying vec3 vN; varying vec3 vV; varying vec3 vP;
+void main(){ float fr = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.7);
+  float t = uT * uSpd; float f1 = sin(vP.y * 26.0 - t * 5.0 + sin(vP.x * 37.0 + t * 1.7) * 1.6) * 0.5 + 0.5; float f2 = sin(vP.y * 11.0 - t * 3.1 + vP.z * 23.0 + vP.x * 9.0) * 0.5 + 0.5; float fl = f1 * f2;
+  if (uDark > 0.5) { float e = clamp(fr * 1.1 + fl * 0.55, 0.0, 1.0); vec3 col = mix(uK, uE, smoothstep(0.25, 0.85, e)); col = mix(col, uC, smoothstep(0.85, 1.0, e) * 0.6);
+    gl_FragColor = vec4(col, clamp(0.5 + fr * 0.45 + fl * 0.3, 0.0, 0.95) * uI); return; }
+  float a = (fr * (0.65 + 0.7 * fl) + uFlat * fl * fl) * uI; gl_FragColor = vec4(mix(uC, uE, fr), clamp(a, 0.0, 1.0)); }`;
+const shellMatC = new Map();
+// level -> [intensity, flat (flowing light across the face), inflate, flow speed]
+const ENH_LV = [null, [0.45, 0.08, 0.004, 0.4], [0.6, 0.12, 0.006, 0.5], [0.75, 0.16, 0.008, 0.6], [1.0, 0.24, 0.012, 0.8], [1.15, 0.3, 0.015, 0.9], [1.3, 0.36, 0.018, 1.0], [1.55, 0.44, 0.022, 1.15], [1.75, 0.5, 0.026, 1.3], [2.0, 0.58, 0.032, 1.5], [2.2, 0.6, 0.04, 1.6]];
+function shellMat(theme, p, low, dark = false, shield = false) {
+  const key = `${theme}|${p}|${low}|${dark}|${shield}`; if (shellMatC.has(key)) return shellMatC.get(key);
+  const T = ENH_THEME[theme] || ENH_THEME.w1, L = ENH_LV[p], vi = new THREE.Color(ENH_DARK.edge), shift = p >= 9 ? (p >= 10 ? 1 : 0.45) : 0;
+  const c = new THREE.Color(T.c).lerp(vi, shift), e = new THREE.Color(T.c2).lerp(new THREE.Color(ENH_DARK.hot), shift);
+  const m = new THREE.ShaderMaterial({ vertexShader: SHELL_VS, fragmentShader: SHELL_FS, transparent: true, depthWrite: false, blending: dark ? THREE.NormalBlending : THREE.AdditiveBlending, side: THREE.FrontSide,
+    uniforms: { uC: { value: dark ? new THREE.Color(ENH_DARK.hot) : c }, uE: { value: dark ? new THREE.Color(ENH_DARK.edge) : e }, uK: { value: new THREE.Color(ENH_DARK.core) }, uT: low ? { value: 0.8 } : ENH_U.uT,
+      uI: { value: dark ? 1.0 : L[0] * (shield ? 0.85 : 1) }, uFlat: { value: shield ? 0 : L[1] }, uInfl: { value: dark ? 0.008 : L[2] }, uSpd: { value: low ? 0 : L[3] }, uDark: { value: dark ? 1 : 0 } } });
+  m.userData.shared = true; shellMatC.set(key, m); return m;
+}
+// record the pieces a builder adds to `parent` (weapon / shield group) so the shell can reuse them
+function kitRecord(K, parent) { const rec = [], orig = K.add; K.add = function (par, m, geo, p, r, s, no) { if (par === parent && !m.transparent) rec.push([geo, p, r, s]); return orig.call(this, par, m, geo, p, r, s, no); }; return { rec, stop: () => { K.add = orig; } }; }
+const _sm = new THREE.Matrix4(), _sq = new THREE.Quaternion(), _se = new THREE.Euler(), _sv = new THREE.Vector3(), _ss = new THREE.Vector3(), _sn = new THREE.Matrix3();
+function mergeShell(rec, keep, maxV = 9000) {
+  const parts = []; let nv = 0, ni = 0;
+  for (const [geo, p = [0, 0, 0], r = [0, 0, 0], s = 1] of rec) {
+    _se.set(r[0], r[1], r[2]); _sq.setFromEuler(_se); typeof s === 'number' ? _ss.setScalar(s) : _ss.set(s[0], s[1], s[2]); _sm.compose(_sv.set(p[0], p[1], p[2]), _sq, _ss);
+    if (!geo.boundingSphere) geo.computeBoundingSphere(); const c = geo.boundingSphere.center.clone().applyMatrix4(_sm);
+    if (!keep(c, geo.boundingSphere.radius * Math.max(_ss.x, _ss.y, _ss.z))) continue;
+    const n = geo.attributes.position.count; if (nv + n > maxV) continue; parts.push([geo, _sm.clone()]); nv += n; ni += geo.index ? geo.index.count : n;
   }
-  // 5 signature ring (+9) and the shield ward ripple
-  let sig = null, ward = null;
-  if (p >= 9 && !low) { sig = enhSpr(enhTex('sig_' + T.sig), T.c, p >= 10 ? 0.95 : 0.7); sig.scale.setScalar((s ? 1.05 : Math.max(0.9, a.w * 6)) * (p >= 10 ? 1.25 : 1)); sig.position.set(...(s ? [a.c[0], a.c[1], a.c[2] + 0.12] : [a.c[0], a.c[1] + a.len * 0.35, a.c[2] - 0.08])); objs.push(sig);
-    if (s) { ward = enhSpr(enhTex('sig_' + T.sig), T.c2, 0.6); ward.position.set(a.c[0], a.c[1], a.c[2] + 0.1); objs.push(ward); } }
-  if (s) { aura.material.opacity *= 0.45; glint.material.opacity *= 0.7; if (core) { core.material.opacity *= 0.5; core.scale.multiplyScalar(0.6); } } // shields: keep the face readable under the glow
-  for (const o of objs) { o.renderOrder = 3; o.raycast = () => {}; root.add(o); }
-  const base = objs.map((o) => o.material.opacity), sigOp = s ? 0.6 : 1, cx = a.c[0], cy = a.c[1], cz = a.c[2], L = a.len, W = a.w;
-  let last = -1;
-  const update = (t) => {
-    if (t === last) return; last = t; const pulse = lvl >= 2 ? 0.78 + 0.22 * Math.sin(t * (p >= 9 ? 5 : 3.2)) : 1;
-    aura.material.opacity = base[0] * pulse; glint.material.opacity = base[1] * (0.55 + 0.45 * Math.abs(Math.sin(t * 2.3 + cx))); glint.material.rotation = t * 0.8;
-    if (core) core.material.opacity = base[2] * (0.75 + 0.25 * Math.sin(t * 4.1));
-    if (sig) { sig.material.rotation = t * (T.sig === 'sun' || T.sig === 'flame' || T.sig === 'dragon' ? 0.6 : -0.9); sig.material.opacity = sigOp * (p >= 10 ? 0.95 : 0.7) * (0.75 + 0.25 * Math.sin(t * 2.6)); }
-    if (ward) { const f = (t * 0.7) % 1; ward.scale.setScalar(0.5 + f * 0.9); ward.material.opacity = 0.5 * (1 - f); }
-    if (pts) { const A = pts.geometry.attributes.position, r = A.array, mv = T.move;
-      for (let i = 0; i < n; i++) { const h1 = hrand(i, 1), h2 = hrand(i, 2), h3 = hrand(i, 3), ph = (t * (0.35 + h1 * 0.5) + h2) % 1; let x, y, z;
-        if (mv === 'rise') { x = cx + (h3 - 0.5) * W * 1.8 + Math.sin(t * 3 + i) * 0.02; y = cy - L + ph * L * 2.4; z = cz + (h1 - 0.5) * W; }
-        else if (mv === 'orbit') { const an = t * (0.8 + h1) + h2 * 6.283, rr = W * (1.1 + h3 * 0.9); x = cx + Math.cos(an) * rr; y = cy + (h3 * 2 - 1) * L * 0.9 + Math.sin(t + i) * 0.03; z = cz + Math.sin(an) * rr; }
-        else if (mv === 'flicker') { const j = Math.floor(t * 7 + h1 * 9); x = cx + (hrand(i + j, 4) - 0.5) * W * 2.2; y = cy + (hrand(i + j, 5) * 2 - 1) * L; z = cz + (hrand(i + j, 6) - 0.5) * W * 0.6; }
-        else { x = cx + (h3 - 0.5) * W * 2 + Math.sin(t * 1.7 + i * 1.3) * W * 0.4; y = cy - L * 0.8 + ph * L * 2.2; z = cz + Math.cos(t * 1.3 + i) * W * 0.5; } // drift
-        r[i * 3] = x; r[i * 3 + 1] = y; r[i * 3 + 2] = z; }
-      A.needsUpdate = true; pts.material.opacity = 0.9 * pulse; }
-  };
-  glint.onBeforeRender = () => update(Math.round(performance.now() / 16) * 0.016);
-  update(0.5);
-  root.userData.enhFx = { update, theme, plus };
-  return { update, color: T.c };
+  if (!nv) return null;
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let vo = 0, io = 0;
+  for (const [geo, mx] of parts) { const P = geo.attributes.position, N = geo.attributes.normal, n = P.count, flip = mx.determinant() < 0; _sn.getNormalMatrix(mx);
+    for (let i = 0; i < n; i++) { _sv.fromBufferAttribute(P, i).applyMatrix4(mx); pos.set([_sv.x, _sv.y, _sv.z], (vo + i) * 3); if (N) { _sv.fromBufferAttribute(N, i).applyMatrix3(_sn).normalize(); nor.set([_sv.x, _sv.y, _sv.z], (vo + i) * 3); } }
+    if (geo.index) { const I = geo.index.array; for (let i = 0; i < I.length; i += 3) { idx[io++] = I[i] + vo; idx[io++] = I[flip ? i + 2 : i + 1] + vo; idx[io++] = I[flip ? i + 1 : i + 2] + vo; } } else for (let i = 0; i < n; i++) idx[io++] = vo + i;
+    vo += n; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere(); return g;
+}
+const ENH_NP = [0, 0, 0, 0, 0, 0, 0, 6, 10, 16, 24]; // particles per + level (≤ 25)
+// root: weapon/shield group, geo: merged shell geometry (owned by this item, disposed with it)
+export function addEnhFX(root, theme, plus, geo, shield = false) {
+  const p = Math.max(0, Math.min(10, plus | 0)); if (!p || !geo) return null;
+  const low = globalThis.__G?.settings?.quality === 'low', T = ENH_THEME[theme] || ENH_THEME.w1, objs = [];
+  const mk = (m, ro) => { const me = new THREE.Mesh(geo, m); me.renderOrder = ro; me.frustumCulled = false; me.raycast = () => {}; me.userData.noOutline = true; me.userData.noMerge = true; me.castShadow = me.receiveShadow = false; me.onBeforeRender = enhTick; root.add(me); objs.push(me); return me; };
+  if (p >= 10) { mk(shellMat(theme, 10, low, true, shield), 3); mk(shellMat(theme, 10, low, false, shield), 4); } // dark violet core + violet flowing rim just outside // dark violet core + violet rim
+  else mk(shellMat(theme, p, low, false, shield), 3);
+  // particles: born on random shell vertices, drifting out along the normal and upward, ≤ 0.12 away, then respawn
+  const n = low ? 0 : ENH_NP[p]; let pts = null;
+  if (n) {
+    const P = geo.attributes.position, N = geo.attributes.normal, src = new Float32Array(n * 6), arr = new Float32Array(n * 3), col = new Float32Array(n * 3);
+    const c0 = new THREE.Color(p >= 10 ? ENH_DARK.wisp : T.c).lerp(new THREE.Color(ENH_DARK.edge), p === 9 ? 0.45 : 0);
+    for (let i = 0; i < n; i++) { const v = Math.floor(hrand(i, 7) * P.count); src.set([P.getX(v), P.getY(v), P.getZ(v), N.getX(v), N.getY(v), N.getZ(v)], i * 6); }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(arr, 3)); pg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    pts = new THREE.Points(pg, new THREE.PointsMaterial({ vertexColors: true, map: enhTex(p >= 10 ? 'ember' : T.tex === 'leaf' || T.tex === 'rune' ? T.tex : 'ember'), size: shield ? 0.065 : 0.06, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    pts.material.userData.shared = false; pts.frustumCulled = false; pts.renderOrder = 5; pts.raycast = () => {}; root.add(pts); objs.push(pts);
+    let last = -1; const r = arr;
+    pts.onBeforeRender = () => { enhTick(); const t = ENH_U.uT.value; if (t === last) return; last = t;
+      for (let i = 0; i < n; i++) { const ph = (t * (0.5 + hrand(i, 1) * 0.6) + hrand(i, 2)) % 1, o = i * 6, d = ph * 0.1;
+        r[i * 3] = src[o] + src[o + 3] * d * 0.6; r[i * 3 + 1] = src[o + 1] + src[o + 4] * d * 0.6 + ph * 0.12; r[i * 3 + 2] = src[o + 2] + src[o + 5] * d * 0.6;
+        const f = Math.sin(ph * Math.PI); col[i * 3] = c0.r * f; col[i * 3 + 1] = c0.g * f; col[i * 3 + 2] = c0.b * f; }
+      pg.attributes.position.needsUpdate = true; pg.attributes.color.needsUpdate = true; };
+  }
+  root.userData.enhFx = { theme, plus: p, objs };
+  return { color: p >= 10 ? ENH_DARK.edge : T.c };
 }
 // ---------- ENHANCEMENT GLOW (+level reward; thresholds are a small table, effects are cheap) ----------
 // edge = additive fringe behind the blade (1 draw), aura = halo sprite, trail = swing ribbon (tick-updated, 1 draw), spark = sparkle points
@@ -2118,7 +2144,7 @@ function shieldFaceTex(kind, base, emblem, trim) {
 function shieldEnh(g, spec) { // shield + level: rim/face aura, boss + emblem glow, ward ripple at +9/+10, themed like the weapons
   const p = Math.min(10, spec?.plus | 0); if (!p) return;
   const rar = spec.rarity || 'white', th = rar === 'orange' ? (spec.colo || /^colo/.test(spec.nkey || '') || (spec.lvl || 0) > 40 ? 'colo' : 'raid') : rar === 'blue' ? (spec.model ? 'ultra' : 'blue') : rar === 'green' ? 'green' : 'w' + Math.max(0, Math.min(8, spec.tier ?? 1));
-  addEnhFX(g, th, p, { c: [0, 0, 0.02], len: 0.48, w: 0.36, tip: [0, 0.3, 0.1], core: [0, 0, 0.13], shield: true });
+  addEnhFX(g, th, p, g.userData.enhGeo, true); g.userData.enhGeo = null; // shell on rim, boss and emblem (fresnel only: no face-covering aura)
 }
 export function buildShieldModel(spec, cls = 'fighter', trimC = 0xf2c040) {
   const g = new THREE.Group(), K = new Kit(); const h = buildShield(K, g, spec || {}, { trimC, topC: 0x8a2a2a, darkLeather: tmat(leatherTex(0x3a2416, 0)), style: cls }); K.bake();
@@ -2147,7 +2173,7 @@ export function glbWeaponParts(look = {}) {
   if (off) { const sh = buildShieldModel(off, style, look.trim ?? 0xf2c040), q = new THREE.Group(); q.name = 'procShield'; sh.rotation.y = Math.PI / 2; sh.scale.setScalar(0.62); sh.position.set(0.05, 0, 0); q.add(sh); out.push({ obj: q, socket: 'sock_shield', fallback: 'sock_handL', kind: 'shield' }); }
   return out;
 }
-function buildShield(K, parent, spec, ctx) { LP++; try { return buildShield0(K, parent, spec, ctx); } finally { LP--; } }
+function buildShield(K, parent, spec, ctx) { LP++; const rc = (spec?.plus | 0) > 0 ? kitRecord(K, parent) : null; try { return buildShield0(K, parent, spec, ctx); } finally { LP--; if (rc) { rc.stop(); parent.userData.enhGeo = mergeShell(rc.rec, (c) => c.z > -0.035); } } }
 function buildShield0(K, parent, spec, ctx) {
   const { trimC, darkLeather, style } = ctx, A = (m, geo, p, r, s, no) => K.add(parent, m, geo, p, r, s, no);
   const t = Math.max(0, Math.min(8, spec.tier ?? 1)), rar = spec.rarity || 'white', boss = spec.unique ? bossOf(spec) : null;
@@ -2263,6 +2289,7 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
   let wood = mat(TP ? TP.wood : tier >= 2 ? 0x4a2a1a : 0x6d4c2f), leather = mat(tier >= 6 ? 0x2a1a24 : 0x4a2e1c);
   const gemC = glow || TP?.gem || [0x4ac8ff, 0x4ac8ff, 0x3ad87a, 0xb04aff, 0xff5a3a].at(Math.min(tier, 4));
   let gem = mat(gemC, { emissive: gemC, ei: glow ? 1.6 : TP ? 1.0 : 0.7 });
+  const recK = (spec?.plus | 0) > 0 ? kitRecord(K, g) : null; // enhancement shell: remember the pieces
   const A = (m, geo, p, r, s, no) => K.add(g, m, geo, p, r, s, no);
   let fx = { y0: 0.25, len: 1.0, r: 0.1 };
   if (wstyle === 'green') { metal = mat(mix(color, 0x3ad87a, 0.1), { metal: true }); edge = mat(lighten(mix(color, 0x3ad87a, 0.1), 0.45), { metal: true, rough: 0.2 }); }
@@ -2393,15 +2420,15 @@ function buildWeapon0(type, color, glow, tier, KK, spec) {
     halo.position.set(type === 'bow' ? -0.1 : 0, fx.y0 + fx.len * (type === 'staff' ? 0.5 : 0.55), 0); halo.scale.setScalar(type === 'staff' ? 0.7 : 0.45); g.add(halo); g.userData.halo = halo;
   }
   // enhancement glow (+5 edge fringe, +7 aura, +9 bright aura + swing trail), coloured by rarity
+  recK?.stop();
   const plus = Math.min(10, spec?.plus | 0), eth = enhTheme(wstyle, tier), lowQ = globalThis.__G?.settings?.quality === 'low';
-  const EF = plus ? { edge: fx.outline ? 0.1 + plus * 0.06 : 0, trail: plus >= 9 && !lowQ } : null, ec = (ENH_THEME[eth] || ENH_THEME.w1).c; let trail = null;
-  if (EF) { const bx = type === 'bow' ? -0.08 : 0, h = fx.halo; addEnhFX(g, eth, plus, { c: [bx, fx.y0 + fx.len * 0.5, 0], len: fx.len * 0.55, w: Math.max(0.08, fx.r || 0.1), tip: [bx, fx.y0 + fx.len * (type === 'bow' ? 0.5 : 0.95), 0.03], core: h ? [h[0], h[1], (h[2] || 0) + 0.04] : [bx, fx.y0 + fx.len * 0.5, 0.04] });
-    if (EF.edge && fx.outline) { const P = fx.outline, ge = shapeGeo(`sqE${tier}${org ? 'g' : ''}`, (q) => { q.moveTo(P[0][0], P[0][1]); for (const p of P.slice(1)) q.lineTo(p[0], p[1]); q.closePath(); }, 0.01, 0, 2); const em = new THREE.Mesh(ge, new THREE.MeshBasicMaterial({ color: ec, transparent: true, opacity: EF.edge, blending: THREE.AdditiveBlending, depthWrite: false })); em.position.set(0, fx.by - 0.03, -0.03); em.scale.set((fx.sx || fx.scale) * 1.22, fx.scale * 1.06, 1); em.renderOrder = 2; g.add(em); }
+  const EF = plus ? { trail: plus >= 9 && !lowQ } : null, ec = plus >= 10 ? ENH_DARK.edge : new THREE.Color((ENH_THEME[eth] || ENH_THEME.w1).c).lerp(new THREE.Color(ENH_DARK.edge), plus >= 9 ? 0.45 : 0).getHex(); let trail = null;
+  if (EF) { const y0 = fx.y0 - 0.12; addEnhFX(g, eth, plus, mergeShell(recK.rec, (c) => type === 'bow' || type === 'crossbow' || c.y >= y0));
     if (false) { const s2 = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowSprite(), color: ec, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: EF.aura })); s2.position.set(type === 'bow' ? -0.1 : 0, fx.y0 + fx.len * 0.5, 0); s2.scale.set(EF.auraS * 0.7, EF.auraS * (0.5 + fx.len * 0.9), 1); g.add(s2); if (!g.userData.halo) g.userData.halo = s2; }
-    if (EF.trail) { const N = 12, geo = new THREE.BufferGeometry(), pos = new Float32Array(N * 2 * 3), al = new Float32Array(N * 2 * 4); for (let i = 0; i < N; i++) for (let k = 0; k < 2; k++) { const c = new THREE.Color(ec), a = Math.pow(1 - i / N, 1.5) * (k ? 0.6 : 0.0); al.set([c.r * a, c.g * a, c.b * a, 1], (i * 2 + k) * 4); }
+    if (EF.trail) { const N = 12, geo = new THREE.BufferGeometry(), pos = new Float32Array(N * 2 * 3), al = new Float32Array(N * 2 * 4); for (let i = 0; i < N; i++) for (let k = 0; k < 2; k++) { const c = new THREE.Color(ec), a = Math.pow(1 - i / N, 1.8) * (k ? 0.55 : 0.0); al.set([c.r * a, c.g * a, c.b * a, 1], (i * 2 + k) * 4); }
       const idx = []; for (let i = 0; i < N - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); geo.setIndex(idx); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(al, 4));
       trail = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); trail.frustumCulled = false; g.add(trail);
-      trail.userData = { N, hist: [], tip: new THREE.Vector3(type === 'bow' ? -0.04 : 0, fx.y0 + fx.len, 0), mid: new THREE.Vector3(type === 'bow' ? -0.04 : 0, fx.y0 + fx.len * 0.62, 0) }; }
+      trail.userData = { N, hist: [], tip: new THREE.Vector3(type === 'bow' ? -0.04 : 0, fx.y0 + fx.len, 0), mid: new THREE.Vector3(type === 'bow' ? -0.04 : 0, fx.y0 + fx.len * 0.86, 0) }; } // thin ribbon hugging the tip's arc
   }
   // animation: spinning/orbiting pivots + a breathing halo for legendaries (1.5 s pulse, WEAPON-ART vein pulse). Driven by the halo's
   // onBeforeRender so it runs wherever the weapon is shown (procedural hero, glTF hero socket, gallery, previews); animate() also calls tick.
