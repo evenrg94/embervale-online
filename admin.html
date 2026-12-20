@@ -774,6 +774,12 @@ const GT_LABEL = {
   gt_aLvl: ['Armor per level', '', 0.1],
   gt_coef1: ['Bonus stat 1 per level', 'Weapon/shield bonus stats: level × this × rarity stat base. 1st stat is the class main stat.', 0.01],
   gt_coef2: ['Bonus stat 2 per level', '', 0.01], gt_coef3: ['Bonus stat 3 per level', '', 0.01], gt_coef4: ['Bonus stat 4 per level', '', 0.01],
+  gt_curveFrom: ['Gear curve: from level', 'Gear above this level gets the extra per-level growth below (35 = the expansion, where monsters also get tougher per level).', 1],
+  gt_curveLvl: ['Gear curve: extra per level', 'Weapon damage, armor, primary stats and Resist of gear grow this much more per level above the "from" level (0.03 = +3%/level: Lv44 ×1.27, Lv52 ×1.51, Lv60 ×1.75). New drops; items made before v0.20 were rescaled once on load.', 0.005],
+  gt_setMult: ['Dungeon blue set ×', 'Stats and armor of dungeon blue set pieces (top/pants/boots). 1.1 = 10% above the old sets.', 0.01],
+  gt_raidMult: ['Raid armor (Wyrmforged) ×', 'Stats and armor of Vyrnax raid armor vs plain bracket armor. 1.2 = the raid premium.', 0.01],
+  gt_pvpMult: ['PvP armor ×', 'Stats and armor of PvP honor armor vs plain bracket armor. 1.15 = level with the dungeon set of the same level.', 0.01],
+  gt_enhPerLevel: ['Enhancement per +', 'Each + adds this share of the item\'s weapon damage / armor / block / Resist (0.07 = +7%, +10 = ×1.7). Applies to every item at once, old ones too.', 0.005],
   gt_wtSwitch: ['Weapon type switch margin', 'Auto-equip only swaps to a weapon of another type (mace ↔ hammer, bow ↔ crossbow, staff ↔ wand…) when it scores this much better (0.1 = 10%).', 0.01],
   gt_ultraChance: ['Blue ultra-rare chance', 'Per kill from Lv18+ monsters (elites ×5). 0.0005 = 0.05%.', 0.0001],
   gt_resBase: ['Accessory Resist base', 'Resist = (base + level × per-level) × slot × rarity Resist ×. Resist reduces magic damage (caster monsters, skills, telegraphs, PvP skills).', 0.1],
@@ -788,7 +794,7 @@ const ACC_FIELDS_UI = [['res', 'Resist ×', 0.05], ['st', 'Stat/buff budget ×',
 const WT_COLS = [['dmg', 'Damage ×', 0.01], ['spd', 'Swing time ×', 0.01], ['crit', 'Crit +%', 0.5], ['range', 'Range ×', 0.01], ['pierce', 'Pierce %', 1], ['sp', 'Power ×', 0.01], ['cast', 'Cast ×', 0.01]]; // admin knobs wt_<type>[_<field>]
 const RAR_COLS = [['white', 'White'], ['green', 'Green'], ['unique', 'Green unique'], ['blue', 'Blue (ultra)'], ['orange', 'Orange (raid)']];
 const RAR_FIELDS = [['dmg', 'Damage ×', 0.01], ['st', 'Stat base ×', 0.01], ['nMin', 'Min stats', 1], ['nMax', 'Max stats', 1], ['arm', 'Shield armor ×', 0.01], ['block', 'Shield block %', 1]];
-const PREV_LV = [1, 8, 15, 22, 25, 29, 35];
+const PREV_LV = [1, 8, 15, 22, 29, 35, 44, 52, 60];
 const gDef = (k) => D.gearDefault?.(k);
 const gSaved = (k) => { const r = (S.knobs || []).find((x) => x.key === k); return r ? +r.value : null; };
 const gCur = (k) => (k in S.gd ? S.gd[k] : gSaved(k) ?? gDef(k));
@@ -802,7 +808,7 @@ function wPrev(cls, rk, lvl, wt, nkey) {
   const R = I.tunedRarity(rk, nkey), out = {};
   if (wt === 'shield') { const a = I.shieldArmorAt(lvl, R); out.main = `Armor ${rg(I.rollRange(a, lvl, I.shieldArmorAt(lvl + D.GEAR_TUNE.rollLevels, R)))} · Block ${rg(I.rollRange(R.block, lvl, R.block + 4, true))}%`; }
   else { const w = D.WEAPON_TYPES[wt] ? wt : null, d = I.weaponDmgAt(lvl, R, w); out.main = `Dmg ${rg(I.rollRange(d, lvl, I.weaponDmgAt(lvl + D.GEAR_TUNE.rollLevels, R, w)))}`; }
-  const st = []; for (let i = 0; i < R.n[1]; i++) st.push(rg(I.rollRange(lvl * I.statCoef(i) * R.st, lvl)));
+  const st = []; for (let i = 0; i < R.n[1]; i++) st.push(rg(I.rollRange(lvl * I.statCoef(i) * R.st * (I.gearCurve ? I.gearCurve(lvl) : 1), lvl)));
   out.stats = R.n[1] ? `${R.n[0] === R.n[1] ? R.n[0] : R.n[0] + '–' + R.n[1]} stats: ${st.join(' / ')}` : 'no stats';
   return out;
 }
@@ -822,7 +828,7 @@ function gearPrevH() {
    <div class="card"><h2>Named weapons & shields</h2><p class="soft tiny" style="margin-top:0">Extra multipliers on top of the rarity row (1 = no change). Damage × also scales a shield's armor.</p>
     <div class="tw"><table><thead><tr><th>Item</th><th>Damage ×</th><th>Stats ×</th><th>Range</th></tr></thead><tbody>${named}</tbody></table></div></div>
    <div class="card"><h2>Accessories: Resist floor–cap</h2><p class="soft tiny" style="margin-top:0">Per rarity (white · green · unique · blue · orange); budget = primary-stat total at that level.</p><div class="tw"><table><thead><tr><th>Slot</th>${PREV_LV.map((l) => `<th class="n">Lv ${l}</th>`).join('')}</tr></thead><tbody>
-    ${I.resistAt ? ['necklace', 'earring', 'ring'].map((sl) => `<tr><th>${esc(SLOT(sl))}</th>${PREV_LV.map((lv) => `<td class="n tiny">${RAR_COLS.map(([r]) => rg(I.rollRange(I.resistAt(lv, sl, r), lv, I.resistAt(lv + D.GEAR_TUNE.rollLevels, sl, r)))).join(' · ')}</td>`).join('')}</tr>`).join('') + `<tr><th>Stat budget</th>${PREV_LV.map((lv) => `<td class="n tiny">${RAR_COLS.map(([r]) => Math.round(2 * D.GEAR_TUNE.accCoef * D.ACC_RARITY[r].st * lv)).join(' · ')}</td>`).join('')}</tr>` : ''}</tbody></table></div></div>
+    ${I.resistAt ? ['necklace', 'earring', 'ring'].map((sl) => `<tr><th>${esc(SLOT(sl))}</th>${PREV_LV.map((lv) => `<td class="n tiny">${RAR_COLS.map(([r]) => rg(I.rollRange(I.resistAt(lv, sl, r), lv, I.resistAt(lv + D.GEAR_TUNE.rollLevels, sl, r)))).join(' · ')}</td>`).join('')}</tr>`).join('') + `<tr><th>Stat budget</th>${PREV_LV.map((lv) => `<td class="n tiny">${RAR_COLS.map(([r]) => Math.round(2 * D.GEAR_TUNE.accCoef * D.ACC_RARITY[r].st * lv * (I.gearCurve ? I.gearCurve(lv) : 1))).join(' · ')}</td>`).join('')}</tr>` : ''}</tbody></table></div></div>
    <div class="card"><h2>${esc(CLS(c))} armor (white · green)</h2><div class="tw"><table><thead><tr><th>Slot</th>${PREV_LV.map((l) => `<th class="n">Lv ${l}</th>`).join('')}</tr></thead><tbody>${arm}</tbody></table></div></div>`;
 }
 function gearH() {

@@ -292,6 +292,12 @@ export const GEAR_TUNE = {
   resBase: 3, resLvl: 1.2, resNeck: 1, resEar: 0.6, resRing: 0.5, resK: 14, resCap: 0.6, aimLv: 4, aimDex: 1.2, hitBase: 0.84, hitUp: 0.35, hitDown: 0.6, hitMax: 0.95, hitMin: 0.3, mobEvaLv: 4, mobEvaBase: 8, intRes: 0.5, intMp: 3, strDef: 1, // v0.15 balance: resK 8->14 (cap reached later), aim per DEX 2->1.2, off-class stat conversions
   magicArmor: 0.5, // share of the armor reduction that still applies to magic hits
   accCoef: 0.32, // accessory primary-stat budget per item level for a green (x rarity 'st')
+  // v0.20 gear rebalance (tools/t_gear_curve.py): gear curve + source multipliers. Existing items are rescaled once on load (items.js migrateGear).
+  curveFrom: 35, curveLvl: 0.03, // every level-scaled gear value grows an extra curveLvl per level above curveFrom (Lv44 x1.27, Lv52 x1.51, Lv60 x1.75)
+  setMult: 1.1, // dungeon blue set pieces (top/pants/boots): stats + armor x (was 1; owner: blues a bit better)
+  raidMult: 1.2, // Vyrnax Wyrmforged raid armor vs bracket armor (stats + armor)
+  pvpMult: 1.15, // PvP honor armor vs bracket armor (was 1.05; 1.15 keeps it level with the dungeon set of the same level)
+  enhPerLevel: 0.07, // enhancement: weapon damage / armor / block / Resist per + (ENHANCE.perLevel)
   wtSwitch: 0.1, // auto-equip: a weapon of another type must score this much better (10%) than the equipped one (no flip-flopping)
 };
 // Accessory rarity ladder (necklace / earring / ring): res = base Resist x, st = primary-stat + buff budget vs green,
@@ -417,6 +423,7 @@ export function applyGearKnobs(k) {
   for (const r in ACC_RARITY) { const A = ACC_RARITY[r]; if (A.nMax < A.nMin) A.nMax = A.nMin; A.nb = Math.min(3, Math.round(A.nb)); }
   GEAR_TUNE.resCap = Math.min(0.9, GEAR_TUNE.resCap);
   rebuildBuildWeights();
+  ENHANCE.perLevel = GEAR_TUNE.enhPerLevel; GEAR_TUNE.curveFrom = Math.round(GEAR_TUNE.curveFrom);
   GEAR_TUNE.rollLevels = Math.max(0, Math.round(GEAR_TUNE.rollLevels)); GEAR_TUNE.rollCapX = Math.max(1, GEAR_TUNE.rollCapX); GEAR_TUNE.rollSkew = Math.max(0.1, GEAR_TUNE.rollSkew);
 }
 export const SHIELD_NAMES = ['Buckler', 'Kite Shield', 'Heater Shield', 'Tower Shield', 'Aegis']; // by gear tier

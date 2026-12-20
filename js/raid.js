@@ -5,7 +5,7 @@
 // RAID.tick(dt) in the main loop, RAID.openNpc(id) in openNpc, RAID.onKill(e) in killEnemy, RAID.onHit(e, dmg, o) in hurtEnemy.
 import * as THREE from 'three';
 import * as D from './data.js';
-import { state as G, genItem, genAccessory, genRaidWeapon, genShield, applyRolls, PRIMARY, gearScore as itemGS, rand, randi, pick, clamp, uid, mobStats, mobAim, mobEva, hitChance, genPvpPiece } from './items.js';
+import { state as G, genItem, genAccessory, genRaidWeapon, gearCurve, genShield, applyRolls, PRIMARY, gearScore as itemGS, rand, randi, pick, clamp, uid, mobStats, mobAim, mobEva, hitChance, genPvpPiece } from './items.js';
 import * as C from './companions.js';
 
 // =====================================================================================================
@@ -33,8 +33,9 @@ export function genWyrmforged(cls, slot) {
   slot = slot || pick(['helmet', 'top', 'pants', 'boots']);
   const lvl = 35, it = genItem({ slot, rarity: 'white', lvl, cls });
   it.rarity = 'blue'; it.stats = {}; it.buffs = {};
-  PRIMARY[cls].forEach((k, i) => { it.stats[k] = Math.round(lvl * [0.9, 0.55, 0.35][i] * 1.2); });
-  it.armor = Math.round((it.roll?.armor?.[0] || it.armor) * 1.25 * 1.2);
+  const m = D.GEAR_TUNE.raidMult ?? 1.2, gc = gearCurve(lvl); // raid premium: knob gt_raidMult (v0.20 gear rebalance)
+  PRIMARY[cls].forEach((k, i) => { it.stats[k] = Math.round(lvl * [0.9, 0.55, 0.35][i] * m * gc); });
+  it.armor = Math.round((it.roll?.armor?.[0] || it.armor) * 1.25 * m);
   applyRolls(it); // loot v2: floor -> cap rolls
   it.jset = 'wyrmforged'; it.raid = 'wyrmforged'; it.name = `Wyrmforged ${WYRM_PIECE[cls][slot]}`;
   return it;
