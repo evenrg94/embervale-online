@@ -311,6 +311,7 @@ const KNOWN_KNOBS = {
   expDmg: ['Expansion zones: monster damage ×', 'Damage multiplier for every monster in the Ch5-7 zones and dungeons (on top of the per-level ramp).', 0.25, 5, 0.05, 1],
   expDef: ['Expansion zones: monster armor ×', 'Armor multiplier for every monster in the Ch5-7 zones and dungeons: more armor = heroes deal less damage per hit.', 0.25, 5, 0.05, 1.5],
   autoChampLv: ['Auto-hunt: champion level margin', 'Auto-hunt takes on a world champion up to this many levels above the hero (needs 3+ HP potions).', 0, 10, 1, 1],
+  autoDodgeReact: ['Auto-play: dodge reaction (s)', 'How long auto-play takes to react to a boss/elite telegraph before stepping out (gets ~0.1 s faster with experience, min 0.12 s).', 0.1, 0.6, 0.05, 0.25],
   rerollMax: ['Re-rolls per item', 'How many times one piece of gear can be re-rolled.', 1, 100, 1, 10],
   xpMult: ['XP multiplier', 'All XP gained. 1 = normal, 2 = double XP event.', 0, 10, 0.05],
   goldMult: ['Gold multiplier', 'Gold from monsters, quests and sales.', 0, 10, 0.05],
@@ -442,6 +443,7 @@ const KNOB_HELP = {
   baneHpMult: ['Bane has more HP: he dies less.', 'Bane is squishier.'],
   // auto
   autoChampLv: ['Auto-hunt takes on world champions further above the hero\'s level: riskier, more deaths.', 'Only champions closer to the hero\'s level. 0 = never above the hero\'s level.'],
+  autoDodgeReact: ['Auto-play reacts later to telegraphs: more hits taken, looks less robotic.', 'Auto-play steps out of telegraphs sooner: fewer hits, near-perfect dodging.'],
   // mail
   mailPostage: ['Mailing each item costs more gold.', 'Cheaper item mail. 0 = free.'],
   mailGoldFeePct: ['A bigger cut is taken from gold sent by mail.', 'A smaller cut. 0 = no fee.'],

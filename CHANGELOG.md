@@ -2,6 +2,13 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-20 — v0.19.9: Auto-play learns boss mechanics
+
+- **Auto-play dodges.** Auto-hunt, auto-quest and dungeon auto-play see every boss, elite and champion telegraph and step out of it after a short, human-like delay. Melee step out and back in; ranged keep shooting while they move. In testing it avoided about 90-100% of telegraphed hits, took about half the damage per minute, used far fewer potions and did not die.
+- **It learns each monster.** It remembers what hit it and adapts: it widens its margins and stands clear of cleaves and slams. It also shields or drinks a potion before a big hit it can't escape, and rests before pulling a boss. The first time it figures out an ability you'll see "🧠 Learned: …". What it learns is saved with your hero.
+- **Companions and Bane** dodge dungeon telegraphs too.
+- It only acts while auto-play is on: never during manual control, and not in the Vyrnax raid or the Sunken Colosseum, which have their own bots. Admin knob autoDodgeReact sets the reaction delay (default 0.25 s).
+
 ## 2026-12-20 — v0.19.8: Gear rebalance
 
 - **Newer gear is stronger.**
