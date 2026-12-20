@@ -898,7 +898,7 @@ function autoPlaySettings(st) {
     <div class="row"><button class="btn sm ${G.autoPlay ? 'pri' : ''}" data-act="aptoggle">Auto-play: ${G.autoPlay ? (apMode() === 'quest' ? 'Questing' : 'Hunting') : 'Off'}</button><span class="soft" style="font-size:12px">Also the AUTO button by the attack button (Z on desktop)${qok ? '; hold it to pick a mode' : ''}. Not in towns or PvP.</span></div>
     ${qok ? `<div class="row"><span class="aplab">AUTO button does</span><button class="btn sm ${mode === 'quest' ? 'pri' : ''}" data-act="apmode" data-v="quest">Do quests</button><button class="btn sm ${mode === 'hunt' ? 'pri' : ''}" data-act="apmode" data-v="hunt">Hunt here</button></div>` : ''}
     ${pick('autoHpPct', [25, 40, 55, 70], '%')}
-    ${pick('autoRadius', [15, 30, 45, 60], 'm')}
+    ${pick('autoRadius', [1, 15, 30, 45, 60], 'm')}${st.autoRadius <= 1 ? '<div class="soft" style="font-size:11px;margin:-2px 0 4px">1 m: stay on the spot and fight whatever comes to you (no roaming, no elite hunting).</div>' : ''}
     <div class="row"><span class="aplab">Use skills</span><button class="btn sm ${st.autoSkills ? 'pri' : ''}" data-act="apset" data-k="autoSkills">${st.autoSkills ? 'On' : 'Off'}</button></div>
     ${tog('autoAcceptQuests', 'Auto-accept quests')}${tog('autoSpendPoints', 'Spend new points')}${tog('autoRestock', 'Restock potions in town')}${tog('autoRevive', 'Revive and resume')}`;
 }

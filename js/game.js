@@ -2682,7 +2682,7 @@ function apPickTarget(filler) { // filler (owner 12-19): quest hunt area has no 
       if (!focus && !dBoss && (e.boss || e.def.elite || e.lvl > lv + 3)) continue;
       if (focus && e.lvl > lv + 5 && !e.boss) continue;
       if (Math.hypot(e.pos.x - A.x, e.pos.z - A.z) > R) continue;
-    } else if (dist2(e.pos, p.pos) > R) continue;
+    } else if (dist2(e.pos, p.pos) > Math.max(R, 15) ** 2) continue; // attackers: fight back within the radius (min 15 m) — was squared distance vs R, i.e. ~5 m
     const sc = dist2(e.pos, p.pos) + Math.max(0, 2 - G.clearanceAt(e.pos.x, e.pos.z)) * 8 /* monsters hugging walls/props last */
       + (AP.dungeon ? Math.abs(roomOf(e.pos.x, e.pos.z) - roomOf(p.pos.x, p.pos.z)) * 25 : 0) /* dungeons: same room first, then the next rooms */
       + (AP.dungeon && e.boss && !attacking && !F?.has(e.key) ? 1e6 : 0) - (attacking ? 1000 : 0) - (F?.has(e.key) || encM ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
@@ -2752,7 +2752,7 @@ function updateAutoPlay(dt) {
     if (Math.hypot(p.pos.x - R0.x, p.pos.z - R0.z) < 2.5) { stopAutoPlay('nopots', 'Auto-play stopped: out of healing potions.'); return false; }
     return apMoveTo(R0, dt);
   }
-  if (!quest && !AP.dungeon && G.settings.autoElite !== false) eliteRoam(dt);
+  if (!quest && !AP.dungeon && G.settings.autoElite !== false && !(G.settings.autoRadius <= 1)) eliteRoam(dt); // owner (12-20): 1 m radius = stay put
   const A = AP.anchor, dA = Math.hypot(p.pos.x - A.x, p.pos.z - A.z);
   // target
   AP.think -= dt;
