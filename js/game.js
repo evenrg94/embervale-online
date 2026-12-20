@@ -740,7 +740,7 @@ function mirrorStart(m) {
   if (AP) stopAutoPlay('mirror', 'The Mirror must be faced by your own hand');
   G.cancelAutoWalk?.(); p.auto = false;
   // companions wait outside the shrine (their contracts keep running; they come back after the trial)
-  const comps = G.ents.filter((e) => e.kind === 'companion'); comps.forEach((e) => scene.remove(e.mesh));
+  const comps = G.ents.filter((e) => e.kind === 'companion'); comps.forEach((e) => { scene.remove(e.mesh); disposeTree(e.mesh); });
   if (comps.length) { G.ents = G.ents.filter((e) => e.kind !== 'companion'); G.log('Your companions wait outside the shrine.'); }
   const st = mirrorStats();
   const mesh = buildHero({ ...UI.heroLook(s), promo: s.promo || 0, promoPath2: s.promoPath2 || null, wtype: s.equip.weapon?.wtype || null, outline: G.settings.quality !== 'low' });
@@ -763,8 +763,8 @@ function mirrorEnd(result) {
   const e = M.ent, s = G.s;
   if (result !== 'win') { // the reflection steps back into the glass
     burst(e.pos, 0xb8e8ff, 20, 6, 1);
-    scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); if (G.target === e) G.target = null;
-  } else G.after(3, () => { scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); });
+    scene.remove(e.mesh); disposeTree(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); if (G.target === e) G.target = null;
+  } else G.after(3, () => { scene.remove(e.mesh); disposeTree(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); });
   if (result === 'loss') { s.mirrorCd = Date.now() + knobOr('promo2MirrorCd', 60) * 1000; G.log(`🪞 Your reflection won. The shrine will answer again in ${Math.round(knobOr('promo2MirrorCd', 60))} s.`); }
   if (result === 'fled') G.toast('🪞 You left the shrine. The reflection fades back into the glass.');
   G.companions?.onZone?.(); // companions rejoin (after a loss they meet the hero wherever it respawns)
@@ -837,7 +837,7 @@ G.mount = null;
 G.bestMount = () => MOUNTS.filter((m) => G.s.level >= m.lvl && (!m.q || G.s.quests?.done?.[m.q])).pop() || null;
 G.dismount = () => {
   if (!G.mount) return;
-  scene.remove(G.mount.root); G.mount = null;
+  const r = G.mount.root; scene.remove(r); disposeTree(r); G.mount = null; // free the mount's GPU memory (was leaked on every dismount)
   document.getElementById('btnMount')?.classList.remove('on');
 };
 G.toggleMount = () => {
@@ -1169,7 +1169,7 @@ G.turnInQuest = (id, opts = {}) => {
     if (overflow.includes(it)) { // bag full: into storage (stack if possible)
       const st = G.s.storage, ex = st.find((x) => x && x.type === it.type && x.key === it.key && x.qty < 999);
       if (ex) ex.qty += it.qty; else st[st.findIndex((x) => !x)] = it;
-      G.log(`Bag full: <b>${itemName(it)}</b> ×${it.qty} sent to your storage (Pim in Thornwick).`); return;
+      G.log(`Bag full: <b>${itemName(it)}</b> ×${it.qty} sent to your storage (visit any Storage Keeper).`); return;
     }
     G.addItem(it);
   });
@@ -1806,7 +1806,7 @@ G.usePot = (kind) => {
 };
 G.useItem = (key) => {
   const c = D.CONSUMABLES[key], p = G.p;
-  if (c.mat) return;
+  if (c.mat || !p || p.dead) return; // nothing works on a corpse (the bag can still be open for the 1.2 s before the death screen)
   if (c.lvl > G.s.level) { G.toast(`Requires level ${c.lvl}`); return; }
   if (c.recall) {
     const to = c.recall === true ? 'town' : c.recall, Z = D.ZONES[to];
