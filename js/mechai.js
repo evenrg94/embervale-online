@@ -47,8 +47,8 @@ const on = () => G.settings?.autoDodge !== false;
 const knob = (k, d) => (I?.knob ? I.knob(k, d) : d);
 
 // ---------------------------------------------------------------- stats (tests / balancing)
-export const stats = { tele: 0, hit: 0, dodges: 0, dmg: 0, teleDmg: 0, pots: 0, shields: 0, by: {} };
-export function resetStats() { Object.assign(stats, { tele: 0, hit: 0, dodges: 0, dmg: 0, teleDmg: 0, pots: 0, shields: 0, by: {} }); }
+export const stats = { tele: 0, hit: 0, dodges: 0, dmg: 0, teleDmg: 0, pots: 0, shields: 0, moveT: 0, holdT: 0, by: {} };
+export function resetStats() { Object.assign(stats, { tele: 0, hit: 0, dodges: 0, dmg: 0, teleDmg: 0, pots: 0, shields: 0, moveT: 0, holdT: 0, by: {} }); }
 
 // ---------------------------------------------------------------- memory (persisted in the hero save, size-capped)
 const MAX_KEYS = 40;
@@ -186,10 +186,10 @@ export function tick(dt, t, opts = {}) {
   if (plan && !threats.length && Math.hypot(P.x - plan.x, P.z - plan.z) < 0.5) plan = null; // there and safe
   if (plan && !hz.some((h) => danger(h, plan.x, plan.z, 3) || danger(h, P.x, P.z, 1))) plan = null; // the danger is gone
   if (plan) {
-    if (Math.hypot(P.x - plan.x, P.z - plan.z) < 0.35) return 'hold';
+    if (Math.hypot(P.x - plan.x, P.z - plan.z) < 0.35) { stats.holdT += dt; return 'hold'; }
     const r = I.nav(plan, dt);
     if (r !== 'moved') { plan = null; return null; } // blocked: don't freeze, let the normal code run
-    return 'moved';
+    stats.moveT += dt; return 'moved';
   }
   if (threats.length) return null; // not reacted yet: carry on (reaction delay)
   // safe now: don't walk back into a pending hit (melee chasing its target / auto-walk through a circle)
@@ -200,7 +200,7 @@ export function tick(dt, t, opts = {}) {
       const L = d, ux = (t.pos.x - P.x) / L, uz = (t.pos.z - P.z) / L, goal = Math.max(0.5, L - range);
       for (let s = 0.8; s <= goal + 0.01; s += 0.8) {
         const x = P.x + ux * s, z = P.z + uz * s;
-        if (hz.some((h) => !h.inv && danger(h, x, z, margin(h)) && (h.land ?? h.until) - now < s / Math.max(1, G.st.move) + 0.6)) return 'hold';
+        if (hz.some((h) => !h.inv && danger(h, x, z, margin(h)) && (h.land ?? h.until) - now < s / Math.max(1, G.st.move) + 0.2)) { stats.holdT += dt; return 'hold'; } // walk back in so we arrive just after it lands
       }
     }
   }
@@ -215,9 +215,13 @@ function pickSpot(hz, t) {
   const cand = [];
   for (let ring = 1; ring <= 9; ring++) { const r = ring * 1.1; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2 + ring * 0.37; cand.push([P.x + Math.sin(a) * r, P.z + Math.cos(a) * r, r]); } }
   for (const h of hz) if (h.mech) { // straight out of each threat (fast exits from big circles) / straight in for inverted ones
-    const c = h.ctr(), dx = P.x - c.x, dz = P.z - c.z, L = Math.hypot(dx, dz) || 1, m = margin(h) + 0.4;
+    const c = h.ctr(), dx = P.x - c.x, dz = P.z - c.z, L = Math.hypot(dx, dz) || 1, m = margin(h) + 0.2;
     const want = h.inv ? Math.max(0, h.r - m - 1) : h.r + m;
     cand.push([c.x + dx / L * want, c.z + dz / L * want, Math.abs(want - L)]);
+    if (t && !t.dead && !h.inv) { // past / beside the target: a circle dropped on us is often best left by stepping through the boss
+      const tx = t.pos.x - c.x, tz = t.pos.z - c.z, TL = Math.hypot(tx, tz) || 1;
+      for (const k of [0, 0.5, -0.5]) { const ux = tx / TL * Math.cos(k) - tz / TL * Math.sin(k), uz = tz / TL * Math.cos(k) + tx / TL * Math.sin(k), x = c.x + ux * (h.r + m), z = c.z + uz * (h.r + m); cand.push([x, z, Math.hypot(x - P.x, z - P.z)]); }
+    }
   }
   for (const [x, z, d0] of cand) {
     if (!I.walkable(x, z) || I.clearance(x, z) < HERO_R + 0.15) continue;
