@@ -624,6 +624,7 @@ function migrateChar(s) {
     s.quests.done ||= {}; s.quests.active ||= {};
     for (const id of Object.keys(s.quests.active)) if (!D.QUESTS[id]) delete s.quests.active[id]; // removed/renamed quests (BUG-26)
     for (const id of Object.keys(s.quests.done)) if (!D.QUESTS[id]) delete s.quests.done[id];
+    for (const [id, a] of Object.entries(s.quests.active)) { const n = D.QUESTS[id].obj.length; if (!a || !Array.isArray(a.p) || a.p.length !== n) s.quests.active[id] = { ...(a || {}), p: Array.from({ length: n }, (_, i) => +(a?.p?.[i]) || 0) }; } // objective added since the save: undefined progress never counted up (kill: undefined < n)
     const reached = Object.keys(s.quests.done).concat(Object.keys(s.quests.active)).filter((id) => D.QUESTS[id]?.main);
     for (const id of reached) {
       let pre = D.QUESTS[id].pre, guard = 0;
