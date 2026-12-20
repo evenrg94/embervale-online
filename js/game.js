@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
 import * as COLO from './colosseum.js'; // COLO HOOK: raid 2, The Sunken Colosseum (registers its zone / data into data.js tables)
-import { state as G, HOTBAR_N, BLESSINGS, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor, wtypeOf, validWtype, classWtypes, migrateWtype } from './items.js';
+import { state as G, HOTBAR_N, BLESSINGS, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, migrateGear, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor, wtypeOf, validWtype, classWtypes, migrateWtype } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
 import * as HERO from './assets.js';
@@ -672,6 +672,8 @@ function migrateChar(s) {
   // weapon types (2026-12-18): cleric / archer / mage weapons without a wtype become mace / bow / staff (same look, same numbers);
   // every load (cheap) so mailed / traded / old storage items are covered too. A hammer + shield is fixed by enforceOffhand on recalc.
   [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || [])].forEach((it) => migrateWtype(it)); s.wt1 = 1;
+  // gear rebalance v0.20 (items.js migrateGear): items made before the gear curve are rescaled once (item.gv flag; roll % kept). Every load, so mailed / traded items are covered.
+  [...Object.values(s.equip || {}), ...(s.bag || []), ...(s.storage || []), ...(s.overflow || [])].forEach((it) => migrateGear(it));
   s.v = 2;
   return s;
 }

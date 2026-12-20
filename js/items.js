@@ -45,7 +45,38 @@ export function applyRolls(it, exact = {}) {
   for (const k of Object.keys(it.buffs || {})) it.buffs[k] = one(k, it.buffs[k], true);
   for (const k of ['dmg', 'armor', 'block', 'res']) if (it[k]) it[k] = one(k, it[k], k === 'block');
   it.roll = roll; it.rollPct = q.length ? Math.round(q.reduce((a, b) => a + b, 0) / q.length * 100) : 100;
+  it.gv = GEAR_VER; // made with the current gear formulas (migrateGear leaves it alone)
   return it;
+}
+// ---- gear rebalance migration (v0.20): items made before the gear curve are rescaled once, on load ----
+// it.gv: gear formula version (absent = before v0.20). Floor, cap and the rolled value of every primary stat, damage, armor and Resist
+// are multiplied by the same factor, so the roll % is kept. Block %, buffs and enhancement gains are not touched.
+export const GEAR_VER = 2;
+export function gearMigrateFactor(it) {
+  let f = gearCurve(it.lvl || 1);
+  if (it.raid === 'wyrmforged') f *= (GEAR_TUNE.raidMult ?? 1.2) / 1.2; // Wyrmforged was x1.2
+  else if (it.pvp && !isAcc(it.slot)) f *= (GEAR_TUNE.pvpMult ?? 1.05) / 1.05; // PvP armor was x1.05
+  else if (it.set && it.setTier != null && !it.pvp) f *= GEAR_TUNE.setMult ?? 1; // dungeon blue sets were x1
+  return f;
+}
+export function migrateGear(it) {
+  if (!it || it.type !== 'gear' || (it.gv || 0) >= GEAR_VER) return false;
+  const f = gearMigrateFactor(it), L = it.lvl || 1; it.gv = GEAR_VER;
+  if (Math.abs(f - 1) < 1e-6) return true;
+  // damage / Resist (and armor of plain drops) have exact caps = the value at lvl + rollLevels, which now includes the curve there too
+  const fc = gearCurve(L + GEAR_TUNE.rollLevels) / gearCurve(L), exactArmor = !(it.set || it.jset || it.raid === 'wyrmforged');
+  const sc = (v, m = f) => Math.max(1, Math.round(v * m));
+  const cur = (k) => (k in (it.stats || {}) ? it.stats[k] : it[k]), put = (k, v) => { if (k in (it.stats || {})) it.stats[k] = v; else it[k] = v; };
+  for (const k of [...Object.keys(it.stats || {}), 'dmg', 'armor', 'res']) {
+    const v = cur(k); if (!v) continue;
+    const r = it.roll?.[k];
+    if (!r) { put(k, sc(v)); continue; }
+    const [a, b] = r, q = b > a ? Math.min(1, Math.max(0, (v - a) / (b - a))) : 0; // keep the roll position
+    const A = sc(a), B = Math.max(A, sc(b, (k === 'dmg' || k === 'res' || (k === 'armor' && exactArmor)) ? f * fc : f));
+    it.roll[k] = [A, B]; put(k, A + Math.round(q * (B - A)));
+  }
+  pruneRoll(it);
+  return true;
 }
 // [floor, cap] exactly as applyRolls stores them (used by the admin Gear table preview too)
 export function rollRange(floor, lvl, exact, dec) {
@@ -53,11 +84,15 @@ export function rollRange(floor, lvl, exact, dec) {
   const c = dec ? +capOf(f, lvl, exact).toFixed(1) : Math.round(capOf(f, lvl, exact));
   return [f, c];
 }
+// ---- gear progression curve (v0.20 gear rebalance, tools/t_gear_curve.py) ----
+// Every level-scaled gear value (weapon damage, armor, primary stats, Resist) grows an extra curveLvl per level above curveFrom,
+// the same pace as expansion monster HP (hardHp 3%/level from Lv35), so newer gear clearly beats older gear. Knobs gt_curveFrom / gt_curveLvl.
+export const gearCurve = (L) => 1 + (GEAR_TUNE.curveLvl || 0) * Math.max(0, (L || 1) - (GEAR_TUNE.curveFrom ?? 35));
 // shared formulas (generation + admin preview)
 export const statCoef = (i) => [GEAR_TUNE.coef1, GEAR_TUNE.coef2, GEAR_TUNE.coef3, GEAR_TUNE.coef4][Math.min(3, i)];
-export const weaponDmgAt = (L, R, wt) => (GEAR_TUNE.wDmgBase + L * GEAR_TUNE.wDmgLvl) * 1.12 * R.dmg * (wt && WEAPON_TYPES[wt] ? WEAPON_TYPES[wt].dmg ?? 1 : 1);
-export const armorAt = (L, slot, cls, rarity) => (GEAR_TUNE.aBase + L * GEAR_TUNE.aLvl) * SLOT_ARMOR[slot] * ARMOR_MULT[cls] * (rarity === 'green' ? 1.1 : 1);
-export const shieldArmorAt = (L, R) => (GEAR_TUNE.aBase + L * GEAR_TUNE.aLvl) * 0.6 * 1.25 * R.arm;
+export const weaponDmgAt = (L, R, wt) => (GEAR_TUNE.wDmgBase + L * GEAR_TUNE.wDmgLvl) * 1.12 * R.dmg * (wt && WEAPON_TYPES[wt] ? WEAPON_TYPES[wt].dmg ?? 1 : 1) * gearCurve(L);
+export const armorAt = (L, slot, cls, rarity) => (GEAR_TUNE.aBase + L * GEAR_TUNE.aLvl) * SLOT_ARMOR[slot] * ARMOR_MULT[cls] * (rarity === 'green' ? 1.1 : 1) * gearCurve(L);
+export const shieldArmorAt = (L, R) => (GEAR_TUNE.aBase + L * GEAR_TUNE.aLvl) * 0.6 * 1.25 * R.arm * gearCurve(L);
 // rarity row with a named weapon's multipliers (admin "Named weapons" table)
 export function tunedRarity(rk, nkey) {
   const R0 = WEAPON_RARITY[rk] || WEAPON_RARITY.white, m = (nkey && NAMED_TUNE[nkey]) || {};
@@ -99,7 +134,7 @@ function weaponStats(it, cls, R, pool) {
   const n = randi(R.n[0], R.n[1]); if (!n) return;
   const P = (pool || PRIMARY[cls] || STATS).slice(), rest = STATS.filter((k) => !P.includes(k));
   const order = [...P.slice(0, 2).sort(() => Math.random() - 0.5), ...P.slice(2), ...rest.filter((k) => k !== OFF_STAT[cls]).sort(() => Math.random() - 0.5), ...rest.filter((k) => k === OFF_STAT[cls])];
-  for (let i = 0; i < n; i++) it.stats[order[i]] = it.lvl * statCoef(i) * R.st;
+  for (let i = 0; i < n; i++) it.stats[order[i]] = it.lvl * statCoef(i) * R.st * gearCurve(it.lvl);
 }
 
 // ---------- generation ----------
@@ -129,13 +164,14 @@ export function genItem({ slot, rarity = 'white', lvl = 1, cls, wtype, unique, n
   }
   it.name = `${N.mat[t]} ${N[slot]}`;
   it.armor = armorAt(ilvl, slot, cls, rarity); exact.armor = armorAt(ilvl + GEAR_TUNE.rollLevels, slot, cls, rarity);
+  const gc = gearCurve(ilvl);
   if (rarity === 'white') {
-    if (Math.random() < 0.5) it.stats[primPick(cls)] = ilvl * 0.2;
+    if (Math.random() < 0.5) it.stats[primPick(cls)] = ilvl * 0.2 * gc;
   } else if (rarity === 'green') {
     const sx = Math.random() < 0.7 ? pick(SUFFIXES.filter((x) => x.s.some((k) => PRIMARY[cls].includes(k)))) : pick(SUFFIXES);
     it.name += ' ' + sx.n;
-    sx.s.forEach((k) => { it.stats[k] = ilvl * 0.58; });
-    if (Math.random() < 0.35) { const k = Math.random() < 0.7 ? primPick(cls) : pick(STATS); it.stats[k] = (it.stats[k] || 0) + ilvl * 0.28; }
+    sx.s.forEach((k) => { it.stats[k] = ilvl * 0.58 * gc; });
+    if (Math.random() < 0.35) { const k = Math.random() < 0.7 ? primPick(cls) : pick(STATS); it.stats[k] = (it.stats[k] || 0) + ilvl * 0.28 * gc; }
   }
   if (name) it.name = name;
   return applyRolls(it, exact);
@@ -156,7 +192,7 @@ export function genShield({ lvl = 1, rarity = 'white', unique, name, nkey } = {}
 const RES_SLOT = (slot) => ({ necklace: GEAR_TUNE.resNeck, earring: GEAR_TUNE.resEar, ring: GEAR_TUNE.resRing }[slot] || 0);
 export const accTier = (it) => (it.rarity === 'green' && it.unique) || (it.rarity === 'blue' && it.unique && it.boss && !it.rare) ? 'unique' : ACC_RARITY[it.rarity] ? it.rarity : 'white';
 // base Resist of an accessory slot at a level for a rarity tier (floor; cap = value at lvl + rollLevels)
-export const resistAt = (L, slot, tier) => (GEAR_TUNE.resBase + L * GEAR_TUNE.resLvl) * RES_SLOT(slot) * (ACC_RARITY[tier]?.res || 1);
+export const resistAt = (L, slot, tier) => (GEAR_TUNE.resBase + L * GEAR_TUNE.resLvl) * RES_SLOT(slot) * (ACC_RARITY[tier]?.res || 1) * gearCurve(L);
 export const STAT_W = [0.35, 0.27, 0.22, 0.16, 0.12];
 // opts: {unique, name, stats (fixed floors), buffs (fixed floors), tier (rarity row override), cls}
 export function genAccessory(slot, rarity = 'white', lvl = 1, cls, opts = {}) {
@@ -170,7 +206,7 @@ export function genAccessory(slot, rarity = 'white', lvl = 1, cls, opts = {}) {
   else {
     const n = randi(A.nMin, A.nMax), P = cls ? PRIMARY[cls] : [], pool = [...P.slice(0, 2), ...STATS.filter((k) => !P.slice(0, 2).includes(k) && k !== OFF_STAT[cls]).sort(() => Math.random() - 0.5), ...(OFF_STAT[cls] ? [OFF_STAT[cls]] : [])];
     const order = cls ? pool : STATS.slice().sort(() => Math.random() - 0.5), wsum = STAT_W.slice(0, n).reduce((a, b) => a + b, 0) || 1;
-    for (let i = 0; i < n; i++) it.stats[order[i]] = lvl * GEAR_TUNE.accCoef * 2 * A.st * STAT_W[i] / wsum; // total budget = 2 x accCoef x st x lvl (green 0.64·lvl), split over n stats
+    for (let i = 0; i < n; i++) it.stats[order[i]] = lvl * GEAR_TUNE.accCoef * 2 * A.st * STAT_W[i] / wsum * gearCurve(lvl); // total budget = 2 x accCoef x st x lvl (green 0.64·lvl), split over n stats
   }
   if (opts.buffs) Object.assign(it.buffs, opts.buffs);
   else if (A.nb > 0) {
@@ -216,8 +252,9 @@ export function genSetPiece(cls, tier, slot) {
   const it = genItem({ slot, rarity: 'white', lvl: S.lvl, cls });
   it.rarity = 'blue'; it.set = S.key; it.setTier = tier; it.stats = {};
   const prim = PRIMARY[cls];
-  prim.forEach((s, i) => { it.stats[s] = Math.round(S.lvl * [0.95, 0.6, 0.35][i]); });
-  it.armor = Math.round((it.roll?.armor?.[0] || it.armor) * 1.3); it.buffs = {};
+  const m = GEAR_TUNE.setMult ?? 1, gc = gearCurve(S.lvl); // dungeon blue sets: knob gt_setMult (v0.20: 1.1, blues a bit better)
+  prim.forEach((s, i) => { it.stats[s] = Math.max(1, Math.round(S.lvl * [0.95, 0.6, 0.35][i] * m * gc)); });
+  it.armor = Math.round((it.roll?.armor?.[0] || it.armor) * 1.3 * m); it.buffs = {};
   applyRolls(it);
   const piece = { top: ['Chestguard', 'Vestments', 'Tunic', 'Robes'], pants: ['Legguards', 'Leggings', 'Breeches', 'Trousers'], boots: ['Stompers', 'Sandals', 'Striders', 'Steps'] }[slot][Object.keys(CLASSES).indexOf(cls)];
   it.name = `${S.name.replace(/^(The )/, '')} ${piece}`;
@@ -240,7 +277,8 @@ const ACC_SLOT = { necklace: 1, earring: 1, ring: 1 };
 function bracketArmor(cls, slot, lvl, mult) {
   const it = genItem({ slot, rarity: 'white', lvl, cls });
   it.rarity = 'blue'; it.stats = {}; it.buffs = {};
-  PRIMARY[cls].forEach((k, i) => { it.stats[k] = Math.max(1, Math.round(lvl * [0.9, 0.55, 0.35][i] * mult)); });
+  const gc = gearCurve(lvl);
+  PRIMARY[cls].forEach((k, i) => { it.stats[k] = Math.max(1, Math.round(lvl * [0.9, 0.55, 0.35][i] * mult * gc)); });
   it.armor = (it.roll?.armor?.[0] || it.armor) * 1.25 * mult;
   return applyRolls(it);
 }
@@ -252,7 +290,7 @@ export function genPvpPiece(cls, n, slot) {
   const P = PVP_GEAR[n - 1]; if (!P || !PVP_PIECES[slot]) return null;
   let it;
   if (ACC_SLOT[slot]) { it = bracketJewel(slot, P.lvl, cls, 1.05); it.set = it.jset = 'pvpj' + n; it.name = `${P.jname.replace(/s$/, '')} ${PVP_PIECE_NAMES[slot]}`; }
-  else { it = bracketArmor(cls, slot, P.lvl, 1.05); it.set = it.jset = 'pvp' + n; it.name = `${P.name.split(' ')[0]} ${PVP_PIECE_NAMES[slot]}`; }
+  else { it = bracketArmor(cls, slot, P.lvl, GEAR_TUNE.pvpMult ?? 1.05); it.set = it.jset = 'pvp' + n; it.name = `${P.name.split(' ')[0]} ${PVP_PIECE_NAMES[slot]}`; }
   it.pvp = n; it.bracket = n;
   return it;
 }
@@ -283,7 +321,8 @@ export function bonusSetInfo(equip) {
   return { counts, active };
 }
 export function jewelFrom(J) {
-  return genAccessory(J.slot, 'blue', J.lvl, null, { name: J.name, stats: { ...J.stats }, buffs: { ...J.buffs }, unique: true, tier: 'unique' }); // boss jewels: fixed stats, Resist x1.25
+  const gc = gearCurve(J.lvl), st = Object.fromEntries(Object.entries(J.stats).map(([k, v]) => [k, Math.max(1, Math.round(v * gc))])); // hand-written stats follow the gear curve too
+  return genAccessory(J.slot, 'blue', J.lvl, null, { name: J.name, stats: st, buffs: { ...J.buffs }, unique: true, tier: 'unique' }); // boss jewels: fixed stats, Resist x1.25
 }
 
 export function mkCons(key, qty = 1) { return { uid: uid(), type: 'cons', key, qty }; }
@@ -307,7 +346,7 @@ export function itemName(it) {
   if (it.type === 'quest') return QUEST_ITEMS[it.key].name;
   return (it.plus ? `+${it.plus} ` : '') + it.name;
 }
-export const enhMul = (it) => 1 + (it.plus || 0) * ENHANCE.perLevel; // damage / armor / block / Resist
+export const enhMul = (it) => 1 + (it.plus || 0) * ENHANCE.perLevel; // ENHANCE.perLevel follows knob gt_enhPerLevel (data.js applyGearKnobs) // damage / armor / block / Resist
 // ---- enhancement stat gains (v0.12.11): each + adds a flat rolled amount to every primary stat on the item (ENHANCE.statGain by rarity) ----
 const PRIM = ['str', 'end', 'dex', 'int', 'spr'];
 export const enhTier = (it) => (it.rarity === 'green' && it.unique ? 'unique' : ENHANCE.statGain?.[it.rarity] ? it.rarity : 'white');
