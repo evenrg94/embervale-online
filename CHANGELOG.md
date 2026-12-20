@@ -2,6 +2,12 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-20 — v0.19.7: Tighter enhancement glows, 1 m auto-hunt
+
+- **Enhancement glows reworked:** the glow now hugs the weapon, as a thin flowing shell along its outline with a few small sparks rising off it. The big fans, rings and flares are gone. Each tier keeps its colour up to +8, +9 shifts toward violet, and **+10 is a dark violet aura** on every weapon. Shields glow on the rim, boss and emblem only.
+- **1 m auto-hunt:** a new hunting radius. The hero stays on the spot and fights whatever comes to it, with no roaming and no elite hunting.
+- **Fix:** auto-play fights back monsters attacking from range (up to the hunt radius, at least 15 m). Before, it only reacted to attackers within about 5 m, so a ranged monster could shoot it unanswered.
+
 ## 2026-12-19 — v0.19.6: Fixes
 
 - **Raid and Colosseum loot is never lost:** if your bag and storage are both full, the item is held and handed to you as soon as a bag slot frees up.
