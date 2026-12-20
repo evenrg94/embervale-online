@@ -59,6 +59,12 @@ function sweepPouch(s) {
   return moved;
 }
 G.sweepPouch = (s = G.s) => sweepPouch(s);
+// owner (12-19): loot that finds the bag AND storage full is held (hero.overflow) and handed over as soon as a bag slot frees up
+G.holdLoot = (it) => { const s = G.s; (s.overflow ||= []).push(it); G.toast(`Bag and storage are full: <b>${itemName(it)}</b> is held for you. Free a bag slot to receive it.`, true); };
+function deliverOverflow() {
+  const s = G.s; if (!s?.overflow?.length) return;
+  while (s.overflow.length && s.bag.some((x) => !x)) { const it = s.overflow.shift(); if (!G.addItem(it)) { s.overflow.unshift(it); break; } G.toast(`Received held loot: <b>${itemName(it)}</b>`); UI.bagChanged?.(); }
+}
 G.pouch = () => (G.s.pouch ||= {});
 (G.store.chars || []).forEach((c) => G.normalizeChar(c));
 G.store.settings ||= {};
@@ -3186,7 +3192,13 @@ function planQuest() {
     if (sc.capped && !Q[id].main && active.some((x) => Q[x].main)) continue;
     if (capped && !Q[id].promo) continue;
     const t = objTask(id); if (!t) continue;
-    if (t.skip) { if (t.skip === 'level') skipped.push(t); continue; }
+    if (t.skip) {
+      if (t.skip === 'level') skipped.push(t);
+      else if (t.skip === 'manual' && !AP.toldManual?.has(id)) { // owner (12-19): say so once instead of silently farming around it
+        (AP.toldManual ||= new Set()).add(id); G.toast(`⚔️ <b>${Q[id].name}</b>: the Trial of the Mirror must be fought by hand. Auto-quest will keep doing other work meanwhile.`, true);
+      }
+      continue;
+    }
     if (t.wait > 90) { bossWait ||= t; continue; } // field boss down for a while: other work first
     return t;
   }
@@ -3572,7 +3584,7 @@ function tick() {
   hudT -= dt; if (hudT <= 0) { hudT = 0.1; UI.updateHud(); }
   miniT -= dt; if (miniT <= 0) { miniT = 0.2; UI.drawMini(); }
   bossT -= dt; if (bossT <= 0) { bossT = 1; updateBossSign(); }
-  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); if (Object.keys(G.s.quests.active).some((id) => Q[id]?.obj.some((o) => o.t === 'goto' && o.zone === G.s.zone))) questEvent('goto'); mirrorCheck(); }
+  dayT -= dt; if (dayT <= 0) { dayT = 0.5; applyDayNight(); deliverOverflow(); if (Object.keys(G.s.quests.active).some((id) => Q[id]?.obj.some((o) => o.t === 'goto' && o.zone === G.s.zone))) questEvent('goto'); mirrorCheck(); }
   saveT += dt; if (saveT > 20) { saveT = 0; G.saveNow(); }
   draw();
 }

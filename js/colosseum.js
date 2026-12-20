@@ -614,7 +614,8 @@ function bossKilled(e) {
 function grant(it) {
   if (!it) return false;
   if (G.addItem(it)) { G.log(`Looted <b style="color:${it.rarity === 'orange' ? '#ff9a3a' : '#7ad86a'}">${it.name}</b>`); I.pillar(G.p.pos, 0x7ae8ff); return true; }
-  (G.s.storage || []).some((x, i) => { if (!x) { G.s.storage[i] = it; G.log(`<b>${it.name}</b> was sent to your storage (bag full)`); return true; } return false; });
+  if ((G.s.storage || []).some((x, i) => { if (!x) { G.s.storage[i] = it; G.log(`<b>${it.name}</b> was sent to your storage (bag full)`); return true; } return false; })) return false;
+  G.holdLoot?.(it); // bag and storage both full: held until a slot frees (was lost)
   return false;
 }
 function waveLoot() { // every wave pays a little, every run

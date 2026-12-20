@@ -502,7 +502,8 @@ const ensureRaid = () => (G.s.raid ||= { embers: 0, kills: 0, mounts: [], killed
 function grant(it) {
   if (!it) return false;
   if (G.addItem(it)) { const c = it.rarity === 'blue' ? '#4fa3ff' : '#e6e1d6'; G.log(`Looted <b style="color:${c}">${it.name}</b>`); I.pillar(G.p.pos, 0xff8a2a); return true; }
-  (G.s.storage || []).some((x, i) => { if (!x) { G.s.storage[i] = it; G.log(`<b>${it.name}</b> was sent to your storage (bag full)`); return true; } return false; });
+  if ((G.s.storage || []).some((x, i) => { if (!x) { G.s.storage[i] = it; G.log(`<b>${it.name}</b> was sent to your storage (bag full)`); return true; } return false; })) return false;
+  G.holdLoot?.(it); // bag and storage both full: held until a slot frees (was lost)
   return false;
 }
 export function eligibility(u = G.p) {
