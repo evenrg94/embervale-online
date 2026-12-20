@@ -8,7 +8,7 @@ import { applyGearKnobs } from './data.js';
 export const SUPABASE_URL = 'https://weqhkwrqthnkaodjbzuf.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_sJWJHfcvHKBAuiwCDpc-aQ_GnGj1H3y'; // publishable key: safe to ship in the page
 export const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-export const VERSION = 'v0.19.3'; // THE game version (shown on login/hero screens, sent with telemetry and bug reports). Bump on every release.
+export const VERSION = 'v0.19.4'; // THE game version (shown on login/hero screens, sent with telemetry and bug reports). Bump on every release.
 
 // The URL hash as the page was opened (email links land here: #access_token=...&type=recovery|signup,
 // #error=..., or our own #reset). Captured before supabase-js parses and clears it.
@@ -34,7 +34,7 @@ function safeJson(x) { try { return JSON.stringify(x).slice(0, 300); } catch { r
 // Brackets by hero level; rank titles from all-time leaderboard honor in a bracket (same table as SQL honor_rank()).
 export const BRACKETS = [{ id: 1, min: 1, max: 9 }, { id: 2, min: 10, max: 17 }, { id: 3, min: 18, max: 25 }, { id: 4, min: 26, max: 35 }, { id: 5, min: 36, max: 47 }, { id: 6, min: 48, max: 60 }];
 export const HONOR_RANKS = [[0, 'Recruit'], [100, 'Skirmisher'], [400, 'Vanguard'], [1200, 'Warden'], [3000, 'Champion'], [7500, 'Warlord']];
-export const bracketOf = (lv) => (lv <= 9 ? 1 : lv <= 17 ? 2 : lv <= 25 ? 3 : 4);
+export const bracketOf = (lv) => (BRACKETS.find((b) => (+lv || 1) <= b.max) || BRACKETS[BRACKETS.length - 1]).id; // 1-6 (Lv36-47 = 5, Lv48-60 = 6; same as SQL honor_bracket_of)
 export const rankTitle = (honor) => { let t = HONOR_RANKS[0][1]; for (const [n, name] of HONOR_RANKS) if ((+honor || 0) >= n) t = name; return t; };
 
 const isRealUser = (u) => !!u && !u.is_anonymous && !!u.email;

@@ -34,7 +34,7 @@ export const ROLES = {
   // Legendary hire (owner 2026-12-14): the real hero Bane with his exact stats, gear and skills. Raid only, hired at the caldera camp, 10x cost.
   bane: { name: 'Legend', icon: '⚔️', cls: 'fighter', wtype: 'greataxe', melee: true, range: 3.2, hpMul: 1, defMul: 1, dmgMul: 1, threatMul: 1.2, alloc: { str: 2, end: 2, dex: 1 },
     legend: 'bane', raidOnly: true, costMul: () => knob('baneCostMult', 10),
-    color: 0x7a1a14, pants: 0x2a1a14, trim: 0xffa040, cape: 0x5a0a08, glow: 0xff7a3a, names: ['Bane'], desc: 'Bane the Gladiator — a real Lv35 hero with his own +10 raid gear. Raid only.' },
+    color: 0x7a1a14, pants: 0x2a1a14, trim: 0xffa040, cape: 0x5a0a08, glow: 0xff7a3a, names: ['Bane'], desc: 'Bane the Gladiator — a real hero with his own +10 raid gear, fighting at your level. Raid only.' },
 };
 // live legend snapshots (fetched from the cloud by I.legend); falls back to the baked copy in legends.js
 const LEG_CACHE = {};
@@ -179,6 +179,20 @@ export function spawn(m) {
   e.plate = I.nameplate(m.name, R.legend ? '#ffb04a' : '#8fe08a', `Lv ${lvl} ${R.legend ? 'Legendary Gladiator' : R.name}`); e.plate.position.y = I.heroPlateY(mesh); mesh.add(e.plate);
   I.scene.add(mesh); G.ents.push(e);
   return e;
+}
+// hero levelled up (or down) while companions are out: they follow the hero's level (stats + nameplate), keeping their HP share
+export function relevel() {
+  if (!I || !G.s) return 0; let n = 0;
+  for (const c of comps()) {
+    const R = ROLES[c.role]; if (!R) continue;
+    const sn = R.legend ? legendSnap(R.legend) : null, lvl = sn ? legendLevel(sn) : G.s.level;
+    if (lvl === c.lvl) continue;
+    const f = c.maxHp ? c.hp / c.maxHp : 1;
+    c.lvl = lvl; c.baseSt = compStats(c.role, lvl); c.maxHp = 0; applyBless(c); c.hp = c.dead ? 0 : Math.max(1, Math.round(c.maxHp * f));
+    if (c.plate) { c.mesh.remove(c.plate); G.disposeTree?.(c.plate); c.plate = I.nameplate(c.name, R.legend ? '#ffb04a' : '#8fe08a', `Lv ${lvl} ${R.legend ? 'Legendary Gladiator' : R.name}`); c.plate.position.y = I.heroPlateY(c.mesh); c.mesh.add(c.plate); }
+    n++;
+  }
+  return n;
 }
 function despawnEnt(e) { I.scene.remove(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.disposeTree?.(e.mesh); }
 export function onZone() { // after G.loadZone: (re)spawn hired companions near the hero, end expired contracts

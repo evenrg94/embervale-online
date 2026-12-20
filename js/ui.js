@@ -1,6 +1,6 @@
 // Embervale Online — HUD, panels, NPC services, title screen.
 import * as D from './data.js';
-import { state as G, BLESSINGS, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf } from './items.js';
+import { state as G, HOTBAR_N, BLESSINGS, genItem, jewelFrom, mkCons, itemValue, itemIcon, itemName, computeStats, canEquip, eqSlotFor, gearScore, setInfo, isAcc, clamp, pick, statOf, statKeys, enhGainSum, enhTier, withCarry, baseOf } from './items.js';
 import { Net, VERSION as GAME_VERSION } from './net.js';
 import * as MAP from './mapui.js';
 import * as AUTH from './auth.js';
@@ -290,7 +290,7 @@ export function updateHud() {
   set('meLv', 't', s.level); set('meName', 't', s.name); set('meCls', 't', cTitle(s));
   const capped = !!(G.xpCapped?.() || (G.promoRequired?.() && s.xp >= D.xpToNext(s.level) - 1));
   let sc = null; try { sc = G.softCap?.(); } catch { sc = null; }
-  const story = !capped && !!sc?.capped && !!sc.quest;
+  const story = !capped && !!sc?.capped && !!sc.quest && s.level < D.LEVEL_CAP; // no XP to gain at the level cap: no story-cap banner
   set('xpPromo', 'c', capped || story);
   if (capped) { const P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)]; set('xpPromoT', 't', `Promotion required — visit ${D.NPCS[P?.trainer]?.name || 'your trainer'}`); }
   else if (story) set('xpPromoT', 't', `Story cap Lv ${sc.cap} — finish “${sc.quest.name}” for full XP`);
@@ -332,19 +332,22 @@ export function updateHud() {
   set('potHq', 't', pc('hp')); set('potMq', 't', pc('mp'));
 }
 let hbPage = 0;
+const HB_PAGE = 5; // phones: 5 hotbar slots per page (slots 1-5 / 6-10)
+// keyboard keys: slots 1-9 → '1'-'9', slot 10 → '0', set skill → '-'
+export const hotkeyOf = (i) => (i < 9 ? i + 1 : i === 9 ? 0 : '-');
 function setHotbarPage(p) { hbPage = p; $('actions').classList.toggle('pg2', !!p); const b = $('btnPage'); if (b) b.querySelector('b').textContent = p + 1; }
 export function renderSkillBar() {
   if (!G.skills) return;
-  const hb = Array.isArray(G.s?.hotbar) && G.skills.length >= 9; // new 8-slot hotbar + set skill (slot 8)
+  const hb = Array.isArray(G.s?.hotbar) && G.skills.length > HOTBAR_N; // 10-slot hotbar + set skill (slot 10)
   $('actions').classList.toggle('hb', hb);
   $('btnPage')?.classList.toggle('hidden', !hb);
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i <= HOTBAR_N; i++) {
     const el = $('sk' + i); if (!el) continue;
     const sk = (hb || i < 5) ? G.skills[i] : null;
     el.onclick = null;
-    if (!sk || (sk.empty && (!hb || i === 8))) { el.classList.add('hidden'); el.innerHTML = '<span class="cd"></span><span class="cdt"></span><span class="key"></span>'; continue; }
+    if (!sk || (sk.empty && (!hb || i === HOTBAR_N))) { el.classList.add('hidden'); el.innerHTML = '<span class="cd"></span><span class="cdt"></span><span class="key"></span>'; continue; }
     el.classList.remove('hidden');
-    const key = hb ? (i < 8 ? i + 1 : 9) : i + 1;
+    const key = hb ? hotkeyOf(i) : i + 1;
     if (sk.empty) {
       el.classList.add('empty'); el.classList.remove('lock');
       el.innerHTML = `<span class="cd"></span><span class="cdt"></span><span class="key">${key}</span>`;
@@ -359,12 +362,12 @@ export function renderSkillBar() {
   }
   if (hb) {
     // phones show only one small '+' (first empty slot on the visible page); page flip only when page 2 is in use or page 1 is full
-    const page = (p) => [0, 1, 2, 3].map((k) => G.skills[p * 4 + k]);
+    const page = (p) => [0, 1, 2, 3, 4].map((k) => G.skills[p * HB_PAGE + k]);
     const p2used = page(1).some((x) => x && !x.empty), p1full = page(0).every((x) => x && !x.empty);
     $('btnPage')?.classList.toggle('hidden', !(p2used || p1full));
     if (!p2used && !p1full && hbPage) hbPage = 0;
-    for (let i = 0; i < 8; i++) $('sk' + i)?.classList.remove('firstempty');
-    for (const p of [0, 1]) { const k = page(p).findIndex((x) => !x || x.empty); if (k >= 0) $('sk' + (p * 4 + k))?.classList.add('firstempty'); }
+    for (let i = 0; i < HOTBAR_N; i++) $('sk' + i)?.classList.remove('firstempty');
+    for (const p of [0, 1]) { const k = page(p).findIndex((x) => !x || x.empty); if (k >= 0) $('sk' + (p * HB_PAGE + k))?.classList.add('firstempty'); }
     setHotbarPage(hbPage);
   }
   const best = (pre) => { for (let i = 4; i >= 1; i--) if (G.count('cons', pre + i)) return pre + i; return pre + 1; };
@@ -699,7 +702,7 @@ function bagGrid(act, extra = '') {
 const pouchIt = (k) => ({ type: 'cons', key: k, qty: +(G.s.pouch?.[k]) || 0 });
 function pouchStrip(extra = '') {
   const P = G.s.pouch || {}, keys = (D.POUCH_KEYS || []).filter((k) => +P[k] > 0);
-  return `<div class="sect" style="margin-top:2px">${ii({ type: 'cons', key: 'hp2' })} Pouch <span class="soft" style="font-size:11px;font-weight:400">potions, shards and re-roll stones · no bag space</span></div>
+  return `<div class="sect" style="margin-top:2px">${ii({ type: 'cons', key: 'hp2' })} Pouch <span class="soft" style="font-size:11px;font-weight:400">potions, shards, re-roll stones, scrolls · no bag space</span></div>
     <div class="grid pouchgrid">${keys.map((k) => slotTile(pouchIt(k), 'pouchview', `data-k="${k}" ${extra}`)).join('') || '<span class="soft" style="font-size:12px">Empty</span>'}</div>`;
 }
 function bindBagSwipe() {
@@ -757,10 +760,10 @@ function pSkills() {
         <button class="btn pri" data-act="sklearn" data-id="${skSel}" ${can.ok ? '' : 'disabled'}>${r ? (r >= max ? 'Max rank' : `Rank up → ${r + 1}`) : 'Learn'}${can.ok ? ` · 1 ${gi('xp')}` : ''}</button>
         ${!can.ok && can.reason && r < max ? `<span class="soft" style="font-size:12px">${esc(can.reason)}</span>` : ''}
       </div>
-      ${!passive && r ? `<div class="hbpick"><span class="rl">Hotbar</span>${Array.from({ length: 8 }, (_, i) => { const id = s.hotbar?.[i], o = id && (tree.find((x) => x.id === id)); return `<button class="hbs ${i === inBar ? 'on' : ''}" data-act="skbar" data-slot="${i}" data-id="${skSel}" aria-label="Slot ${i + 1}">${o ? skillIconHtml({ ...o, cls }, '') : ''}<b>${i + 1}</b></button>`; }).join('')}${inBar >= 0 ? `<button class="btn sm" data-act="skbar" data-slot="${inBar}" data-id="">Remove</button>` : ''}</div>` : passive ? '<p class="soft" style="font-size:12px;margin:6px 0 0">Passive skills work automatically once learned.</p>' : ''}
+      ${!passive && r ? `<div class="hbpick"><span class="rl">Hotbar</span>${Array.from({ length: HOTBAR_N }, (_, i) => { const id = s.hotbar?.[i], o = id && (tree.find((x) => x.id === id)); return `<button class="hbs ${i === inBar ? 'on' : ''}" data-act="skbar" data-slot="${i}" data-id="${skSel}" aria-label="Slot ${i + 1}">${o ? skillIconHtml({ ...o, cls }, '') : ''}<b>${i + 1}</b></button>`; }).join('')}${inBar >= 0 ? `<button class="btn sm" data-act="skbar" data-slot="${inBar}" data-id="">Remove</button>` : ''}</div>` : passive ? '<p class="soft" style="font-size:12px;margin:6px 0 0">Passive skills work automatically once learned.</p>' : ''}
     </div>`;
   }
-  const set = G.skills?.[8], sets = D.SET_SKILLS[cls];
+  const set = G.skills?.[HOTBAR_N], sets = D.SET_SKILLS[cls];
   setPanel(`${gi('skills')} Skills`, `
     <div class="row" style="margin-bottom:8px"><span class="pill ptsb ${s.skillPoints ? 'has' : ''}">${gi('xp')} ${s.skillPoints || 0} skill point${s.skillPoints === 1 ? '' : 's'}</span><span class="soft" style="font-size:12px">Tap a skill to learn it or put it on your hotbar.</span>${G.skillPointsSpent?.() ? `<button class="btn sm bad" data-act="skreset" style="margin-left:auto">Reset · ${fmt(G.resetSkillsCost())}g</button>` : ''}</div>
     ${det}
@@ -917,7 +920,7 @@ function pSys() {
     <div class="sect">Controls</div>
     <div class="soft" style="font-size:13px">
       <b>Phone:</b> drag anywhere on the left half to move · swipe the right side to turn the camera · pinch to zoom · tap a monster to target it · tap an NPC to walk over and talk.<br>
-      <b>Desktop:</b> WASD move · drag to look · scroll to zoom · Space attack · 1–8 hotbar skills · 9 set skill · Tab next target · Q/E potions · Z auto-play · R mount · F talk/enter · C character · B bag · K skills · L quests · M map.
+      <b>Desktop:</b> WASD move · drag to look · scroll to zoom · Space attack · 1–9, 0 hotbar skills (10 slots) · − (minus) or G set skill · Tab next target · Q/E potions · Z auto-play · R mount · F talk/enter · C character · B bag · K skills · L quests · M map.
     </div>`);
 }
 
@@ -1029,6 +1032,7 @@ function renderCompare() {
     <div class="cmpgrid">${C.cols.map(col).join('')}</div><div class="dlg" style="font-style:normal;font-size:13px;margin-top:8px">${dl}</div><div class="row" style="margin-top:10px;flex-wrap:wrap">${btn.join('')}</div>`;
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
+const hasPrimary = (it) => Object.keys(it?.stats || {}).some((k) => D.STATS.includes(k)); // re-roll needs primary stats (white items have none)
 function renderItemView() {
   const o = sub, it = o.it, s = G.s;
   if (o.compare && G.compareInfo) return renderCompare();
@@ -1038,9 +1042,9 @@ function renderItemView() {
   if (o.from === 'bag') {
     if (it.type === 'gear') btn.push(`<button class="btn pri" data-act="equip" ${canEquip(it, s) ? '' : 'disabled'}>Equip</button>`);
     if (it.type === 'gear' && G.compareInfo) btn.push(`<button class="btn" data-act="compare">Compare</button>`);
-    if (it.type === 'gear' && G.rerollItem && !it.locked) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
+    if (it.type === 'gear' && G.rerollItem && !it.locked && hasPrimary(it)) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
     if (it.type === 'cons' && !D.CONSUMABLES[it.key].mat) btn.push(`<button class="btn pri" data-act="use">Use</button>`);
-    if (o.npc && G.npcSells && !it.locked) btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
+    if (o.npc && G.npcSells && !it.locked && it.type !== 'quest') btn.push(`<button class="btn" data-act="sell">Sell · ${fmt(itemValue(it) * (it.qty || 1))}g</button>`);
     if (o.storage) btn.push(`<button class="btn" data-act="store">Move to storage</button>`);
     if (it.type === 'gear') btn.push(`<button class="btn" data-act="lock">${it.locked ? '🔓 Unlock' : '🔒 Lock'}</button>`);
     if (it.type === 'gear' && !it.locked && G.salvageInfo) { const si = G.salvageInfo(it.uid); btn.push(`<button class="btn" data-act="salvage" ${si.ok ? '' : `disabled title="${esc(si.reason || '')}"`}>Salvage · +${si.shards || 0} ${ii({ type: 'cons', key: 'shard' })}</button>`); }
@@ -1052,7 +1056,7 @@ function renderItemView() {
     if (o.npc && G.npcSells && c.sell !== 0 && it.qty > 0) { btn.push(`<button class="btn" data-act="psell" data-n="1">Sell 1 · ${fmt(v)}g</button>`); if (it.qty > 1) btn.push(`<button class="btn" data-act="psell" data-n="all">Sell all ${it.qty} · ${fmt(v * it.qty)}g</button>`); }
   } else if (o.from === 'equip') {
     btn.push(`<button class="btn" data-act="unequip">Unequip</button>`);
-    if (it.type === 'gear' && G.rerollItem && !it.locked) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
+    if (it.type === 'gear' && G.rerollItem && !it.locked && hasPrimary(it)) btn.push(`<button class="btn" data-act="rerollopen">Re-roll stats · ${G.rerollCost(it)} ${ii({ type: 'cons', key: 'reroll' })}</button>`);
   } else if (o.from === 'raidshop') {
     btn.push(`<button class="btn pri" data-act="raidbuy" data-id="${esc(o.id)}" ${o.ok ? '' : 'disabled'}>Buy · ${o.price} Raid Ember${o.price > 1 ? 's' : ''}</button>`);
     if (!o.ok && o.reason) btn.push(`<span class="down" style="font-size:12px">${esc(o.reason)}</span>`);
@@ -1077,7 +1081,8 @@ function pNpc() {
   const id = panelArg, N = D.NPCS[id], s = G.s;
   const tabs = [];
   const sv = N.services;
-  if (sv.includes('quests')) tabs.push(['quests', `${gi('quests')} Quests`]);
+  const qsv = sv.includes('quests') || npcHasQuestStuff(id); // owner (12-19): any NPC who gives or takes a quest shows the Quests tab (Brom, Ilsa had none)
+  if (qsv) tabs.push(['quests', `${gi('quests')} Quests`]);
   if (sv.includes('heal')) tabs.push(['heal', `${gi('heal')} Heal`]);
   if (sv.includes('potions')) tabs.push(['potions', `${ii({ type: 'cons', key: 'hp2' })} Potions`]);
   if (sv.includes('gear')) tabs.push(['gear', `${ii({ type: 'gear', slot: 'weapon', cls: s.cls, lvl: 8, rarity: 'white' })} Buy gear`]);
@@ -1089,7 +1094,7 @@ function pNpc() {
   if (sv.includes('travel')) tabs.push(['travel', `${gi('travel')} Travel`]);
   if (sv.includes('xplock') || (G.toggleXpLock && id === (D.XPLOCK_NPC || 'chronicler'))) tabs.push(['xplock', `🔒 Experience`]);
   if (sv.includes('honor')) tabs.push(['honor', `${gi('honor')} Honor shop`]);
-  if (!panelTab || !tabs.some((t) => t[0] === panelTab)) panelTab = (sv.includes('quests') && npcHasQuestStuff(id)) ? 'quests' : tabs[0][0];
+  if (!panelTab || !tabs.some((t) => t[0] === panelTab)) panelTab = (qsv && npcHasQuestStuff(id)) ? 'quests' : tabs[0][0];
   G.npcSells = true;
   const por = npcPortrait(id);
   const head = `<div class="npcdlg"><div class="npor"><div class="nring">${por ? `<img src="${por}" alt="">` : glyph('quests')}</div><div class="nplate">${esc(N.name)}<small>${esc(N.title)}</small></div></div><div class="nsay"><p>${esc(N.greet)}</p></div></div><div class="row" style="margin-bottom:8px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span>${panelTab === 'honor' ? `<span class="pill" style="color:#ff9a8a">${gi('honor')} ${fmt(s.honor)} Honor</span>` : ''}${panelTab === 'enhance' ? `<span class="pill">${ii({ type: 'cons', key: 'shard' })} ${G.count('cons', 'shard')} Forge Shards</span>` : ''}</div>`;
@@ -1135,7 +1140,7 @@ function tPotions() {
   const s = G.s;
   const keys = Object.keys(D.CONSUMABLES).filter((k) => D.CONSUMABLES[k].price && D.CONSUMABLES[k].lvl <= s.level + 2);
   return `<div class="list">${keys.map((k) => { const c = D.CONSUMABLES[k]; return `<div class="li"><div class="ic slot">${ico({ type: 'cons', key: k })}</div><div class="tx"><b style="color:${c.color || 'inherit'}">${esc(c.name)}</b><small>${c.hp ? `+${c.hp} HP` : c.mp ? `+${c.mp} MP` : esc(c.desc)} · ${c.price}g each${c.lvl > s.level ? ` · <span class="down">Lv ${c.lvl}</span>` : ''} · you have ${G.count('cons', k)}</small></div>
-    <div class="row" style="flex-wrap:nowrap">${[1, 5, 20].map((n) => `<button class="btn sm" data-act="buypot" data-k="${k}" data-n="${n}" ${s.gold >= c.price * n ? '' : 'disabled'}>×${n}</button>`).join('')}</div></div>`; }).join('')}</div>`;
+    <div class="row" style="flex-wrap:nowrap">${[1, 5, 20].map((n) => `<button class="btn sm" data-act="buypot" data-k="${k}" data-n="${n}" ${s.gold >= c.price * n && !(D.isPotion(k) && (+(s.pouch?.[k]) || 0) + n > D.POTION_CAP) ? '' : 'disabled'}>×${n}</button>`).join('')}</div></div>`; }).join('')}</div>`;
 }
 function stockFor(kind) {
   const s = G.s, key = kind + s.level + s.cls;
@@ -1297,7 +1302,7 @@ function act(a, d) {
     case 'puse': { G.useItem(sub.it.key); if (!(+(s.pouch?.[sub.it.key]) > 0)) { sub = null; renderPanel(); } else renderItemView(); return; }
     case 'psell': { const k = sub.it.key, have = +(s.pouch?.[k]) || 0, n = d.n === 'all' ? have : Math.min(1, have); if (n <= 0) return; const v = itemValue(pouchIt(k)) * n; G.removeItems('cons', k, n); s.gold += v; G.toast(`Sold ${n}× ${D.CONSUMABLES[k].name} for ${fmt(v)}g`); if (!(+(s.pouch?.[k]) > 0)) { sub = null; renderPanel(); } else renderItemView(); return; }
     case 'use': { const it = sub.it; G.useItem(it.key); if (!s.bag.includes(it) || !it.qty) sub = null; renderPanel(); return; }
-    case 'sell': { const it = sub.it; const v = itemValue(it) * (it.qty || 1); s.gold += v; s.bag[sub.i] = null; G.toast(`Sold for ${fmt(v)}g`); sub = null; renderPanel(); return; }
+    case 'sell': { const it = sub.it; if (it.type === 'quest' || it.locked) return; const v = itemValue(it) * (it.qty || 1); s.gold += v; s.bag[sub.i] = null; G.toast(`Sold for ${fmt(v)}g`); sub = null; renderPanel(); return; }
     case 'destroy': { if (sub.confirm !== true) { sub.confirm = true; G.toast('Tap Destroy again to confirm'); return; } s.bag[sub.i] = null; sub = null; renderPanel(); return; }
     case 'buy': {
       const o = sub;
@@ -1305,7 +1310,7 @@ function act(a, d) {
       else { if (s.gold < o.price) return; if (!G.addItem(o.it)) return; s.gold -= o.price; const list = stockFor(o.list); list.splice(list.indexOf(o.it), 1); }
       G.toast(`Bought ${itemName(o.it)}`); sub = null; renderPanel(); return;
     }
-    case 'buypot': { const c = D.CONSUMABLES[d.k], n = +d.n; if (s.gold < c.price * n) return; if (!G.addItem(mkCons(d.k, n))) return; s.gold -= c.price * n; G.toast(`Bought ${n}× ${c.name}`); renderPanel(); return; }
+    case 'buypot': { const c = D.CONSUMABLES[d.k], n = +d.n; if (s.gold < c.price * n) return; if (D.isPotion(d.k) && (+(s.pouch?.[d.k]) || 0) + n > D.POTION_CAP) { G.toast(`Your pouch holds up to ${D.POTION_CAP} of each potion.`); return; } if (!G.addItem(mkCons(d.k, n))) return; s.gold -= c.price * n; G.toast(`Bought ${n}× ${c.name}`); renderPanel(); return; }
     case 'selljunk': { let g = 0; s.bag.forEach((it, i) => { if (it && it.type === 'gear' && it.rarity === 'white') { g += itemValue(it); s.bag[i] = null; } }); s.gold += g; G.toast(`Sold for ${fmt(g)}g`); renderPanel(); return; }
     case 'heal': G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp; G.toast('You feel restored.'); renderPanel(); return;
     case 'accept': G.acceptQuest(d.id); renderPanel(); return;
@@ -1330,7 +1335,7 @@ function act(a, d) {
     }
     case 'bag2store': { const it = bagIt(); if (!it) return; if (it.type === 'quest') { G.toast('Quest items stay in your bag.'); return; } const j = s.storage.findIndex((b) => !b); if (j < 0) { G.toast('Storage is full.'); return; } s.storage[j] = it; s.bag[+d.i] = null; renderPanel(); return; }
     case 'store2bag': { const it = s.storage[+d.i]; if (!it) return; const j = s.bag.findIndex((b) => !b); if (j < 0) { G.toast('Your bag is full!'); return; } s.bag[j] = it; s.storage[+d.i] = null; renderPanel(); return; }
-    case 'travel': { const cost = Math.max(5, s.level * 4); if (s.gold < cost) return; s.gold -= cost; closePanel(); (G.travel || G.loadZone)(d.z, D.ZONES[d.z].spawn); return; }
+    case 'travel': { const cost = Math.max(5, s.level * 4); if (s.gold < cost) return; const gate = G.zoneReq?.(d.z); if (gate && !gate.ok) { G.toast(`🔒 ${D.ZONES[d.z].name}: ${gate.reason}`); return; } s.gold -= cost; closePanel(); (G.travel || G.loadZone)(d.z, D.ZONES[d.z].spawn); return; }
     case 'sortbag': {
       const order = { gear: 0, cons: 1, quest: 2 }, r = { blue: 0, green: 1, white: 2 };
       const items = s.bag.filter(Boolean).sort((a, b) => order[a.type] - order[b.type] || (r[a.rarity] ?? 3) - (r[b.rarity] ?? 3) || (b.lvl || 0) - (a.lvl || 0) || String(a.key || a.slot).localeCompare(b.key || b.slot));
@@ -1840,7 +1845,7 @@ function pRaid() {
     const C = G.companions; if (!C) { setPanel('Companions', '<p class="soft">Companions are not available yet.</p>'); return; }
     const L = C.list(), R = C.roster(), max = C.CFG?.maxHires?.() ?? 3;
     setPanel(`${gi('honor')} Companions <span class="soft" style="font-size:13px;font-family:'Nunito Sans'">${L.length}/${max}</span>`, `${head}
-      <div class="row" style="margin-bottom:8px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span><span class="soft" style="font-size:12px">Hire up to ${max}. They fight at your level${C.CFG?.contractMin ? ` for ${C.CFG.contractMin()} min or one Vyrnax fight` : ''}.</span></div>
+      <div class="row" style="margin-bottom:8px"><span class="pill gold">${gi('coin')} ${fmt(s.gold)}</span><span class="soft" style="font-size:12px">Hire up to ${max}. They fight at your level${C.CFG?.contractMin ? ` for ${C.CFG.contractMin()} min${G.s.zone === 'caldera' ? ' or one Vyrnax fight' : ''}` : ''}.</span></div>
       <div class="list">${R.map((r) => { const m = L.find((x) => x.role === r.role); return `<div class="li" style="${r.hired ? 'border-color:#5ad84a' : ''}"><div class="ic round">${roleIcon(r.role)}</div><div class="tx"><b>${esc(r.name)}${m ? ` <span class="up" style="font-size:12px">· ${esc(m.name)}${m.dead ? ' (fallen)' : ''}</span>` : ''}</b><small>${esc(r.desc)}</small>${m ? `<small>${m.raid ? 'Contract: this raid' : `${m.minsLeft} min left`}${m.here ? ` · HP ${fmt(m.hp)}/${fmt(m.maxHp)}` : ' · waiting outside'}</small>` : ''}</div>${r.hired ? `<button class="btn sm bad" data-act="mdismiss" data-r="${r.role}">Dismiss</button>` : `<button class="btn sm ${r.ok ? 'pri' : ''}" data-act="mhire" data-r="${r.role}" ${r.ok ? '' : 'disabled'}>${fmt(r.cost)} ${gi('coin')}</button>`}</div>`; }).join('')}</div>
       ${L.some((m) => m.dead) ? '<div class="row" style="margin-top:8px"><button class="btn" data-act="mrevive">Revive fallen companions</button></div>' : ''}
       <p class="soft" style="font-size:12px">A balanced party is a Guardian to hold the boss, a Lightbinder to heal and one damage dealer. Companions wait outside the Warfront.</p>`);
