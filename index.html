@@ -368,25 +368,25 @@ h1,h2,h3,.cz{font-family:Cinzel,Georgia,serif;margin:0;letter-spacing:.02em}
 .pgb{right:172px;bottom:6px;width:38px;height:38px;font-weight:800;color:#ffe8b0;font-family:Cinzel,serif;font-size:14px;display:flex!important;flex-direction:column;align-items:center;justify-content:center;line-height:1}
 .pgb.hidden{display:none!important}
 .pgb i{font-style:normal;font-size:10px;opacity:.8}
-#sk8{right:170px;bottom:64px;width:52px;height:52px;background:radial-gradient(circle at 50% 35%,#2a3a5a,#0a1020) padding-box,conic-gradient(from 210deg,#e0f4ff,#4aa8ff,#0a2a6a,#9ad8ff,#2a6ad8,#e0f4ff) border-box;box-shadow:0 0 0 1.5px #000,0 0 16px #4fa3ffaa}
+#sk10{right:170px;bottom:64px;width:52px;height:52px;background:radial-gradient(circle at 50% 35%,#2a3a5a,#0a1020) padding-box,conic-gradient(from 210deg,#e0f4ff,#4aa8ff,#0a2a6a,#9ad8ff,#2a6ad8,#e0f4ff) border-box;box-shadow:0 0 0 1.5px #000,0 0 16px #4fa3ffaa}
 #actions.hb #sk4{right:104px;bottom:2px;background:radial-gradient(circle at 50% 35%,#4a3626,#140c08) padding-box,var(--goldc) border-box;box-shadow:0 0 0 1.5px #000,0 4px 10px #000b}
 #actions.hb #sk5{right:98px;bottom:70px}#actions.hb #sk6{right:54px;bottom:120px}#actions.hb #sk7{right:-2px;bottom:112px}
 #actions.hb #btnCtx{right:214px;bottom:176px}
-#actions.hb:not(.pg2) #sk4,#actions.hb:not(.pg2) #sk5,#actions.hb:not(.pg2) #sk6,#actions.hb:not(.pg2) #sk7{display:none}
-#actions.hb.pg2 #sk0,#actions.hb.pg2 #sk1,#actions.hb.pg2 #sk2,#actions.hb.pg2 #sk3{display:none}
+#actions.hb:not(.pg2) #sk5,#actions.hb:not(.pg2) #sk6,#actions.hb:not(.pg2) #sk7,#actions.hb:not(.pg2) #sk8,#actions.hb:not(.pg2) #sk9{display:none}
+#actions.hb.pg2 #sk0,#actions.hb.pg2 #sk1,#actions.hb.pg2 #sk2,#actions.hb.pg2 #sk3,#actions.hb.pg2 #sk4{display:none}
 #actions.hb.pg2 .pgb{background:radial-gradient(circle at 50% 35%,#6a4422,#24160c) padding-box,var(--goldc) border-box;color:#fff}
 .sk.empty .sico{display:none}
 .sk.empty{background:radial-gradient(circle at 50% 40%,#2a1d14,#0e0806) padding-box,var(--goldc) border-box;opacity:.75}
 .sk.empty::before{content:"+";position:absolute;inset:0;display:grid;place-items:center;color:#8a7a60;font-size:22px;font-weight:800}
 @media (hover:hover) and (pointer:fine) and (min-width:900px){
- #actions.hb{width:620px}
+ #actions.hb{width:740px}
  #actions.hb .sk{width:54px;height:54px}
- #actions.hb #sk0,#actions.hb #sk1,#actions.hb #sk2,#actions.hb #sk3,#actions.hb #sk4,#actions.hb #sk5,#actions.hb #sk6,#actions.hb #sk7{display:grid!important;bottom:4px}
- #actions.hb #sk7{right:104px}#actions.hb #sk6{right:164px}#actions.hb #sk5{right:224px}#actions.hb #sk4{right:284px}#actions.hb #sk3{right:344px}#actions.hb #sk2{right:404px}#actions.hb #sk1{right:464px}#actions.hb #sk0{right:524px}
+ #actions.hb #sk0,#actions.hb #sk1,#actions.hb #sk2,#actions.hb #sk3,#actions.hb #sk4,#actions.hb #sk5,#actions.hb #sk6,#actions.hb #sk7,#actions.hb #sk8,#actions.hb #sk9{display:grid!important;bottom:4px}
+ #actions.hb #sk9{right:104px}#actions.hb #sk8{right:164px}#actions.hb #sk7{right:224px}#actions.hb #sk6{right:284px}#actions.hb #sk5{right:344px}#actions.hb #sk4{right:404px}#actions.hb #sk3{right:464px}#actions.hb #sk2{right:524px}#actions.hb #sk1{right:584px}#actions.hb #sk0{right:644px}
  #awBanner{bottom:calc(96px + var(--sa-b));left:40%}
  #actions.hb .sk.hidden{display:none!important}
  #actions.hb .pgb{display:none!important}
- #actions.hb #sk8{right:104px;bottom:70px}
+ #actions.hb #sk10{right:104px;bottom:70px}
  #actions.hb #potH{right:166px;bottom:74px}#actions.hb #potM{right:220px;bottom:74px}#actions.hb #btnMount{right:274px;bottom:74px}
  #actions.hb #btnTarget{right:24px;bottom:104px}
  #actions.hb #btnCtx{right:330px;bottom:76px}
@@ -538,12 +538,19 @@ h1,h2,h3,.cz{font-family:Cinzel,Georgia,serif;margin:0;letter-spacing:.02em}
  #sk1,#actions.hb #sk5{right:116px;bottom:73px}
  #sk2,#actions.hb #sk6{right:73px;bottom:116px}
  #sk3,#actions.hb #sk7{right:15px;bottom:131px}
+ /* v0.19.5 10-slot hotbar: 5 skills per page on a wider quarter arc (r 140 around the attack centre, 22.5° steps) */
+ #actions.hb .sk{width:50px;height:50px}
+ #actions.hb #sk0,#actions.hb #sk5{right:157px;bottom:17px}
+ #actions.hb #sk1,#actions.hb #sk6{right:146px;bottom:71px}
+ #actions.hb #sk2,#actions.hb #sk7{right:116px;bottom:116px}
+ #actions.hb #sk3,#actions.hb #sk8{right:71px;bottom:146px}
+ #actions.hb #sk4,#actions.hb #sk9{right:17px;bottom:157px}
  #actions.hb #sk4{background:radial-gradient(circle at 50% 35%,#4a3626,#140c08) padding-box,var(--goldc) border-box}
  #actions.hb .sk.empty,#actions.hb .sk.lock{display:none!important}
  #actions.hb .sk.empty.firstempty{display:grid!important;width:36px;height:36px;opacity:.6;margin:0 9px 9px 0}
  #actions.hb .sk.empty.firstempty::before{font-size:18px}
- #actions.hb.pg2 #sk0,#actions.hb.pg2 #sk1,#actions.hb.pg2 #sk2,#actions.hb.pg2 #sk3,#actions.hb:not(.pg2) #sk4,#actions.hb:not(.pg2) #sk5,#actions.hb:not(.pg2) #sk6,#actions.hb:not(.pg2) #sk7{display:none!important}
- #sk8,#actions.hb #sk8{width:44px;height:44px;right:190px;bottom:50px}
+ #actions.hb.pg2 #sk0,#actions.hb.pg2 #sk1,#actions.hb.pg2 #sk2,#actions.hb.pg2 #sk3,#actions.hb.pg2 #sk4,#actions.hb:not(.pg2) #sk5,#actions.hb:not(.pg2) #sk6,#actions.hb:not(.pg2) #sk7,#actions.hb:not(.pg2) #sk8,#actions.hb:not(.pg2) #sk9{display:none!important}
+ #sk10,#actions.hb #sk10{width:44px;height:44px;right:190px;bottom:50px}
  .pgb,#actions.hb .pgb{width:32px;height:32px;right:194px;bottom:6px;font-size:12px}
  /* utility row */
  #potH,#potM,#btnMount,#btnTarget,#actions.hb #potH,#actions.hb #potM,#actions.hb #btnMount,#actions.hb #btnTarget{width:40px;height:40px;bottom:200px}
@@ -616,7 +623,7 @@ body{min-height:100vh;min-height:100dvh}
  #btnMount,#actions.hb #btnMount{right:196px;bottom:94px}
  #btnTarget,#actions.hb #btnTarget{right:196px;bottom:140px}
  #autoBtn,#actions.hb #autoBtn{right:196px;bottom:186px}
- #sk8,#actions.hb #sk8{right:194px;bottom:232px}
+ #sk10,#actions.hb #sk10{right:194px;bottom:232px}
  .pgb,#actions.hb .pgb{right:4px;bottom:92px;width:30px;height:30px}
  #btnCtx,#actions.hb #btnCtx{right:0;bottom:194px}
 }
@@ -641,7 +648,7 @@ body{min-height:100vh;min-height:100dvh}
  #potH,#potM,#btnMount,#btnTarget,#autoBtn,#actions.hb #potH,#actions.hb #potM,#actions.hb #btnMount,#actions.hb #btnTarget,#actions.hb #autoBtn{width:38px;height:38px}
  #potH,#actions.hb #potH{right:186px;bottom:2px} #potM,#actions.hb #potM{right:186px;bottom:44px} #btnMount,#actions.hb #btnMount{right:186px;bottom:86px}
  #btnTarget,#actions.hb #btnTarget{right:228px;bottom:2px} #autoBtn,#actions.hb #autoBtn{right:228px;bottom:44px}
- #sk8,#actions.hb #sk8{width:38px;height:38px;right:228px;bottom:86px}
+ #sk10,#actions.hb #sk10{width:38px;height:38px;right:228px;bottom:86px}
  #autoBtn{font-size:8px}
 }
 @media (orientation:portrait) and (max-width:600px){
@@ -820,9 +827,9 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
 }
 @media (orientation:portrait) and (max-width:600px){
  #menubar{grid-template-columns:repeat(3,40px);gap:4px} .mb{width:40px;height:40px}
- #potH,#potM,#btnMount,#btnTarget,#autoBtn,#sk8,#actions.hb #potH,#actions.hb #potM,#actions.hb #btnMount,#actions.hb #btnTarget,#actions.hb #autoBtn,#actions.hb #sk8{width:44px;height:44px}
+ #potH,#potM,#btnMount,#btnTarget,#autoBtn,#sk10,#actions.hb #potH,#actions.hb #potM,#actions.hb #btnMount,#actions.hb #btnTarget,#actions.hb #autoBtn,#actions.hb #sk10{width:44px;height:44px}
  #potH,#actions.hb #potH{right:184px;bottom:2px} #potM,#actions.hb #potM{right:184px;bottom:50px} #btnMount,#actions.hb #btnMount{right:184px;bottom:98px}
- #btnTarget,#actions.hb #btnTarget{right:232px;bottom:2px} #autoBtn,#actions.hb #autoBtn{right:232px;bottom:50px} #sk8,#actions.hb #sk8{right:232px;bottom:98px}
+ #btnTarget,#actions.hb #btnTarget{right:232px;bottom:2px} #autoBtn,#actions.hb #autoBtn{right:232px;bottom:50px} #sk10,#actions.hb #sk10{right:232px;bottom:98px}
  .pgb,#actions.hb .pgb{width:40px;height:40px;right:2px;bottom:90px}
  #joy{width:96px;height:96px;left:calc(6px + var(--sa-l));bottom:calc(40px + var(--sa-b))}
  #xptext{left:calc(8px + var(--sa-l));transform:none;bottom:calc(12px + var(--sa-b));font-size:9px}
@@ -831,9 +838,9 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
 @media (max-height:430px) and (orientation:landscape){
  #actions,#actions.hb{transform:scale(.92)}
  .mb{width:40px;height:40px}
- #potH,#potM,#btnMount,#btnTarget,#autoBtn,#sk8,#actions.hb #potH,#actions.hb #potM,#actions.hb #btnMount,#actions.hb #btnTarget,#actions.hb #autoBtn,#actions.hb #sk8{width:44px;height:44px}
+ #potH,#potM,#btnMount,#btnTarget,#autoBtn,#sk10,#actions.hb #potH,#actions.hb #potM,#actions.hb #btnMount,#actions.hb #btnTarget,#actions.hb #autoBtn,#actions.hb #sk10{width:44px;height:44px}
  #potH,#actions.hb #potH{right:184px;bottom:2px} #potM,#actions.hb #potM{right:184px;bottom:50px} #btnMount,#actions.hb #btnMount{right:184px;bottom:98px}
- #btnTarget,#actions.hb #btnTarget{right:232px;bottom:2px} #autoBtn,#actions.hb #autoBtn{right:232px;bottom:50px} #sk8,#actions.hb #sk8{right:232px;bottom:98px}
+ #btnTarget,#actions.hb #btnTarget{right:232px;bottom:2px} #autoBtn,#actions.hb #autoBtn{right:232px;bottom:50px} #sk10,#actions.hb #sk10{right:232px;bottom:98px}
  .pgb,#actions.hb .pgb{width:44px;height:44px;right:2px;bottom:90px}
 }
 
@@ -922,6 +929,23 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
 .twoh{position:absolute;inset:auto 0 2px 0;text-align:center;font-size:9px;font-weight:900;color:#ffb0a8;text-shadow:0 0 3px #000}
 .doll .col .eq:nth-child(n){min-width:0}
 #rotate{display:none}
+/* ================= v0.19.5: 10-slot hotbar (5 per page on phones) — utility grid moved left of the wider skill arc ================= */
+@media not all and (hover:hover) and (pointer:fine) and (min-width:900px){
+ #actions.hb{width:300px;height:262px}
+ #actions.hb #potH,#actions.hb #potM,#actions.hb #btnMount,#actions.hb #btnTarget,#actions.hb #autoBtn,#actions.hb #sk10{width:44px;height:44px}
+ #actions.hb #potH{right:212px;bottom:2px} #actions.hb #potM{right:212px;bottom:50px} #actions.hb #btnMount{right:212px;bottom:98px}
+ #actions.hb #btnTarget{right:260px;bottom:2px} #actions.hb #autoBtn{right:260px;bottom:50px} #actions.hb #sk10{right:260px;bottom:98px}
+ #actions.hb .pgb{width:40px;height:40px;right:2px;bottom:92px}
+ #actions.hb #btnCtx{right:0;bottom:216px}
+}
+@media (max-height:430px) and (orientation:landscape){
+ /* the cluster is scaled .92 here: 48px utility buttons stay >= 44px on screen */
+ #actions.hb #potH,#actions.hb #potM,#actions.hb #btnMount,#actions.hb #btnTarget,#actions.hb #autoBtn,#actions.hb #sk10,#actions.hb .pgb{width:48px;height:48px}
+ #actions.hb #potH{right:212px;bottom:2px} #actions.hb #potM{right:212px;bottom:54px} #actions.hb #btnMount{right:212px;bottom:106px}
+ #actions.hb #btnTarget{right:264px;bottom:2px} #actions.hb #autoBtn{right:264px;bottom:54px} #actions.hb #sk10{right:264px;bottom:106px}
+ #actions.hb .pgb{right:0;bottom:90px}
+ #actions.hb{width:320px}
+}
 </style>
 
 <script type="importmap">
@@ -1004,7 +1028,7 @@ body.appill #toasts{top:calc(108px + var(--sa-t))}
   <div id="joy"><div id="knob"></div></div>
   <div id="actions">
     <button class="ab" id="btnAtk" aria-label="Attack">⚔️</button>
-    <button class="ab sk" id="sk0"></button><button class="ab sk" id="sk1"></button><button class="ab sk" id="sk2"></button><button class="ab sk" id="sk3"></button><button class="ab sk hidden" id="sk4"></button><button class="ab sk hidden" id="sk5"></button><button class="ab sk hidden" id="sk6"></button><button class="ab sk hidden" id="sk7"></button><button class="ab sk setsk hidden" id="sk8"></button>
+    <button class="ab sk" id="sk0"></button><button class="ab sk" id="sk1"></button><button class="ab sk" id="sk2"></button><button class="ab sk" id="sk3"></button><button class="ab sk hidden" id="sk4"></button><button class="ab sk hidden" id="sk5"></button><button class="ab sk hidden" id="sk6"></button><button class="ab sk hidden" id="sk7"></button><button class="ab sk hidden" id="sk8"></button><button class="ab sk hidden" id="sk9"></button><button class="ab sk setsk hidden" id="sk10"></button>
     <button class="ab pgb hidden" id="btnPage" aria-label="Next skill page"><b>1</b><i>⇅</i></button>
     <button class="ab tgb" id="btnTarget" aria-label="Next target"></button>
     <button class="ab hidden" id="autoBtn" aria-label="Auto-play"><b>AUTO</b></button>

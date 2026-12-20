@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
 import * as COLO from './colosseum.js'; // COLO HOOK: raid 2, The Sunken Colosseum (registers its zone / data into data.js tables)
-import { state as G, BLESSINGS, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor } from './items.js';
+import { state as G, HOTBAR_N, BLESSINGS, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
 import * as HERO from './assets.js';
@@ -84,7 +84,7 @@ function newChar(name, cls) {
     bag: Array(D.BAG_SIZE).fill(null), storage: Array(48).fill(null),
     equip: { weapon: null, offhand: null, helmet: null, top: null, pants: null, boots: null, necklace: null, earring: null, ring1: null, ring2: null },
     quests: { active: {}, done: {} }, discovered: ['town'], bossTimers: {}, kills: 0, deaths: 0, created: Date.now(),
-    statPoints: 0, alloc: { str: 0, end: 0, dex: 0, spr: 0, int: 0 }, skillPoints: 0, skills: {}, hotbar: Array(8).fill(null),
+    statPoints: 0, alloc: { str: 0, end: 0, dex: 0, spr: 0, int: 0 }, skillPoints: 0, skills: {}, hotbar: Array(HOTBAR_N).fill(null),
   };
   const first = D.SKILL_TREES[cls][0].id; s.skills[first] = 1; s.hotbar[0] = first; s.v = 2;
   s.equip.weapon = genItem({ slot: 'weapon', rarity: 'white', lvl: 1, cls }); s.equip.weapon.stats = {}; pruneRoll(s.equip.weapon);
@@ -586,7 +586,7 @@ G.learnSkill = (id) => {
   statsChanged(); return true;
 };
 G.setHotbar = (slot, id) => {
-  const s = G.s; if (!s || slot < 0 || slot > 7) return false;
+  const s = G.s; if (!s || slot < 0 || slot >= HOTBAR_N) return false;
   if (id) {
     const d = skillDef(id);
     if (!d || d.setSkill || d.kind === 'passive' || !s.skills[id]) return false;
@@ -606,7 +606,7 @@ function migrateChar(s) {
     const legacy = D.LEGACY_SKILLS[s.cls].filter((id) => D.LEGACY_SKILL_LVL[id] <= s.level);
     legacy.forEach((id) => { s.skills[id] = 1; });
     s.skillPoints = Math.max(0, D.skillPointsFor(s.level) - Math.max(0, legacy.length - 1));
-    s.hotbar = Array(8).fill(null); legacy.forEach((id, i) => { s.hotbar[i] = id; });
+    s.hotbar = Array(HOTBAR_N).fill(null); legacy.forEach((id, i) => { s.hotbar[i] = id; });
     if (s.v !== 2 && s.level > 1) G.after(2.5, () => G.toast(`New: stat & skill points! You have <b>${s.statPoints}</b> stat and <b>${s.skillPoints}</b> skill points to spend.`, true));
   }
   if (s.skillPoints == null) s.skillPoints = 0;
@@ -614,9 +614,9 @@ function migrateChar(s) {
   if (s.promo === 1 && s.level > D.PROMO_CAP_LVLS[1]) { s.promo = 2; s.promoPath2 = D.PROMO2[s.cls].paths[0].key; } // (dev) heroes past Lv 50 before the second promotion existed: first path
   if (s.promo >= 2 && !D.promo2Path(s.cls, s.promoPath2)) s.promoPath2 = D.PROMO2[s.cls].paths[0].key;
   for (const id of Object.keys(s.skills || {})) { const d = skillDef(id); if (!d || (d.path && d.path !== s.promoPath2)) { s.skillPoints = (s.skillPoints || 0) + s.skills[id]; delete s.skills[id]; } } // never keep the other path's skills, nor skills that no longer exist (points refunded)
-  if (!Array.isArray(s.hotbar)) s.hotbar = Array(8).fill(null);
-  while (s.hotbar.length < 8) s.hotbar.push(null);
-  s.hotbar = s.hotbar.slice(0, 8).map((id) => (id && s.skills[id] && skillDef(id) ? id : null));
+  if (!Array.isArray(s.hotbar)) s.hotbar = Array(HOTBAR_N).fill(null);
+  while (s.hotbar.length < HOTBAR_N) s.hotbar.push(null); // v0.19.5: 8-slot hotbars pad to 10, assignments kept
+  s.hotbar = s.hotbar.slice(0, HOTBAR_N).map((id) => (id && s.skills[id] && skillDef(id) ? id : null));
   if (!Object.keys(s.skills).length) { const first = treeOf(s.cls)[0].id; s.skills[first] = 1; s.hotbar[0] = first; }
   // Story quests inserted into the main chain after a save was made (e.g. the dungeon-gate quests m3a/m3b, m5c, m7b):
   // anything that comes before a main quest the hero already has active or done counts as done, so old saves aren't gated.
@@ -2668,7 +2668,7 @@ function apUseSkills(t) {
   if (!G.settings.autoSkills || G.gcd > now()) return;
   const p = G.p, hpF = p.hp / p.maxHp, mpF = p.mp / p.maxMp;
   const attackers = G.ents.filter((e) => hostile(e) && e.target === 'player').length;
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < (G.skills?.length || 0); i++) { // all 10 hotbar slots + the set skill
     const sk = G.skills?.[i];
     if (!sk || sk.empty || sk.locked || sk.passive || !sk.id) continue;
     if ((G.cds[sk.id] || 0) > now() || p.mp < sk.mp) continue;
@@ -3286,7 +3286,7 @@ function selectEnt(e) {
   // buttons
   const hold = (el, fn) => { el.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); el.classList.add('press'); fn(); }); const off = () => el.classList.remove('press'); el.addEventListener('pointerup', off); el.addEventListener('pointerleave', off); el.addEventListener('pointercancel', off); };
   hold($('btnAtk'), G.attackPressed);
-  G.bindSkillButtons = () => { for (let i = 0; i < 9; i++) { const b = $('sk' + i); if (b && !b._bound) { b._bound = 1; hold(b, () => G.castSkill(i)); } } };
+  G.bindSkillButtons = () => { for (let i = 0; i <= HOTBAR_N; i++) { const b = $('sk' + i); if (b && !b._bound) { b._bound = 1; hold(b, () => G.castSkill(i)); } } };
   G.bindSkillButtons();
   hold($('potH'), () => G.usePot('h')); hold($('potM'), () => G.usePot('m'));
   hold($('btnCtx'), () => G.interact());
@@ -3301,7 +3301,9 @@ function selectEnt(e) {
     if (k === 'escape') { if (!$('panel').classList.contains('hidden')) UI.closePanel(); else G.target = null; }
     if (!$('panel').classList.contains('hidden')) return;
     if (k === ' ') { ev.preventDefault(); G.attackPressed(); }
-    if (k >= '1' && k <= '9') G.castSkill(+k - 1);
+    if (k >= '1' && k <= '9') G.castSkill(+k - 1); // hotbar slots 1-9
+    if (k === '0') G.castSkill(9); // slot 10
+    if (k === '-' || k === 'g') G.castSkill(HOTBAR_N); // set skill
     if (k === 'q') G.usePot('h'); if (k === 'e') G.usePot('m');
     if (k === 'f') G.interact();
     if (k === 'r') G.toggleMount();
