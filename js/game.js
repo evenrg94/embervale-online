@@ -673,7 +673,7 @@ G.promote = (opts = {}) => {
     const w = genItem({ slot: 'weapon', rarity: 'green', lvl: Math.max(s.level, P0.lvl), cls: s.cls, ...(wtype ? { wtype } : {}) }); w.lvl = Math.min(w.lvl, s.level);
     G.addItem(w); G.log(`Received <b style="color:#5fd068">${itemName(w)}</b>`);
     if (wtype === 'sword_shield') { const sh = genShield({ lvl: s.level, rarity: 'green' }); G.addItem(sh); G.log(`Received <b style="color:#5fd068">${itemName(sh)}</b>`); }
-    G.toast(`⭐ You are now a <b>${path.name}</b>! ⭐<br><span style="font-size:14px">${path.desc}</span>`, true);
+    G.toast(`⭐ You are now ${/^[aeiou]/i.test(path.name) ? 'an' : 'a'} <b>${path.name}</b>! ⭐<br><span style="font-size:14px">${path.desc}</span>`, true);
     track('promote', { cls: s.cls, promo: next, path: path.key, lvl: s.level });
     pillar(G.p.pos, path.color || 0xffd84a, 12); burst(G.p.pos, path.color || 0xffd84a, 60, 10, 1);
     levelCheck();
@@ -689,7 +689,7 @@ G.promote = (opts = {}) => {
     G.addItem(w); G.log(`Received <b style="color:#5fd068">${itemName(w)}</b>`);
     if (wtype === 'sword_shield') { const sh = genShield({ lvl: Math.min(s.level, Math.max(s.level, P.lvl)), rarity: 'green' }); G.addItem(sh); G.log(`Received <b style="color:#5fd068">${itemName(sh)}</b>`); }
   }
-  G.toast(`⭐ You are now a <b>${P.name}</b>! ⭐<br><span style="font-size:14px">${P.desc}</span>`, true);
+  G.toast(`⭐ You are now ${/^[aeiou]/i.test(P.name) ? 'an' : 'a'} <b>${P.name}</b>! ⭐<br><span style="font-size:14px">${P.desc}</span>`, true);
   track('promote', { cls: s.cls, promo: next, path: P.key, lvl: s.level });
   pillar(G.p.pos, 0xffd84a, 10); burst(G.p.pos, 0xffd84a, 40, 9, 1);
   levelCheck();

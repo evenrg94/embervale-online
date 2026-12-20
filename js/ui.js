@@ -594,6 +594,7 @@ function nextPromoQuest() {
   const act = chain.find((q) => s.quests.active[q]); if (act) return act;
   return chain.find((q) => !s.quests.done[q] && G.questAvailable?.(q)) || P.questId;
 }
+const aAn = (w) => (/^[aeiou]/i.test(String(w || '')) ? 'an' : 'a'); // "Become an Archmage"
 function showPromotion(id) { const s = G.s; promoW = s.equip.weapon?.wtype || s.wstyle || 'sword_shield'; sub = { promo: id }; renderPromotion(); }
 function renderPromotion() {
   const s = G.s, id = sub.promo, P = D.PROMOTIONS?.[s.cls]?.[(s.promo || 0)] || {}, Q = D.QUESTS[id];
@@ -610,7 +611,7 @@ function renderPromotion() {
     <div class="qrew" style="border:0;justify-content:center">${bonus}${buffs}</div>
     ${promoSkills.length ? `<div class="sect">New skills unlocked</div><div class="prsk">${promoSkills.map((d) => `<span>${skillIconHtml({ ...d, cls: s.cls }, 'gi')} ${esc(d.name)}</span>`).join('')}</div>` : ''}
     ${W}
-    <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promook">Become a ${esc(P.name || 'champion')}</button><button class="btn" data-act="back">Not yet</button></div></div>`;
+    <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promook">Become ${aAn(P.name || 'champion')} ${esc(P.name || 'champion')}</button><button class="btn" data-act="back">Not yet</button></div></div>`;
   $('pBody').querySelectorAll('[data-act]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); act(b.dataset.act, b.dataset); }; });
 }
 
@@ -625,7 +626,7 @@ function renderPromotion2(P, Q) {
     return `<div class="p2path" style="border:1px solid ${hex(x.color)}88;border-radius:10px;padding:10px;margin:8px 0;background:${hex(x.color)}14">
       <div class="prt" style="color:${hex(x.color)}">${esc(x.icon || '')} ${esc(x.name)}</div><p class="prd">${esc(x.desc)}</p>
       <div class="qrew" style="border:0;justify-content:center">${bonus}${buffs}</div><div class="prsk">${sk}</div>
-      <div class="row actrow" style="justify-content:center"><button class="btn pri big" data-act="promopath" data-path="${x.key}">Become a ${esc(x.name)}</button></div></div>`;
+      <div class="row" style="justify-content:center;margin-top:10px"><button class="btn pri big" data-act="promopath" data-path="${x.key}">Become ${aAn(x.name)} ${esc(x.name)}</button></div></div>`; // not sticky: two sticky rows piled up over "Not yet" on phones
   };
   $('pTabs').classList.add('hidden'); $('pTitle').innerHTML = `${gi('honor')} Second Promotion`;
   $('pBody').innerHTML = `<div class="promo"><div class="prc"><img src="${crestURL(s.cls)}" alt=""><i></i></div>
