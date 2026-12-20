@@ -25,6 +25,10 @@ Do these steps once, in this order, in the Supabase dashboard.
 2. It adds `honor_totals`, `honor_weekly`, `honor_log`, three caps in `game_knobs` (honorMaxPerMatch 150, honorMatchesPerMinute 4, honorPerHour 2500), and these functions: `submit_honor`, `honor_leaderboard` (public, also for players who aren't signed in), `my_honor`, and the admin functions `admin_honor_board` and `admin_honor_reset`.
 3. The admin portal **Leaderboards** tab shows each bracket for this week, last week or all time, with player emails, a Reset button per hero (logged) and the latest submissions.
 
+## 1d. Later files (each after the previous one; all safe to re-run)
+- `schema_v5.sql` connection-test reports · `schema_v6.sql` mail · `schema_v7.sql` legendary mercenaries · `schema_v8.sql` mail recipient picker · `schema_v9_lv60.sql` PvP brackets 5-6 (Lv36-47, Lv48-60).
+- `schema_v10.sql` (v0.19.7) admin dashboards: version filter, telemetry health, drops by source / weapon type / level band, deaths by monster and auto-play, raid / Colosseum / encounter runs, the Progression tab and the level / gear score / raid / Colosseum leaderboards. Read-only functions and one index; no table changes. Until it is run the admin portal shows the older, simpler views with a banner.
+
 ## 2. Authentication → URL Configuration
 - **Site URL**: `https://evenrg94.github.io/embervale-online/`
 - **Redirect URLs**: add all of these:

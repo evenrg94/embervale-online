@@ -11,6 +11,7 @@
 --   admin_progress(days, ver)    Enhancement / re-roll / salvage outcomes, promotions (tier 1 + 2), auto-play, hotbar, weapon types,
 --                                sessions per version / quality / device, mercenaries, respecs, XP locks
 --   admin_boards(kind, limit)    Leaderboards from saves: 'level' | 'gear' | 'raid' | 'colo'
+-- Replaces admin_player (same output plus 'ver' on events and promo / path / gs on heroes).
 -- The old admin_stats / admin_drops / admin_combat stay (older admin pages keep working).
 
 create index if not exists events_ver_at_idx on public.events (ver, at);
@@ -346,6 +347,48 @@ begin
                       from ranked x left join public.profiles p on p.user_id = x.user_id), '[]'::jsonb),
     'total', (select count(*) from v))
   into r;
+  return r;
+end $$;
+
+-- ------------------------------------------------------------------ player detail (schema_v2 version + game version on events, promotion / gear score on heroes)
+create or replace function public.admin_player(p_user uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r jsonb;
+begin
+  perform public._staff_check();
+  select jsonb_build_object(
+    'user_id', u.id, 'email', u.email, 'role', coalesce(p.role, 'player'), 'display_name', p.display_name,
+    'must_reset', coalesce(p.must_reset, false), 'anon', coalesce(u.is_anonymous, false),
+    'created_at', u.created_at, 'last_sign_in', u.last_sign_in_at, 'last_seen', p.last_seen,
+    'confirmed', u.email_confirmed_at is not null, 'confirmed_at', u.email_confirmed_at,
+    'characters', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', c.id, 'name', c.name, 'cls', c.cls, 'level', c.level,
+               'zone', c.data->>'zone', 'gold', c.data->'gold', 'kills', c.data->'kills', 'deaths', c.data->'deaths',
+               'honor', c.data->'honor', 'playtime_min', round(coalesce(public._num(c.data->>'playSec'), 0) / 60),
+               'created', c.data->'created', 'saved_at', c.data->'savedAt',
+               'promo', coalesce(public._num(c.data->>'promo'), 0), 'path', coalesce(c.data->>'promoPath2', c.data->>'promoPath'), 'gs', public._num(c.data->>'gs'),
+               'updated_at', c.updated_at, 'kb', round(pg_column_size(c.data) / 1024.0, 1)) order by c.updated_at desc)
+        from public.characters c where c.user_id = u.id), '[]'::jsonb),
+    'deleted', coalesce((
+      select jsonb_agg(jsonb_build_object('id', d.char_id, 'name', d.name, 'cls', d.cls, 'level', d.level, 'saved_at', d.saved_at))
+        from (select distinct on (h.char_id) h.char_id, h.name, h.cls, h.level, h.saved_at
+                from public.character_history h
+               where h.user_id = u.id and not exists (select 1 from public.characters c where c.id = h.char_id)
+               order by h.char_id, h.saved_at desc) d), '[]'::jsonb),
+    'events', coalesce((
+      select jsonb_agg(jsonb_build_object('at', e.at, 'type', e.type, 'char_name', e.char_name, 'level', e.level,
+                                          'cls', e.cls, 'zone', e.zone, 'ver', e.ver, 'data', e.data) order by e.at desc)
+        from (select * from public.events where user_id = u.id order by at desc limit 80) e), '[]'::jsonb),
+    'bugs', (select count(*) from public.bug_reports b where b.user_id = u.id),
+    'actions', coalesce((
+      select jsonb_agg(jsonb_build_object('at', a.at, 'action', a.action, 'by', ap.email, 'char', a.target_char, 'detail', a.detail) order by a.at desc)
+        from (select * from public.admin_actions where target_user = u.id order by at desc limit 20) a
+        left join public.profiles ap on ap.user_id = a.admin_id), '[]'::jsonb)
+  ) into r
+  from auth.users u left join public.profiles p on p.user_id = u.id
+  where u.id = p_user;
+  if r is null then raise exception 'no such player'; end if;
   return r;
 end $$;
 
