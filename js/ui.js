@@ -1352,7 +1352,7 @@ function act(a, d) {
       const items = s.bag.filter(Boolean).sort((a, b) => order[a.type] - order[b.type] || (r[a.rarity] ?? 3) - (r[b.rarity] ?? 3) || (b.lvl || 0) - (a.lvl || 0) || String(a.key || a.slot).localeCompare(b.key || b.slot));
       s.bag = [...items, ...Array(s.bag.length - items.length).fill(null)]; renderPanel(); return;
     }
-    case 'quality': G.settings.quality = d.q; G.writeStore(); G.applyQuality(); G.world?.applyQuality?.(G.settings.quality); renderPanel(); G.toast('Graphics updated.'); return;
+    case 'quality': { const wasLow = G.settings.quality === 'low'; G.settings.quality = d.q; G.writeStore(); G.applyQuality(); G.world?.applyQuality?.(G.settings.quality); if (G.p?.mesh && wasLow !== (d.q === 'low')) G.rebuildPlayer?.(); } renderPanel(); G.toast('Graphics updated.'); return;
     case 'sksel': skSel = skSel === d.id ? null : d.id; renderPanel(); if (skSel) $('pBody').scrollTop = 0; return;
     case 'skclose': skSel = null; renderPanel(); return;
     case 'skbr': skBranch = d.br === 'undefined' ? undefined : d.br; renderPanel(); return;
