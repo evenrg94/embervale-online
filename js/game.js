@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import * as D from './data.js';
 import * as RAID from './raid.js'; // RAID HOOK: raid + companions (registers the caldera zone / raid data into data.js tables)
-import * as COLO from './colosseum.js'; // COLO HOOK: raid 2, The Sunken Colosseum (registers its zone / data into data.js tables)
+import * as COLO from './colosseum.js';
+import * as MECH from './mechai.js'; // auto-play: PvE telegraph registry + dodge planner + per-monster mechanic memory // COLO HOOK: raid 2, The Sunken Colosseum (registers its zone / data into data.js tables)
 import { state as G, HOTBAR_N, BLESSINGS, uid, rand, randi, pick, clamp, genItem, genShield, genUniqueWeapon, genUltraWeapon, genUltraShield, rerollStats, pruneRoll, addBaseResist, rollEnhGain, migrateEnh, withCarry, isTwoHanded, classOk, canEquip, eqSlotFor, buildScore, genSetPiece, genBossJewel, genBossUnique, genPvpPiece, genDropJewel, genEliteArmor, bonusSetInfo, mkCons, mkQuest, computeStats, skillsFor, mobStats, itemName, itemIcon, isAcc, skillAt, skillDef, skillDescText, hitChance, mobAim, itemValue, classItemScore, statFit, baseOf, enhGainsFor, wtypeOf, validWtype, classWtypes, migrateWtype } from './items.js';
 import * as MODELS from './models.js';
 import { buildHumanoid, animate as animateProc, nameplate, marker, mat, glowSprite } from './models.js';
@@ -218,7 +219,8 @@ function ring(pos, r, color, dur = 0.5, opacity = 0.6) {
   m.rotation.x = -Math.PI / 2; m.position.copy(pos).setY(groundY(pos.x, pos.z) + 0.15);
   addFx(m, (f, dt) => { f.t += dt; const k = f.t / dur; m.scale.setScalar(0.3 + k * 0.7); m.material.opacity = opacity * (1 - k); return k < 1; });
 }
-function telegraph(pos, r, dur, color = 0xff2a2a) { // filling danger circle
+function telegraph(pos, r, dur, color = 0xff2a2a, meta) { // filling danger circle; meta {src, ab, inv, follow}: registered for auto-play (MECH)
+  MECH.reg(pos, r, dur, meta || {});
   const g = new THREE.Group();
   const edge = new THREE.Mesh(new THREE.RingGeometry(r - 0.25, r, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
   const fill = new THREE.Mesh(new THREE.CircleGeometry(r, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }));
@@ -992,7 +994,7 @@ function clearZone() {
   G.ents.forEach((e) => { scene.remove(e.mesh); if (e.mesh && e.mesh !== G.p?.mesh) disposeTree(e.mesh); });
   G.ents = []; G.pick = [];
   G.fx.forEach((f) => f.obj && scene.remove(f.obj)); G.fx = [];
-  G.timers = []; G.target = null;
+  G.timers = []; G.target = null; MECH.reset();
   if (world) world.dispose();
   if (G.bossSign) G.bossSign = null;
 }
@@ -1359,6 +1361,7 @@ function hurtPlayer(raw, src, o = {}) {
   if (ms && dmg > 0) { const toMp = Math.min(p.mp, Math.round(dmg * ms)); p.mp -= toMp; dmg -= toMp; }
   if (dmg <= 0) return;
   p.hp -= dmg; p.hitT = now(); if (G.mount && dmg > p.maxHp * 0.08) G.dismount();
+  MECH.onHurt(dmg, src, o);
   floater(p.pos, '-' + dmg, 'hurt');
   if (p.hp <= 0) playerDie(src);
 }
@@ -1933,13 +1936,13 @@ function bossAbilities(e, dt) {
   const ab = Math.random() < 0.5 ? 'slam' : 'target';
   if (ab === 'slam') {
     const c = e.pos.clone(), r = 7.5;
-    telegraph(c, r, 1.6); G.log(`<span style="color:#ff8a7a">${e.name} raises its arms…</span>`);
+    telegraph(c, r, 1.6, undefined, { src: e, ab: 'slam' }); G.log(`<span style="color:#ff8a7a">${e.name} raises its arms…</span>`);
     G.after(1.6, () => { if (e.dead) return; ring(c, r, e.def.glow, 0.5, 1); burst(c, e.def.glow, 30, 10, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 2.6, e, { sure: true, magic: true }); });
   } else {
     for (let k = 0; k < (e.hp < e.maxHp * 0.5 ? 3 : 1); k++) {
       G.after(k * 0.5, () => {
         const c = p.pos.clone(), r = 3.8;
-        telegraph(c, r, 1.4);
+        telegraph(c, r, 1.4, undefined, { src: e, ab: 'target' });
         G.after(1.4, () => { if (e.dead) return; burst(c, e.def.glow, 22, 8, 0.3); pillar(c, e.def.glow, 6); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 2.2, e, { sure: true, magic: true }); });
       });
     }
@@ -1954,16 +1957,16 @@ function corvaneAbility(e) {
     G.log(`<span style="color:#7affea">${e.name} drags the tide back to him!</span>`);
     const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1, pull = Math.max(0, d - 3) * 0.8;
     const nx = p.pos.x + dx / d * pull, nz = p.pos.z + dz / d * pull; if (world.walkable(nx, nz)) { p.pos.x = nx; p.pos.z = nz; }
-    const c = e.pos.clone(), r = 8.5; telegraph(c, r, 2.0);
+    const c = e.pos.clone(), r = 8.5; telegraph(c, r, 2.0, undefined, { src: e, ab: 'undertow' });
     G.after(2.0, () => { if (e.dead) return; ring(c, r, glow, 0.6, 1); burst(c, glow, 34, 10, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 3.0, e, { sure: true, magic: true }); });
   } else if (roll < 0.6) { // Tidal Surge: a wave rolls out in a line toward you
     G.log(`<span style="color:#7affea">${e.name} raises a wall of water…</span>`);
     const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, d = Math.hypot(dx, dz) || 1;
     const pts = [3, 7, 11, 15, 19].map((k) => e.pos.clone().set(e.pos.x + dx / d * k, e.pos.y, e.pos.z + dz / d * k));
-    pts.forEach((c) => telegraph(c, 2.6, 1.6));
+    const m = { src: e, ab: 'surge' }; pts.forEach((c) => telegraph(c, 2.6, 1.6, undefined, m));
     G.after(1.6, () => { if (e.dead) return; pts.forEach((c, i) => G.after(i * 0.08, () => burst(c, glow, 14, 6, 0.3))); if (pts.some((c) => dist2(p.pos, c) < 2.6)) hurtPlayer(e.st.dmg * 2.4, e, { sure: true, magic: true }); });
   } else { // Anchor Drop on your position: heavy hit + Soaked
-    const c = p.pos.clone(), r = 4.2; telegraph(c, r, 1.7);
+    const c = p.pos.clone(), r = 4.2; telegraph(c, r, 1.7, undefined, { src: e, ab: 'anchor' });
     G.after(1.7, () => { if (e.dead) return; burst(c, 0x8a9aa8, 26, 8, 0.3); pillar(c, glow, 5);
       if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.6, e, { sure: true }); G.buffs = G.buffs.filter((b) => b.id !== 'soaked'); G.buffs.push({ id: 'soaked', name: 'Soaked', icon: '💧', until: now() + 8, dr: -0.15, debuff: true }); G.toast('Soaked! You take more damage for 8s'); } });
   }
@@ -1979,7 +1982,7 @@ function veylithAbility(e) {
     const wx = (p.pos.x + e.pos.x) / 2, wz = (p.pos.z + e.pos.z) / 2, c = p.pos.clone().set(wx, p.pos.y, wz), r = 6.5;
     const dx = wx - p.pos.x, dz = wz - p.pos.z, d = Math.hypot(dx, dz) || 1, pull = Math.min(d, d * 0.6 + 1);
     const nx = p.pos.x + dx / d * pull, nz = p.pos.z + dz / d * pull; if (world.walkable(nx, nz)) { p.pos.x = nx; p.pos.z = nz; }
-    telegraph(c, r, 2.2); ring(c, r, glow, 0.4, 0.6);
+    telegraph(c, r, 2.2, undefined, { src: e, ab: 'well' }); ring(c, r, glow, 0.4, 0.6);
     G.after(2.2, () => { if (e.dead) return; ring(c, r, glow, 0.6, 1); burst(c, glow, 36, 10, 0.3); pillar(c, glow, 7);
       if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.8, e, { sure: true, magic: true }); G.buffs = G.buffs.filter((b) => b.id !== 'starbound'); G.buffs.push({ id: 'starbound', name: 'Star-Bound', icon: '🌌', until: now() + 8, dr: -0.12, dmg: -0.1, debuff: true }); G.renderBuffs?.(); G.toast('Star-Bound! You take more and deal less damage for 8s'); } });
   } else if (roll < 0.62) { // Orbit: three waves of six circles circling her, each wave turned a little further
@@ -1988,7 +1991,7 @@ function veylithAbility(e) {
     for (let w = 0; w < 3; w++) G.after(w * 0.7, () => {
       if (e.dead) return;
       const pts = []; for (let k = 0; k < 6; k++) { const a = a0 + w * Math.PI / 9 + k * Math.PI / 3; pts.push(e.pos.clone().set(e.pos.x + Math.cos(a) * R0, e.pos.y, e.pos.z + Math.sin(a) * R0)); }
-      pts.forEach((c) => telegraph(c, cr, 1.3));
+      const m = { src: e, ab: 'orbit' }; pts.forEach((c) => telegraph(c, cr, 1.3, undefined, m));
       G.after(1.3, () => { if (e.dead) return; pts.forEach((c) => burst(c, glow, 12, 6, 0.3)); if (pts.some((c) => dist2(p.pos, c) < cr)) hurtPlayer(e.st.dmg * 1.6, e, { sure: true, magic: true }); });
     });
   } else { // Starfall: stars rain down around you, one after another
@@ -1997,7 +2000,7 @@ function veylithAbility(e) {
     for (let k = 0; k < n; k++) G.after(k * 0.3, () => {
       if (e.dead) return;
       const c = p.pos.clone(); if (k > 0) { c.x += rand(-4, 4); c.z += rand(-4, 4); }
-      const r = 3.2; telegraph(c, r, 1.5);
+      const r = 3.2; telegraph(c, r, 1.5, undefined, { src: e, ab: 'starfall' });
       G.after(1.5, () => { if (e.dead) return; burst(c, star, 22, 8, 0.3); pillar(c, star, 8); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 1.9, e, { sure: true, magic: true }); });
     });
   }
@@ -2008,11 +2011,11 @@ function veylithAbility(e) {
 function malzorAbility(e) {
   const p = G.p, glow = e.def.glow || 0xff6a1a, gold = 0xffd86a;
   const scorch = () => { G.buffs = G.buffs.filter((b) => b.id !== 'scorched'); G.buffs.push({ id: 'scorched', name: 'Scorched', icon: '🔥', until: now() + 8, dr: -0.2, debuff: true }); G.toast('Scorched! You take more damage for 8s'); };
-  const meteor = (c, r = 3.4, t = 1.8, mult = 2.2) => { telegraph(c, r, t, 0xff7a1a); G.after(t, () => { if (e.dead) return; burst(c, glow, 22, 8, 0.3); pillar(c, glow, 7); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * mult, e, { sure: true, magic: true }); }); };
+  const meteor = (c, r = 3.4, t = 1.8, mult = 2.2) => { telegraph(c, r, t, 0xff7a1a, { src: e, ab: 'ashfall' }); G.after(t, () => { if (e.dead) return; burst(c, glow, 22, 8, 0.3); pillar(c, glow, 7); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * mult, e, { sure: true, magic: true }); }); };
   if (!e.ashen && e.hp < e.maxHp * 0.3) { // phase change: Ashen Crown
     e.ashen = true; e.st.dmg *= 1.25;
     G.log(`<span style="color:#ffb84a">${e.name} crowns himself in ash! The stolen sun burns through him.</span>`); G.toast(`${e.name}: Ashen Crown!`);
-    const c = e.pos.clone(), r = 9; telegraph(c, r, 2.2, 0xffa83a); pillar(c, gold, 10);
+    const c = e.pos.clone(), r = 9; telegraph(c, r, 2.2, 0xffa83a, { src: e, ab: 'crown' }); pillar(c, gold, 10);
     G.after(2.2, () => { if (e.dead) return; ring(c, r, glow, 0.7, 1); burst(c, gold, 40, 11, 0.3); if (dist2(p.pos, c) < r) hurtPlayer(e.st.dmg * 3.2, e, { sure: true, magic: true }); });
     e.abilT = rand(3, 4.5); return;
   }
@@ -2023,16 +2026,16 @@ function malzorAbility(e) {
     for (let i = 0; i < (e.ashen ? 5 : 3); i++) { const a = rand(0, Math.PI * 2), d = rand(3, 8), c = p.pos.clone(); c.x += Math.cos(a) * d; c.z += Math.sin(a) * d; meteor(c, 3, rand(1.8, 2.6)); }
   } else if (roll < 0.55) { // Stolen Sun: a sun swells above the throne; only the shade at his feet is safe
     G.log(`<span style="color:#ffd86a">${e.name} raises the Stolen Sun! Get close to him!</span>`);
-    const c = e.pos.clone(), safe = 7; telegraph(c, safe, 2.4, gold); pillar(c, gold, 12);
+    const c = e.pos.clone(), safe = 7; telegraph(c, safe, 2.4, gold, { src: e, ab: 'sun', inv: true, follow: e }); // safe INSIDE (follows him) pillar(c, gold, 12);
     G.after(2.4, () => { if (e.dead) return; ring(c, 22, gold, 0.8, 0.8); burst(c, gold, 40, 14, 2); if (dist2(p.pos, e.pos) > safe) { hurtPlayer(e.st.dmg * 2.8, e, { sure: true, magic: true }); scorch(); } });
   } else if (roll < 0.8) { // Throne Cross: four lines of fire radiate from him; stand between the arms
     G.log(`<span style="color:#ffb84a">${e.name} brands the floor with the Throne Cross…</span>`);
     const a0 = rand(0, Math.PI / 2), pts = [];
     for (let k = 0; k < 4; k++) { const a = a0 + k * Math.PI / 2; for (const d of [3, 6.5, 10, 13.5, 17]) pts.push(e.pos.clone().set(e.pos.x + Math.cos(a) * d, e.pos.y, e.pos.z + Math.sin(a) * d)); }
-    pts.forEach((c) => telegraph(c, 2.2, 1.8, 0xff5a1a));
+    const m = { src: e, ab: 'cross' }; pts.forEach((c) => telegraph(c, 2.2, 1.8, 0xff5a1a, m));
     G.after(1.8, () => { if (e.dead) return; pts.forEach((c, i) => G.after((i % 5) * 0.07, () => burst(c, glow, 10, 6, 0.3))); if (pts.some((c) => dist2(p.pos, c) < 2.2)) hurtPlayer(e.st.dmg * 2.6, e, { sure: true, magic: true }); });
   } else { // Emberbrand: a brand on your position; caught = Scorched and burning for 3s
-    const c = p.pos.clone(), r = 4.4; telegraph(c, r, 1.6, 0xff3a1a);
+    const c = p.pos.clone(), r = 4.4; telegraph(c, r, 1.6, 0xff3a1a, { src: e, ab: 'brand' });
     G.after(1.6, () => { if (e.dead) return; burst(c, glow, 26, 8, 0.3); ring(c, r, glow, 0.5, 1);
       if (dist2(p.pos, c) < r) { hurtPlayer(e.st.dmg * 2.0, e, { sure: true, magic: true }); scorch(); for (let i = 1; i <= 3; i++) G.after(i, () => { if (!e.dead && !p.dead) hurtPlayer(e.st.dmg * 0.35, e, { sure: true, magic: true }); }); } });
   }
@@ -2575,6 +2578,8 @@ function navMoveTo(g, dt, stopR = 0.6, opts = {}) {
   return moved ? 'moved' : 'blocked';
 }
 G.navMoveTo = navMoveTo;
+MECH.init({ walkable: (x, z) => world.walkable(x, z), clearance: (x, z) => G.clearanceAt(x, z), nav: (g, dt) => navMoveTo(g, dt, 0.3, { key: 'mech' }), knob: (k, d) => knobOr(k, d), potCount: (k) => potCount(k) });
+G.mech = MECH; // tests / debug
 // approach a monster from its open side (not from behind a wall/prop)
 function approachPoint(t, range) {
   if (!NAV) return t.pos;
@@ -2662,6 +2667,7 @@ function questMobKeys() {
 function roomOf(x, z) { const R = G.Z.rooms; if (!R) return 0; let b = 0, bd = 1e9; R.forEach(([rx, rz, rr], i) => { const d = Math.hypot(x - rx, z - rz) - rr; if (d < bd) { bd = d; b = i; } }); return b; }
 function apPickTarget(filler) { // filler (owner 12-19): quest hunt area has no objective monster up: take the area's normal monsters meanwhile
   const p = G.p, A = AP.anchor, R = AP.radius || G.settings.autoRadius, lv = G.s.level, qk = questMobKeys(), F = AP.focus;
+  const eb = G.ents.find((x) => x.boss && !x.dead && x.target === 'player' && x.kind === 'mob'), addsF = !!eb && eb.hp > eb.maxHp * 0.15 && MECH.addsFirst(eb); // learned: this boss's adds hurt, kill them first
   let best = null, bs = 1e9;
   for (const e of G.ents) {
     const encM = AP.enc && e.enc; // quest encounter monster (marching ones are flagged returning)
@@ -2675,6 +2681,7 @@ function apPickTarget(filler) { // filler (owner 12-19): quest hunt area has no 
     }
     if (!attacking) {
       if (AP.fightOnly) continue;
+      if ((e.boss || e.def.elite || e.def.champion) && MECH.restBeforePull()) { AP.hstep = 'Resting before the pull'; continue; } // don't pull a boss at low HP/MP
       const focus = (F && F.has(e.key)) || encM;
       // owner (12-12): dungeon hunting also takes on the dungeon boss (still last: after the trash, see the score below) unless it's > 5 levels above
       // only when the hero is close in level (≤ 2 above) and carries some HP potions, so auto-play doesn't feed itself to the boss
@@ -2685,7 +2692,7 @@ function apPickTarget(filler) { // filler (owner 12-19): quest hunt area has no 
     } else if (dist2(e.pos, p.pos) > R) continue;
     const sc = dist2(e.pos, p.pos) + Math.max(0, 2 - G.clearanceAt(e.pos.x, e.pos.z)) * 8 /* monsters hugging walls/props last */
       + (AP.dungeon ? Math.abs(roomOf(e.pos.x, e.pos.z) - roomOf(p.pos.x, p.pos.z)) * 25 : 0) /* dungeons: same room first, then the next rooms */
-      + (AP.dungeon && e.boss && !attacking && !F?.has(e.key) ? 1e6 : 0) - (attacking ? 1000 : 0) - (F?.has(e.key) || encM ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
+      + (AP.dungeon && e.boss && !attacking && !F?.has(e.key) ? 1e6 : 0) - (attacking ? 1000 : 0) - (F?.has(e.key) || encM ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0) - (addsF && attacking && e.summoned ? 800 : 0);
     if (sc < bs) { bs = sc; best = e; }
   }
   return best;
@@ -2743,13 +2750,14 @@ function updateAutoPlay(dt) {
   AP.gt += dt;
   // potions
   const hpPct = p.hp / p.maxHp * 100;
-  if (hpPct < G.settings.autoHpPct && G.potCd <= now() && potCount('hp') > 0) G.usePot('h');
+  if (hpPct < G.settings.autoHpPct + MECH.potBump(G.target) && G.potCd <= now() && potCount('hp') > 0) G.usePot('h');
   if (p.mp / p.maxMp < 0.25 && G.potCd <= now() && potCount('mp') > 0) G.usePot('m');
   if (quest && hpPct < 30 && potCount('hp') === 0 && canRestock()) AP.needRestock = true;
   if (!AP.retreat && hpPct < 30 && potCount('hp') === 0 && !(quest && canRestock())) { AP.retreat = true; G.target = null; p.auto = false; G.toast('Out of healing potions! Retreating…'); }
   if (AP.retreat) { // back to where auto-play was started (not toward an elite)
     const R0 = AP.start || AP.anchor;
     if (Math.hypot(p.pos.x - R0.x, p.pos.z - R0.z) < 2.5) { stopAutoPlay('nopots', 'Auto-play stopped: out of healing potions.'); return false; }
+    const dm = MECH.tick(dt, null, { walkOnly: true }); if (dm) return dm === 'moved' ? true : 'hold';
     return apMoveTo(R0, dt);
   }
   if (!quest && !AP.dungeon && G.settings.autoElite !== false) eliteRoam(dt);
@@ -2764,13 +2772,15 @@ function updateAutoPlay(dt) {
     AP.think = 0.4; let n = apPickTarget(), fill = false;
     // owner (12-19): waiting in a quest area for objective monsters to respawn: keep hunting the area's other monsters instead of standing idle
     if (!n && quest && !AP.fightOnly && !AP.enc && AP.huntKey && G.settings.autoQuestFill !== false) { n = apPickTarget(true); fill = !!n; }
-    if (quest) { if (!n || !t || (n.target === 'player' && t.target !== 'player') || (AP.pickFill && !fill)) { t = n; AP.pickFill = fill; } }
-    else if (!t || (n && n.target === 'player' && t.target !== 'player')) t = n;
+    const addsSwap = n && t && n.summoned && t.boss && n.target === 'player' && MECH.addsFirst(t);
+    if (quest) { if (!n || !t || (n.target === 'player' && t.target !== 'player') || (AP.pickFill && !fill) || addsSwap) { t = n; AP.pickFill = fill; } }
+    else if (!t || (n && n.target === 'player' && t.target !== 'player') || addsSwap) t = n;
     AP.pick = t;
   }
-  if (t) { G.target = t; G.selNpc = null; p.auto = true; AP.home = false; apUseSkills(t); return false; }
+  if (t) { G.target = t; G.selNpc = null; p.auto = true; AP.home = false; apUseSkills(t); const dm = MECH.tick(dt, t); return dm === 'moved' ? true : dm === 'hold' ? 'hold' : false; }
   G.target = null; p.auto = false;
   apUseSkills(null); // buffs/heals while idle
+  { const dm = MECH.tick(dt, null); if (dm) return dm === 'moved' ? true : 'hold'; }
   if (AP.fightOnly || AP.dungeon) return false; // dungeons: wait where we are for the next pack / respawn
   if (dA > 4 || AP.home) { AP.home = dA > 1.5; return AP.home ? apMoveTo(A, dt) : false; }
   return false;
@@ -3004,7 +3014,7 @@ function eliteAbilities(e, dt) {
   if (e.eliteT > 0 || dist2(e.pos, G.p.pos) > 8) return;
   e.eliteT = rand(8, 11);
   const c = e.pos.clone(), r = 4.5;
-  telegraph(c, r, 1.3, 0xff8a2a);
+  telegraph(c, r, 1.3, 0xff8a2a, { src: e, ab: 'eslam' });
   G.after(1.3, () => { if (e.dead) return; ring(c, r, 0xff8a2a, 0.5, 1); burst(c, e.def.glow || 0xffa060, 20, 8, 0.3); if (dist2(G.p.pos, c) < r) hurtPlayer(e.st.dmg * 1.8, e, { sure: true, magic: true }); });
 }
 
@@ -3487,7 +3497,7 @@ function tick() {
   }
   if (AP && AP.mode === 'quest') { try { questThink(dt); } catch (e) { console.error('auto-quest', e); stopAutoPlay('error', 'Auto-quest stopped (error).'); } }
   // movement
-  let moving = false;
+  let moving = false, apMv = false;
   if (!p.dead && p.stun <= 0) {
     let ix = G.input.jx, iy = G.input.jy; const K = G.input.keys;
     if (K.w || K.arrowup) iy -= 1; if (K.s || K.arrowdown) iy += 1; if (K.a || K.arrowleft) ix -= 1; if (K.d || K.arrowright) ix += 1;
@@ -3503,9 +3513,10 @@ function tick() {
       // ...and auto-play (manual override). In the raid the autopilot steers with the joystick itself: only keys stop it there.
       if (AP && (!(G.raid?.BOT?.apOwned || G.colo?.BOT?.apOwned) || K.w || K.s || K.a || K.d || K.arrowup || K.arrowdown || K.arrowleft || K.arrowright)) stopAutoPlay('manual');
     } else if (AW) {
-      moving = updateAutoWalk(dt);
-    } else if (AP && updateAutoPlay(dt)) {
-      moving = true;
+      const dm = AP && MECH.tick(dt, null, { walkOnly: true }); // auto-quest travel: step out of telegraphs on the way
+      moving = dm ? dm === 'moved' : updateAutoWalk(dt);
+    } else if (AP && (apMv = updateAutoPlay(dt))) {
+      moving = apMv !== 'hold'; // 'hold': waiting for a telegraph to land before walking back in (still attacks if in range)
     } else {
       // auto chase target or walk to npc
       const goal = ((p.auto || G.queued != null) && G.target && hostile(G.target)) ? G.target : G.walkTo;
