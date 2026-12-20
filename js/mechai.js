@@ -191,7 +191,7 @@ export function tick(dt, t, opts = {}) {
     if (r !== 'moved') { plan = null; return null; } // blocked: don't freeze, let the normal code run
     return 'moved';
   }
-  if (threats.length) return opts.walkOnly ? 'hold' : null; // not reacted yet: carry on (reaction delay)
+  if (threats.length) return null; // not reacted yet: carry on (reaction delay)
   // safe now: don't walk back into a pending hit (melee chasing its target / auto-walk through a circle)
   if (opts.walkOnly) return null;
   if (t && !t.dead) {
@@ -234,7 +234,7 @@ function pickSpot(hz, t) {
       if (hz.some((h) => !h.inv && !danger(h, P.x, P.z, 0) && danger(h, x1, z1, 0.3) && (h.land ?? h.until) - now < tt + 0.4)) sc += 6;
     }
     if (d0 / spd > Math.min(...hz.map((h) => (h.land ?? h.until) - now)) + 0.1) sc += 3; // can't make it in time: prefer the nearer
-    if (t && !t.dead) { const dt2 = Math.hypot(x - t.pos.x, z - t.pos.z); sc += Math.max(0, dt2 - range) * 0.6; } // stay in reach
+    if (t && !t.dead) { const dt2 = Math.hypot(x - t.pos.x, z - t.pos.z); sc += Math.max(0, dt2 - range) * 1.5; } // stay in reach (melee: step out and straight back in)
     for (const e of idle) { const ag = (e.st?.aggro || 8) + 1.5, de = Math.hypot(x - e.pos.x, z - e.pos.z); if (de < ag) sc += (ag - de) * 2; } // no new packs
     if (I.clearance(x, z) < 1.2) sc += 1;
     if (sc < bs) { bs = sc; best = { x, z }; }
