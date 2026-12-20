@@ -1800,7 +1800,7 @@ G.usePot = (kind) => {
 };
 G.useItem = (key) => {
   const c = D.CONSUMABLES[key], p = G.p;
-  if (c.mat) return;
+  if (c.mat || !p || p.dead) return; // nothing works on a corpse (the bag can still be open for the 1.2 s before the death screen)
   if (c.lvl > G.s.level) { G.toast(`Requires level ${c.lvl}`); return; }
   if (c.recall) {
     const to = c.recall === true ? 'town' : c.recall, Z = D.ZONES[to];
