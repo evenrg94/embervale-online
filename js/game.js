@@ -1215,8 +1215,10 @@ const entH = (e) => e.mesh?.userData.height || 2;
 const isAggressive = (e) => e.kind === 'rival' || (!e.def.passive && e.st.aggro > 0 && e.lvl >= (G.s?.level || 1) - 6);
 G.isAggressive = isAggressive;
 function aggroOn(e, social = true) {
-  if (!e || e.dead || e.returning || e.target === 'player') return;
-  e.target = 'player'; e.aggroPt = { x: e.pos.x, z: e.pos.z }; e.wander = null;
+  // QA 12-19: defend-wave monsters march at the ward flagged `returning`; being hit now turns them on the hero (before, they ignored
+  // the hits and healed 50%/s while marching, so they could not be stopped before reaching the ward)
+  if (!e || e.dead || (e.returning && !e.enc) || e.target === 'player') return;
+  e.returning = false; e.target = 'player'; e.aggroPt = { x: e.pos.x, z: e.pos.z }; e.wander = null;
   if (social && e.kind === 'mob' && !e.boss) G.ents.forEach((o) => { if (o !== e && o.kind === 'mob' && o.key === e.key && !o.dead && !o.target && !o.returning && dist2(o.pos, e.pos) < 5) aggroOn(o, false); });
 }
 G.aggroOn = aggroOn;
@@ -2025,7 +2027,7 @@ function encSpawn(groups, cx, cz, ringR, mode) {
   for (const [k, lv, n] of groups) for (let j = 0; j < n; j++) {
     const a = Math.random() * Math.PI * 2; let x = cx + Math.cos(a) * ringR, z = cz + Math.sin(a) * ringR;
     if (!world.walkable(x, z)) { x = cx + Math.cos(a) * ringR * 0.6; z = cz + Math.sin(a) * ringR * 0.6; }
-    const e = spawnMob(k, lv, { x, z, r: 1.2 }, { respawn: 1e9 }); e.summoned = true; e.enc = true; e.pos.set(x, groundY(x, z), z);
+    const e = spawnMob(k, lv, { x, z, r: 1.2 }, { respawn: 1e9 }); e.summoned = true; e.enc = true; e.leash = 80; e.pos.set(x, groundY(x, z), z);
     if (mode === 'march') { e.home = { x: cx, z: cz, r: 2.5 }; e.returning = true; } else aggroOn(e, false);
     burst(e.pos, 0x8a6aff, 10, 4, 0.2); out.push(e);
   }
@@ -2082,6 +2084,10 @@ function encTick(dt) {
   const alive = E.mobs.filter((m) => !m.dead);
   if (p.dead) return encEnd(false, 'You fell');
   if (!G.s.quests.active[E.id]) return encEnd(false, 'Quest abandoned');
+  // QA 12-19: survival / ambush monsters keep hunting the hero. They used to drop aggro once the hero was 30 m from where they
+  // spawned (e.g. fighting on the far side of the ring), walk back to their spawn outside aggro range and idle there: the
+  // wave never ended and the survival could not be finished. (Defend waves march at the ward and return to it, that's fine.)
+  if (o.t !== 'defend') for (const m of alive) if (m.target !== 'player') { m.returning = false; aggroOn(m, false); m.aggroPt = null; }
   if (o.t === 'escort') {
     const m = E.mesh, tgt = E.path[E.seg + 1], dx = tgt[0] - m.position.x, dz = tgt[1] - m.position.z, L = Math.hypot(dx, dz);
     const near = Math.hypot(p.pos.x - m.position.x, p.pos.z - m.position.z) < 14, fight = alive.some((x) => Math.hypot(x.pos.x - m.position.x, x.pos.z - m.position.z) < 9);
@@ -2182,7 +2188,9 @@ function mobDest(keys, onlyZone) {
   for (const [zk, Z] of Object.entries(D.ZONES)) {
     if (onlyZone && zk !== onlyZone) continue;
     (Z.spawns || []).forEach(([k, a, b, n, x, z, r]) => { if (!keys || keys.includes(k)) cands.push({ zone: zk, x, z, r, k, lv: (a + b) / 2 }); });
-    (Z.elites || []).forEach(([k, lv, x, z]) => { if (!keys || keys.includes(k)) cands.push({ zone: zk, x, z, r: 6, k, lv }); });
+    // elite / champion spawns only when the quest names them: "any monster" bounties picked the champion's empty spawn as their
+    // hunting ground (closest level) and auto-quest idled there for good (QA 12-19, Thornwild Bounty at the Colossus spot)
+    (Z.elites || []).forEach(([k, lv, x, z]) => { if (keys && keys.includes(k)) cands.push({ zone: zk, x, z, r: 6, k, lv }); });
     if (Z.kind === 'dungeon') Z.mobs.forEach(([k, a, b, room]) => { if (!keys || keys.includes(k)) { const [x, z, r] = Z.rooms[room]; cands.push({ zone: zk, x, z, r: r - 2.5, k, lv: (a + b) / 2, dung: true }); } });
   }
   if (!cands.length) return null;
@@ -2192,8 +2200,16 @@ function mobDest(keys, onlyZone) {
   return { zone: c.zone, x: c.x, z: c.z, stopR: Math.max(3, Math.min(8, c.r * 0.45)), label: `${onlyZone && !keys ? 'Hunting grounds' : D.MONSTERS[c.k].name} · ${D.ZONES[c.zone].name}` };
 }
 function bossDest(key) {
-  for (const [zk, Z] of Object.entries(D.ZONES)) if (Z.boss?.key === key) { const [x, z, r] = Z.rooms[Z.boss.room]; return { zone: zk, x, z, stopR: r * 0.5, label: `${D.MONSTERS[key].name} · ${Z.name}` }; }
+  for (const [zk, Z] of Object.entries(D.ZONES)) if (Z.boss?.key === key) { const [x, z, r] = Z.rooms[Z.boss.room]; return { zone: zk, x, z, stopR: r * 0.5, lvl: Z.boss.lvl, label: `${D.MONSTERS[key].name} · ${Z.name}` }; }
+  // QA 12-19: expansion story/side bosses are field elites and world champions (Z.elites), not dungeon bosses: without this the
+  // quest tracker had no destination for them and auto-quest skipped the main story (The Storm-Caller, The Colossus Wakes, ...)
+  for (const [zk, Z] of Object.entries(D.ZONES)) { const el = Z.kind !== 'dungeon' && (Z.elites || []).find((x) => x[0] === key); if (el) return { zone: zk, x: el[2], z: el[3], stopR: 5, lvl: el[1], field: true, label: `${D.MONSTERS[key].name} · ${Z.name}` }; }
   return null;
+}
+// seconds until a field elite / world champion of `key` is up again (0 = up, or unknown: elites respawn with the zone)
+function fieldBossWait(key, zone) {
+  if (G.s.zone === zone) { const e = G.ents.find((x) => x.kind === 'mob' && x.key === key); return e && e.dead ? Math.max(0, (e.respawnAt || 0) - now()) : 0; }
+  return D.MONSTERS[key]?.champion ? Math.max(0, (((G.s.bossTimers || {})['ch_' + key] || 0) - Date.now()) / 1000) : 0;
 }
 G.questDest = (id) => {
   const q = D.QUESTS[id]; if (!q || !G.s) return null;
@@ -2216,7 +2232,7 @@ G.questDanger = (id) => {
   const q = D.QUESTS[id], a = G.s?.quests.active[id]; if (!q || !a || G.questReady(id)) return null;
   const i = q.obj.findIndex((o, k) => questObjProgress(id, k) < (o.n || 1)), o = q.obj[i]; if (!o) return null;
   let lvl = 0, name = '';
-  if (o.t === 'boss') { const d = bossDest(o.m); if (d) { lvl = D.ZONES[d.zone].boss.lvl; name = D.MONSTERS[o.m].name; } }
+  if (o.t === 'boss') { const d = bossDest(o.m); if (d) { lvl = d.lvl; name = D.MONSTERS[o.m].name; } }
   else if (o.t === 'kill' || o.t === 'collect') { const k = o.t === 'kill' ? (o.m === '*' ? null : [o.m]) : o.from; const h = huntArea(k, o.m === '*' ? NPC_ZONE[q.giver] : null); if (h) { lvl = Math.round(h.lv); name = k ? D.MONSTERS[k[0]].name : 'monsters'; } }
   return lvl && lvl >= G.s.level + 3 ? { lvl, name, hero: G.s.level } : null;
 };
@@ -2622,16 +2638,18 @@ function apPickTarget(filler) { // filler (owner 12-19): quest hunt area has no 
   const p = G.p, A = AP.anchor, R = AP.radius || G.settings.autoRadius, lv = G.s.level, qk = questMobKeys(), F = AP.focus;
   let best = null, bs = 1e9;
   for (const e of G.ents) {
-    if (e.kind !== 'mob' || e.dead || (!e.mesh.visible && !AP.dungeon) || e.returning) continue;
+    const encM = AP.enc && e.enc; // quest encounter monster (marching ones are flagged returning)
+    if (e.kind !== 'mob' || e.dead || (!e.mesh.visible && !AP.dungeon) || (e.returning && !encM)) continue;
+    if (AP.leash && Math.hypot(e.pos.x - A.x, e.pos.z - A.z) > AP.leash) continue; // survival ring: don't chase out of it
     if (AP.black?.get(e) > AP.gt) continue; // unreachable recently
     const attacking = e.target === 'player';
     if (AP.mode === 'quest') { // quest-first: objective monsters, or attackers that won't let go
-      const obj = !F || F.has(e.key);
+      const obj = !F || F.has(e.key) || encM;
       if (attacking ? !(AP.fightBack || (!AP.fightOnly && dist2(e.pos, p.pos) < 4) || (!AP.fightOnly && obj)) : (AP.fightOnly || (!obj && !filler))) continue;
     }
     if (!attacking) {
       if (AP.fightOnly) continue;
-      const focus = F && F.has(e.key);
+      const focus = (F && F.has(e.key)) || encM;
       // owner (12-12): dungeon hunting also takes on the dungeon boss (still last: after the trash, see the score below) unless it's > 5 levels above
       // only when the hero is close in level (≤ 2 above) and carries some HP potions, so auto-play doesn't feed itself to the boss
       const dBoss = AP.dungeon && e.boss && AP.mode === 'hunt' && e.lvl <= lv + 2 && potCount('hp') >= 3;
@@ -2641,7 +2659,7 @@ function apPickTarget(filler) { // filler (owner 12-19): quest hunt area has no 
     } else if (dist2(e.pos, p.pos) > R) continue;
     const sc = dist2(e.pos, p.pos) + Math.max(0, 2 - G.clearanceAt(e.pos.x, e.pos.z)) * 8 /* monsters hugging walls/props last */
       + (AP.dungeon ? Math.abs(roomOf(e.pos.x, e.pos.z) - roomOf(p.pos.x, p.pos.z)) * 25 : 0) /* dungeons: same room first, then the next rooms */
-      + (AP.dungeon && e.boss && !attacking && !F?.has(e.key) ? 1e6 : 0) - (attacking ? 1000 : 0) - (F?.has(e.key) ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
+      + (AP.dungeon && e.boss && !attacking && !F?.has(e.key) ? 1e6 : 0) - (attacking ? 1000 : 0) - (F?.has(e.key) || encM ? 500 : 0) - (qk.has(e.key) || qk.has('*') ? 12 : 0);
     if (sc < bs) { bs = sc; best = e; }
   }
   return best;
@@ -2715,10 +2733,11 @@ function updateAutoPlay(dt) {
   let t = G.target && hostile(G.target) && G.target.kind === 'mob' ? G.target : null;
   if (quest && t && t !== AP.pick) t = null; // quest-first: only targets the picker chose
   if (t && !AP.dungeon && t.target !== 'player' && Math.hypot(t.pos.x - A.x, t.pos.z - A.z) > G.settings.autoRadius + 8) t = null; // don't chase out of the area
+  if (t && AP.leash && Math.hypot(t.pos.x - A.x, t.pos.z - A.z) > AP.leash) t = null; // survival ring
   if (!t || AP.think <= 0) {
     AP.think = 0.4; let n = apPickTarget(), fill = false;
     // owner (12-19): waiting in a quest area for objective monsters to respawn: keep hunting the area's other monsters instead of standing idle
-    if (!n && quest && !AP.fightOnly && AP.huntKey && G.settings.autoQuestFill !== false) { n = apPickTarget(true); fill = !!n; }
+    if (!n && quest && !AP.fightOnly && !AP.enc && AP.huntKey && G.settings.autoQuestFill !== false) { n = apPickTarget(true); fill = !!n; }
     if (quest) { if (!n || !t || (n.target === 'player' && t.target !== 'player') || (AP.pickFill && !fill)) { t = n; AP.pickFill = fill; } }
     else if (!t || (n && n.target === 'player' && t.target !== 'player')) t = n;
     AP.pick = t;
@@ -2943,7 +2962,10 @@ G._needSell = () => [bagFill(), G.bulkSellPreview(AUTO_SELL).items.length]; // d
 function nearestVendorNpc() { // in this zone if possible, else Thornwick's blacksmith
   const here = (G.Z.npcs || []).filter((n) => D.NPCS[n.id].services.some((x) => VENDOR_SV.includes(x)));
   if (here.length) return here.sort((a, b) => Math.hypot(a.x - G.p.pos.x, a.z - G.p.pos.z) - Math.hypot(b.x - G.p.pos.x, b.z - G.p.pos.z))[0].id;
-  return 'torvald';
+  // QA 12-19: else the merchant fewest zones away (auto-quest in the Drowned Bastion walked 7 zones back to Thornwick to sell)
+  let best = 'torvald', bh = hops(G.s.zone, 'town');
+  for (const [id, zk] of Object.entries(NPC_ZONE)) { if (D.ZONES[zk]?.pvp || !D.NPCS[id]?.services?.some((x) => VENDOR_SV.includes(x))) continue; const h = hops(G.s.zone, zk); if (h < bh) { bh = h; best = id; } }
+  return best;
 }
 function sellJunk() { G.bulkSell(AUTO_SELL); }
 
@@ -3066,14 +3088,26 @@ function objTask(id) {
   if (o.t === 'talk') return npcTask(o.npc, `Talking to ${D.NPCS[o.npc].name}`, () => questEvent('talk', o.npc), id);
   if (o.t === 'goto' && gateSkip(o.zone)) return gateSkip(o.zone);
   if (o.t === 'goto') return { key, zone: o.zone, x: o.x, z: o.z, r: Math.max(2, (o.r || 8) * 0.5), step: `Exploring ${o.label || D.ZONES[o.zone].name}`, quest: id };
-  if (ENC_T.has(o.t)) { if (gateSkip(o.zone)) return gateSkip(o.zone); const sp = ENC?.mesh && ENC.id === id ? { x: ENC.mesh.position.x, z: ENC.mesh.position.z } : encSpot(o); return { key: key + (ENC ? ':' + Math.round(ENC.t / 3) : ''), zone: o.zone, x: sp.x, z: sp.z, r: 3, step: `${o.t === 'escort' ? 'Escorting' : o.t === 'defend' ? 'Defending' : 'Surviving'} · ${o.label || D.ZONES[o.zone].name}`, quest: id }; }
+  if (ENC_T.has(o.t)) {
+    if (gateSkip(o.zone)) return gateSkip(o.zone);
+    // QA 12-19: once the encounter runs, auto-quest fights it (questThink: T.enc) instead of standing on the spot with fightOnly
+    // (the defend waves march at the ward, never at the hero, so it watched the ward die and retried forever)
+    const live = !!ENC && ENC.id === id && ENC.i === i, sp = live && ENC.mesh ? { x: ENC.mesh.position.x, z: ENC.mesh.position.z } : live ? ENC.sp : encSpot(o);
+    const step = `${o.t === 'escort' ? 'Escorting' : o.t === 'defend' ? 'Defending' : 'Surviving'} · ${o.label || D.ZONES[o.zone].name}`;
+    if (live) return { key: key + ':enc', zone: o.zone, x: sp.x, z: sp.z, r: o.t === 'escort' ? 14 : o.t === 'defend' ? (o.r || 12) + 16 : (o.r || 12) + 4, enc: o, step, quest: id };
+    return { key, zone: o.zone, x: sp.x, z: sp.z, r: 3, step, quest: id };
+  }
   if (o.t === 'rival') return { skip: 'pvp' };
   if (o.t === 'mirror') return { skip: 'manual' }; // the Trial of the Mirror is never auto-played
   if (o.t === 'boss') {
     const d = bossDest(o.m); if (!d) return { skip: 'none' };
-    const B = D.ZONES[d.zone].boss; if (lv < B.lvl - 1) return { skip: 'level', need: B.lvl - 1, zone: d.zone };
+    if (lv < d.lvl - 1) return { skip: 'level', need: d.lvl - 1, zone: d.zone };
     const gs = gateSkip(d.zone); if (gs) return gs;
-    return { key, ...d, r: D.ZONES[d.zone].rooms[B.room][2], hunt: true, keys: new Set([o.m]), step: `Fighting ${D.MONSTERS[o.m].name}`, quest: id };
+    if (d.field) { // field elite / world champion: hunt at its spawn; while it is down, other quests first (planQuest), else wait there
+      const wait = fieldBossWait(o.m, d.zone), nm = D.MONSTERS[o.m].name;
+      return { key, zone: d.zone, x: d.x, z: d.z, r: 16, hunt: true, keys: new Set([o.m]), wait, step: wait > 5 ? `Waiting for ${nm} (back in ~${Math.max(1, Math.round(wait / 60))} min)` : `Fighting ${nm}`, quest: id };
+    }
+    return { key, ...d, r: D.ZONES[d.zone].rooms[D.ZONES[d.zone].boss.room][2], hunt: true, keys: new Set([o.m]), step: `Fighting ${D.MONSTERS[o.m].name}`, quest: id };
   }
   const keys = o.t === 'kill' ? (o.m === '*' ? null : [o.m]) : o.from;
   const a = huntArea(keys, o.t === 'kill' && o.m === '*' ? NPC_ZONE[q.giver] : null); if (!a) return { skip: 'none' };
@@ -3082,10 +3116,24 @@ function objTask(id) {
   const what = keys ? D.MONSTERS[keys[0]].name : 'monsters';
   return { key, zone: a.zone, x: a.x, z: a.z, r: a.r, hunt: true, keys: keys ? new Set(keys) : null, step: `Hunting ${what}${o.t === 'collect' ? ` for ${D.QUEST_ITEMS[o.i].name}` : ''}`, quest: id };
 }
+// QA 12-19: restock at the closest potion seller (fewest zone hops, then distance), not always Healer Lissa in Thornwick:
+// a Lv45 hero questing in Stormbreak walked 6 zones back to Thornwick (and 6 back) every time the potions ran low
+function nearestPotionNpc() {
+  let best = 'lissa', bs = 1e9;
+  for (const [id, zk] of Object.entries(NPC_ZONE)) {
+    const Z = D.ZONES[zk]; if (!Z || Z.pvp || !D.NPCS[id]?.services?.includes('potions') || !G.zoneReq(zk).ok) continue;
+    const n = npcPos(id), sc = hops(G.s.zone, zk) * 1000 + (zk === G.s.zone ? Math.hypot(n.x - G.p.pos.x, n.z - G.p.pos.z) : 0);
+    if (sc < bs) { bs = sc; best = id; }
+  }
+  return best;
+}
+G._nearestPotionNpc = nearestPotionNpc; // tests
 function planQuest() {
   const s = G.s, lv = s.level, capped = G.xpCapped();
+  // a quest encounter is running (often started just by walking past its spot): finish it before anything else, or it fails
+  if (ENC && s.quests.active[ENC.id] && s.zone === ENC.o.zone) { const t = objTask(ENC.id); if (t?.enc) return t; }
   if (needSell()) return npcTask(nearestVendorNpc(), 'Selling junk', sellJunk);
-  if (needRestock()) return npcTask('lissa', 'Buying potions', buyPotions);
+  if (needRestock()) return npcTask(nearestPotionNpc(), 'Buying potions', buyPotions);
   const active = Object.keys(s.quests.active).filter((id) => Q[id]);
   // 1. turn in (local turn-ins first; a turn-in in another zone waits while this zone still has doable objectives)
   const here = (zk) => zk === s.zone;
@@ -3107,7 +3155,7 @@ function planQuest() {
   const midHunt = !!AP.huntKey && String(AP.huntKey).startsWith('q:') && active.some((id) => { const t = objTask(id); return t && !t.skip && t.key === AP.huntKey; });
   if (hereQ && !midHunt && !(sc.capped && active.some((x) => Q[x].main))) return npcTask(Q[hereQ].giver, `Accepting ${Q[hereQ].name}`, () => offerQuests(Q[hereQ].giver, offeredBy(Q[hereQ].giver)), hereQ);
   // 3. progress active quests (main first, then lowest level); remember level gates
-  const skipped = [];
+  const skipped = []; let bossWait = null;
   // main story first; then objectives in this zone; then lowest level. Grey side quests last.
   const tzone = (id) => { const t = objTask(id); return t && !t.skip ? t.zone : null; };
   const ord = active.map((id) => [id, here(tzone(id)) ? 0 : 1]).sort((a, b) => (Q[b[0]].main ? 1 : 0) - (Q[a[0]].main ? 1 : 0) || (greyQuest(a[0]) ? 1 : 0) - (greyQuest(b[0]) ? 1 : 0) || a[1] - b[1] || Q[a[0]].lvl - Q[b[0]].lvl).map((x) => x[0]);
@@ -3117,11 +3165,13 @@ function planQuest() {
     if (capped && !Q[id].promo) continue;
     const t = objTask(id); if (!t) continue;
     if (t.skip) { if (t.skip === 'level') skipped.push(t); continue; }
+    if (t.wait > 90) { bossWait ||= t; continue; } // field boss down for a while: other work first
     return t;
   }
-  if (capped) return { stop: 'cap' };
+  if (capped) return bossWait || { stop: 'cap' };
   // 4. accept elsewhere
   if (avail.length) { const id = avail[0]; return npcTask(Q[id].giver, `Accepting ${Q[id].name}`, () => offerQuests(Q[id].giver, offeredBy(Q[id].giver)), id); }
+  if (bossWait) return bossWait; // nothing else to do: wait at its spawn (the hunt filler keeps killing the area's monsters)
   // 5. repeatable bounty for this level band
   const bounty = Object.keys(Q).filter((id) => Q[id].repeat && G.questForMe(id) && Q[id].obj.every((o) => o.t === 'kill') && Q[id].lvl <= lv).sort((a, b) => Q[b].lvl - Q[a].lvl)[0];
   if (bounty && G.questAvailable(bounty) && !s.quests.active[bounty] && !AP.declined?.has(bounty)) return npcTask(Q[bounty].giver, `Accepting ${Q[bounty].name}`, () => offerQuests(Q[bounty].giver, [bounty]), bounty);
@@ -3154,11 +3204,14 @@ function questThink(dt) {
   AP.qt = (AP.qt || 0) - dt; if (AP.qt > 0) return; AP.qt = 0.5;
   if (G.settings.autoSpendPoints) autoSpend();
   if (AP.fightBack && G.target && hostile(G.target) && G.target.target === 'player' && !AP.huntKey) return; // finish the fight first
-  if (AW?.dest?.aq && AW.dest.aq === AP.taskKey) return; // already walking there
+  // already walking there (unless a quest encounter just started on the way: walking on would fail it, so re-plan)
+  const encKey = ENC && s.quests.active[ENC.id] && s.zone === ENC.o.zone ? `q:${ENC.id}:${ENC.i}:enc` : null;
+  if (AW?.dest?.aq && AW.dest.aq === AP.taskKey && !(encKey && AP.taskKey !== encKey)) return;
   const T = planQuest();
   if (!T) { stopAutoPlay('nothing', 'Auto-quest: nothing left to do right now.'); return; }
   if (T.stop === 'cap') { stopAutoPlay('cap', 'Auto-quest stopped: XP capped. Promotion required.'); return; }
   AP.step = T.step; AP.quest = T.quest ? Q[T.quest].name : ''; AP.taskKey = T.key;
+  if (!T.enc) { AP.enc = false; AP.leash = 0; }
   const ent = T.npc ? G.ents.find((e) => e.kind === 'npc' && e.id === T.npc) : null;
   const near = s.zone === T.zone && (T.npc ? ent && dist2(ent.pos, p.pos) < 4.2 : Math.hypot(p.pos.x - T.x, p.pos.z - T.z) <= (AP.huntKey === T.key ? T.r + 12 : T.r));
   if (!near) {
@@ -3168,11 +3221,15 @@ function questThink(dt) {
     if (T.zone === 'town' && s.zone !== 'town' && hops(s.zone, 'town') >= 2 && G.count('cons', 'recall') > 0) { G.useItem('recall'); AP.qt = 3; return; }
     if (T.zone === 'solspire' && s.zone !== 'solspire' && (s.discovered || []).includes('solspire') && hops(s.zone, 'solspire') >= 2 && G.count('cons', 'recall2') > 0) { G.useItem('recall2'); AP.qt = 3; return; }
     G.autoWalkTo({ zone: T.zone, x: T.x, z: T.z, npc: T.npc, stopR: T.npc ? undefined : Math.max(2, T.r * 0.5), label: T.step, quiet: true, noOpen: true, aq: T.key });
-    AP.step = T.step.startsWith('Hunting') || T.hunt ? `Walking to ${T.step.replace(/^\w+ /, '')}` : T.npc ? `Walking to ${D.NPCS[T.npc].name}` : T.step;
+    AP.step = T.step.startsWith('Training') ? `Walking to ${D.ZONES[T.zone].name}` : T.step.startsWith('Hunting') || T.hunt ? `Walking to ${T.step.replace(/^\w+ /, '')}` : T.npc ? `Walking to ${D.NPCS[T.npc].name}` : T.step;
     return;
   }
   if (T.npc) { G.cancelAutoWalk(); AP.fightOnly = true; AP.huntKey = null; G.selNpc = ent; T.act(ent); updateMarkers(); return; }
   if (T.hunt) { AP.anchor = { x: T.x, z: T.z }; AP.radius = T.r; AP.focus = T.keys; AP.fightOnly = false; AP.huntKey = T.key; return; }
+  if (T.enc) { // running encounter: kill its monsters (defend: they march at the ward; survive: stay inside the ring; escort: stay with the traveller)
+    const R0 = T.enc.r || 12; AP.anchor = { x: T.x, z: T.z }; AP.radius = T.enc.t === 'defend' ? R0 + 16 : T.enc.t === 'survive' ? R0 : 14;
+    AP.leash = T.enc.t === 'survive' ? R0 + 9 : 0; /* the ring fails at R0 + 10 */ AP.focus = new Set(); AP.enc = true; AP.fightOnly = false; AP.huntKey = T.key; return;
+  }
   AP.fightOnly = true; AP.huntKey = null; // explore: standing there completes it
 }
 
