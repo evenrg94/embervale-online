@@ -2,6 +2,17 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-20 — v0.19.8: Gear rebalance
+
+- **Newer gear is stronger.**
+    - Every gear value above Lv35 (weapon damage, armour, stats, Resist) gets +3% per level: Lv44 ×1.27, Lv52 ×1.51, Lv60 ×1.75. That matches the expansion monsters.
+    - Dungeon blue sets are 10% stronger.
+    - PvP honour armour keeps pace with the same-level dungeon set.
+    - Raid gear and anything Lv35 or below are unchanged.
+- **What this means:** a fresh Lv44 dungeon blue at +0 now edges out a +10 Lv35 raid piece, and wins from +1. A Lv52 dungeon kit at +0 roughly ties a +10 Lv35 raid kit; both at +10, the Lv52 kit is about 50% stronger. An old +10 stays ahead of newer gear for about 9-13 levels instead of about 25.
+- **Your gear keeps up:** items you already own at Lv36+ are rescaled once when you log in, keeping their roll %, enhancement and buffs.
+- New admin knobs: gt_curveLvl, gt_curveFrom, gt_setMult, gt_pvpMult, gt_raidMult, gt_enhPerLevel.
+
 ## 2026-12-20 — v0.19.7: Tighter enhancement glows, 1 m auto-hunt
 
 - **Enhancement glows reworked:** the glow now hugs the weapon, as a thin flowing shell along its outline with a few small sparks rising off it. The big fans, rings and flares are gone. Each tier keeps its colour up to +8, +9 shifts toward violet, and **+10 is a dark violet aura** on every weapon. Shields glow on the rim, boss and emblem only.
