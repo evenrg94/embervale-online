@@ -831,7 +831,7 @@ G.mount = null;
 G.bestMount = () => MOUNTS.filter((m) => G.s.level >= m.lvl && (!m.q || G.s.quests?.done?.[m.q])).pop() || null;
 G.dismount = () => {
   if (!G.mount) return;
-  scene.remove(G.mount.root); G.mount = null;
+  const r = G.mount.root; scene.remove(r); disposeTree(r); G.mount = null; // free the mount's GPU memory (was leaked on every dismount)
   document.getElementById('btnMount')?.classList.remove('on');
 };
 G.toggleMount = () => {
