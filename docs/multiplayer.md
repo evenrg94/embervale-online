@@ -264,9 +264,32 @@ at 60 %, cheats from a modified client rejected and logged, honor submitted to b
   shown everywhere, A full XP / party member share / stranger nothing, auto-play hunts server monsters, server down →
   local monsters, server up → shared again).
 
-## 11. Phase 3b/3c — dungeons and raids (next)
+## 11. Phase 3b — dungeons as per-party server instances (M3, done; same switch as M2)
 
-Shared mobs, dungeons and raid bosses run on the server (spawns, AI, aggro, damage, loot rolls), so party credit and
-loot become server-decided and the trust gap in §5 closes. Needs the monster/AI/loot code split into a shared module
-like the Phase 2 combat formulas. Effort: **4–8 weeks** (AI + pathing on the server is the bulk), then raids
-(Vyrnax/Colosseum mechanics, telegraphs) another 3–4 weeks.
+- **Instances**: a party shares one server instance of a dungeon (`zone#p<party>`); a solo hero gets her own
+  (`zone#u<id>`). Joining a party while inside moves you to the party's instance. Empty instances are dropped after
+  `mpDungeonIdleSecs` (120 s) — a fresh run next time.
+- **Population**: the game's own dungeon rules on the server (two packs per mob entry in its room, away from doorways,
+  trash respawn 45–60 s). The **boss** spawns in its room while at least one hero in the instance may still kill it —
+  decided by each hero's *own saved boss timer* (`bossTimers` in the cloud save, read-only). One boss per instance run.
+- **Boss credit**: only heroes whose timer allowed it get the kill (damagers full, party members within 50 m the
+  party share); the kill starts their timer — the server sends it with the credit and the client writes it into the
+  save exactly where the game always kept it (`s.bossTimers`). Heroes still on cooldown can help but get nothing.
+- **Mechanics on the server** (`server/src/bosses.js`): adds at 66 % / 33 %, generic Slam / target circles, Admiral
+  Corvane (Undertow pull + slam, Tidal Surge line, Anchor Drop → Soaked), Astrarch Veylith (Gravity Well pull →
+  Star-Bound, Orbit rings, Starfall), Emberking Malzor (Ashen Crown once < 30 %, Ashfall, Stolen Sun = safe only near
+  him, Throne Cross, Emberbrand burn → Scorched). A port of the game's single-player code to "everyone in the
+  instance": aimed abilities aim at the boss's current target, area checks hit everyone standing in them; same radii,
+  delays, damage multipliers and debuffs (applied server-side; shown in the client's buff bar). The client code stays
+  the solo version (flag off = identical); the server copy is a separate port because the client version is entangled
+  with rendering and the single hero — keep both in step when a boss changes.
+- **Auto-play**: server telegraphs are drawn with the game's `telegraph()` (incl. Malzor's inverted, boss-following
+  sun), so the dodge planner registers them as today; server hits feed its damage learning (`MECH.onHurt`).
+- **Fallback**: offline / no cloud save → the local dungeon exactly as today (packs + boss from the hero's timer).
+- **Tests**: `server/test/dungeons.test.mjs` (separate vs shared instances, boss in its room, credit only with an
+  expired timer, timer started, one boss per run, adds at 66 %, telegraph on the target with damage only inside,
+  Corvane's Undertow pull); `tools/t_mp_dungeon.py` (3 browsers: party instance shared, solo instance separate, adds,
+  both party heroes credited with their timers saved, boss telegraphs registered by the dodge planner).
+- **Note**: zone entry gates (level / story quest) are still checked only by the client.
+
+## 12. Phase 3c — raids (next)
