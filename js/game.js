@@ -3550,7 +3550,7 @@ function tick() {
     if (L > 0.12) {
       const m = Math.min(1, L); ix /= L; iy /= L;
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-      const spd = st.move * (G.mount ? G.mount.spd || 1.65 : 1) * (1 - (p.slowPct || 0)); // slowPct: live PvP slow (MP) const mx = (fx * -iy + rx * ix) * spd * m * dt, mz = (fz * -iy + rz * ix) * spd * m * dt;
+      const spd = st.move * (G.mount ? G.mount.spd || 1.65 : 1) * (1 - (p.slowPct || 0)); const mx = (fx * -iy + rx * ix) * spd * m * dt, mz = (fz * -iy + rz * ix) * spd * m * dt; // slowPct: live PvP slow (MP)
       tryMove(mx, mz); p.yaw = Math.atan2(mx, mz); moving = true; G.walkTo = null; G.selNpc = null;
       if (G.queued != null) G.queued = null;
       G.cancelAutoWalk(); // any manual input cancels auto-walk
