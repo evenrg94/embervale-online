@@ -292,4 +292,37 @@ at 60 %, cheats from a modified client rejected and logged, honor submitted to b
   both party heroes credited with their timers saved, boss telegraphs registered by the dodge planner).
 - **Note**: zone entry gates (level / story quest) are still checked only by the client.
 
-## 12. Phase 3c — raids (next)
+## 12. Phase 3c — raids (M4: Vyrnax done; the Sunken Colosseum stays client-side for now)
+
+- **Emberwyrm Vyrnax** (Cinder Caldera) is a party instance on the server (`caldera#p<party>` / solo `#u<id>`),
+  `server/src/raid_vyrnax.js`, a port of `js/raid.js` from "hero + hired companions" to "party + server bots":
+  same knobs (`raidHpMult`, `raidDmgMult`, `raidBaseHp`, `raidBaseRaw`, `raidHpPerMember`, `raidMagicMult`,
+  `raidDefMult`, `raidEnrageMin`), HP scaled by the units at the pull (1.6 M × (1 + 0.25 per extra unit)), the
+  level-difference rules (on the party's average level), P1 ground (Rending Claw → Scorched Armor stacks, Fire Breath
+  cone → burn + Ash-Blind, Tail Sweep rear cone → knock-back + Cinder Weakness, Ember Spawn adds, bite), P2 at 70 %
+  (flight, 4 Ember Pylons shield it — immune — meteors and dive bombs, pylon pulses, crash + armor break when they fall,
+  a second flight at 55 %), P3 at 40 % (enrage +30 %, the safe radius shrinks 4 m every 35 s with lava damage outside,
+  Heart of Embers soak shared by whoever stands in it), hard enrage after 18 min, wipe/leash reset.
+- **Bot fill-ins** (`server/src/bots.js`, knobs `mpRaidBots` = 1, `mpRaidSize` = 4): with fewer than 4 heroes the
+  server adds bots for the missing roles (Guardian fighter, Lightbinder cleric, Ranger archer, Spellblade mage) at the
+  party's level with a real kit built by the game's item code. They are drawn as heroes, take boss hits, fight through
+  the same validated cast path as players, dodge telegraphs, stack in the Heart of Embers; the Lightbinder heals the
+  lowest ally. They never get loot. (The heroes' own hired companions wait at the camp in a server raid.)
+- **Credit**: every hero in the fight whose own raid lockout (`raid.killedAt` in their save, `raidRespawnH` = 24 h)
+  allows it; the game's own raid rewards follow on the client (`RAID.serverKill`: kill count + lockout in the save,
+  Re-roll Stones, the raid loot table and loot window) when the hero did ≥ 3 % of the boss's HP — the game's
+  contribution rule (damage dealt on the server).
+- **Client**: the wyrm, adds and pylons are server monsters (party-scaled HP, flying and immune flags); circle
+  telegraphs use the game's `telegraph()`, cones get a ground decal; all of them go into the game's raid hazard list
+  (`companions.js` hazards), which the raid autopilot dodges; phase and arena events drive the caldera visuals
+  (`setRaidPhase`, `setArenaRadius`).
+- **Not ported (yet)**: the caldera's lava rivers (only the P3 rising ring hurts on the server), the world-boss
+  schedule (each hero's own lockout is used instead), the raid HUD's damage meter (server keeps contribution only).
+- **Sunken Colosseum**: still the solo/bot client version (presence only, everyone in their own instance). Porting it
+  (gauntlet waves, champion duels, tide, Glass Arena, Lanista Varok) the same way is roughly **1.5–2 weeks**.
+- **Cost**: 10 solo Vyrnax instances with 30 bots fighting at once: ~3 % of one core (in-process measure).
+- **Tests**: `server/test/raid.test.mjs` (bots fill missing roles, HP scaling, P2 flight + pylons + immunity, crash,
+  P3 enrage + rising lava event, telegraphed abilities resolved server-side, kill credit with the 3 % rule, lockout);
+  `tools/t_mp_raid.py` (2 browsers incl. iPhone portrait: 2 bots join, no local boss/companions, party-scaled HP,
+  telegraphs reach the raid hazard list, P2 flight with 4 pylons + immunity, crash, P3, kill credits both heroes).
+
