@@ -1042,6 +1042,19 @@ G.loadZone = (key, at) => {
   // mobs
   if (!MP.serverMobsZone(key)) spawnFieldMobs(Z); // MP HOOK: with live multiplayer the server owns field monsters
   if (Z.kind === 'dungeon') {
+    G.bossKey = Z.boss.key;
+    if (!MP.serverMobsZone(key)) { spawnDungeonMobs(Z); trySpawnBoss(); } // MP HOOK: with live multiplayer the party's instance runs on the server
+  } else G.bossKey = null;
+  const nRiv = Z.rivals ? Math.round(knobOr('warfrontRivals', Z.rivals)) : 0;
+  for (let i = 0; i < nRiv; i++) spawnRival();
+  G.sunDir = null; dayT = 0;
+  UI.onZone();
+  G.toast(`${Z.name}<br><span style="font-size:13px;color:#cdb">Level ${Z.lvl}${Z.safe ? ' · Safe zone' : Z.pvp ? ' · PvP: rivals attack on sight' : ''}</span>`, true);
+  updateMarkers();
+  MP.onZone(); // MP HOOK
+  G.saveNow();
+};
+function spawnDungeonMobs(Z) {
     // per mob entry: one pack of 2-4 + one of 2-3 (avg 5.5 vs the old 3 = ~1.8x density), pack centres >= 5m from doorways
     // and walls; normal mobs respawn in 45-60s (bosses/elites unchanged)
     const doors = []; Z.rooms.forEach(([x, z, r], i) => { for (const j of [i - 1, i + 1]) { const o = Z.rooms[j]; if (!o) continue; const L = Math.hypot(o[0] - x, o[1] - z); doors.push([x + (o[0] - x) / L * r, z + (o[1] - z) / L * r]); } });
@@ -1054,23 +1067,13 @@ G.loadZone = (key, at) => {
         for (let i = 0; i < n; i++) { const m = spawnMob(k, randi(a, b), { x: px, z: pz, r: 2.5 }, { respawn: 45 }); m.respawnMax = 60; }
       }
     });
-    G.bossKey = Z.boss.key; trySpawnBoss();
-  } else G.bossKey = null;
-  const nRiv = Z.rivals ? Math.round(knobOr('warfrontRivals', Z.rivals)) : 0;
-  for (let i = 0; i < nRiv; i++) spawnRival();
-  G.sunDir = null; dayT = 0;
-  UI.onZone();
-  G.toast(`${Z.name}<br><span style="font-size:13px;color:#cdb">Level ${Z.lvl}${Z.safe ? ' · Safe zone' : Z.pvp ? ' · PvP: rivals attack on sight' : ''}</span>`, true);
-  updateMarkers();
-  MP.onZone(); // MP HOOK
-  G.saveNow();
-};
+}
 function spawnFieldMobs(Z) {
   if (Z.spawns) Z.spawns.forEach(([k, a, b, n, x, z, r]) => { for (let i = 0; i < n; i++) spawnMob(k, randi(a, b), { x, z, r }); });
   if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; if (e.def.champion) champWait(e); });
 }
 // MP HOOK: the server's monsters are not available (offline, no cloud save...): the zone's own monsters, as always
-G.mpSpawnLocalMobs = () => { if (G.Z && !G.ents.some((e) => e.kind === 'mob' && !e.srv)) spawnFieldMobs(G.Z); };
+G.mpSpawnLocalMobs = () => { if (!G.Z || G.ents.some((e) => e.kind === 'mob' && !e.srv)) return; if (G.Z.kind === 'dungeon') { spawnDungeonMobs(G.Z); trySpawnBoss(); } else spawnFieldMobs(G.Z); };
 // admin portal "Respawn dungeon bosses": game_knobs dungeonResetGen (any new number) clears every dungeon boss timer once
 function checkDungeonReset() {
   const s = G.s, g = Net.knobs?.dungeonResetGen; if (!s || !(typeof g === 'number' && g > 0)) return;
@@ -1082,6 +1085,7 @@ function checkDungeonReset() {
 }
 G.checkDungeonReset = checkDungeonReset;
 function trySpawnBoss() {
+  if (MP.serverMobsZone(G.s.zone)) return; // MP HOOK: the server spawns the instance's boss
   const Z = G.Z, B = Z.boss, until = G.s.bossTimers[B.key] || 0;
   const [x, z, r] = Z.rooms[B.room];
   if (Date.now() >= until) {
@@ -1442,12 +1446,14 @@ G.mpMobKill = (m, ent) => {
   const s = G.s; if (!s || !(m.share > 0) || !D.MONSTERS[m.k]) return;
   const e = ent || { key: m.k, lvl: m.l, def: D.MONSTERS[m.k], pos: new THREE.Vector3(m.x, groundY(m.x, m.z), m.z), boss: false };
   const full = m.share >= 1, lvl = clamp(m.l | 0, 1, 99);
-  const kindMult = m.b === 'c' ? 25 : m.b === 'e' ? 5 : 1;
-  gainXp(Math.round(D.mobXp(lvl) * killXpMult(lvl) * kindMult * (full ? 1 : m.share)));
+  if (m.b === 'b') e.boss = true;
+  const kindMult = m.b === 'b' ? 30 : m.b === 'c' ? 25 : m.b === 'e' ? 5 : m.b === 'd' ? 1.35 : 1; // same as killEnemy
+  gainXp(Math.round(D.mobXp(lvl) * (overLevelled() ? Math.min(0.1, killXpMult(lvl)) : killXpMult(lvl)) * kindMult * (full ? 1 : m.share)));
+  if (m.b === 'b' && m.bt) { s.bossTimers[m.k] = m.bt; track('boss', { boss: m.k, lvl: s.level, cls: s.cls, srv: 1 }); } // the server started this hero's boss timer
   if (full) {
     s.kills++;
     track('kill', { mob: m.k, lvl, elite: m.b === 'e' || undefined, zone: s.zone, srv: 1 });
-    const gold = Math.round(randi(lvl, lvl * 3 + 2) * (m.b === 'e' ? 6 : 1) * (1 + G.st.goldPct / 100) * knob('goldMult'));
+    const gold = Math.round(randi(lvl, lvl * 3 + 2) * (m.b === 'b' ? 25 : m.b === 'e' ? 6 : 1) * (1 + G.st.goldPct / 100) * knob('goldMult'));
     s.gold += gold; floater(e.pos, `+${gold}g`, 'xp', 1.5);
     rollLoot(e);
   }

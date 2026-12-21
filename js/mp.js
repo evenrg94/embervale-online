@@ -150,20 +150,21 @@ function sendState(dt) {
 function handle(m) {
   switch (m.t) {
     case 'welcome':
-      pvp = null; statSig = ''; mobsOn = !!m.mobs; mobsHere = mobsOn && G.Z?.kind === 'field';
+      pvp = null; statSig = ''; mobsOn = !!m.mobs; mobsHere = mobsOn && MOB_KINDS.includes(G.Z?.kind);
       if (mobsHere) { for (const e of G.ents.filter((x) => x.kind === 'mob' && !x.srv)) dropMob(e); } // (re)connected in a field zone: the server's monsters replace the local ones
-      else if (G.Z?.kind === 'field' && !G.ents.some((e) => e.kind === 'mob')) G.mpSpawnLocalMobs?.(); // e.g. server without monsters
+      else if (MOB_KINDS.includes(G.Z?.kind) && !G.ents.some((e) => e.kind === 'mob')) G.mpSpawnLocalMobs?.(); // e.g. server without monsters
       myId = m.id; retry = 0; onlineN = m.n || 1; zoneWait = false; last = null; stats.t0 = stats.t0 || performance.now();
       setStatus('online'); lastLookSig = lookSig();
       if (m.motd) UI.onChat({ ch: 's', m: m.motd, ts: Date.now() });
       return;
     case 'hist': return UI.onHist(m.ch, m.l || []);
-    case 'zr': zoneWait = false; mobsHere = !!m.mobs && G.Z?.kind === 'field'; if (!m.mobs) localMobsFallback(); return;
+    case 'zr': zoneWait = false; mobsHere = !!m.mobs && MOB_KINDS.includes(G.Z?.kind); if (!m.mobs) localMobsFallback(); return;
+    case 'deb': if (G.p) { G.buffs = G.buffs.filter((b) => b.id !== m.id); G.buffs.push({ id: m.id, name: m.name, icon: m.icon, until: I.now() + (m.secs || 8), debuff: true, mpShow: true }); G.toast?.(`${m.icon || ''} ${m.name}!`); } return; // display only: the server applies it
     case 'mj': return mobProfile(m.m);
     case 'ml': return mobGone(m.id);
     case 'ms': if (!zoneWait) mobSnap(m); return;
     case 'mh': if (m.v === myId && G.p) { if (m.x) I.floater(G.p.pos, 'Dodge', 'miss'); else { I.floater(G.p.pos, '-' + m.d + (m.b ? ' (block)' : ''), 'hurt'); G.p.hitT = I.now(); G.p.lastCombat = I.now(); } } return;
-    case 'tel': { const S = smobs.get(m.m); I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, 0xff8a2a, S ? { src: S.e, ab: m.ab } : undefined); return; }
+    case 'tel': { const S = smobs.get(m.m); I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, m.inv ? 0xffd86a : undefined, S ? { src: S.e, ab: m.ab, inv: !!m.inv, follow: m.follow ? S.e : undefined } : undefined); return; }
     case 'mk': return G.mpMobKill?.(m, smobs.get(m.id)?.e);
     case 'pj': if (!zoneWait) upsertRemote(m.p); return;
     case 'pl': if (!zoneWait) removeRemote(m.id); return;
@@ -175,7 +176,7 @@ function handle(m) {
     case 'err': return UI.onError(m);
     case 'on': onlineN = m.n; UI.onStatus(status, '', onlineN); return;
     case 'pong': if (m.c) rtt = Date.now() - m.c; return;
-    case 'pvp': if (!m.on && G.Z?.kind === 'field' && mobsHere) { pvp = null; localMobsFallback(); if (m.why) G.toast?.(m.why.replace('Live PvP', 'Shared monsters').replace('Fighting simulated rivals only.', 'Playing with your own monsters.')); return; }
+    case 'pvp': if (!m.on && MOB_KINDS.includes(G.Z?.kind) && mobsHere) { pvp = null; localMobsFallback(); if (m.why) G.toast?.(m.why.replace('Live PvP', 'Shared monsters').replace('Fighting simulated rivals only.', 'Playing with your own monsters.')); return; }
       if (m.on && m.mode === 'pve') { pvp = { ...(pvp || {}), mode: 'pve' }; applyMe(m); return; }
       if (m.on) { if (!pvp?.on) G.toast?.('⚔️ <b>Live Warfront</b><br><span style="font-size:13px">Other players can attack you here, and you them.</span>', true); applyMe(m); } else { const was = pvp?.on; pvp = null; G.p && (G.p.rootT = 0, G.p.silT = 0, G.p.slowPct = 0); for (const R of remotes.values()) dropEnt(R); if (m.why && G.Z?.pvp && !was) G.toast?.(m.why); } return;
     case 'me': if (pvp?.on) applyMe(m); return;
@@ -183,7 +184,7 @@ function handle(m) {
     case 'died': if (pvp) pvp.by = m.by; G.mpDie?.(m.by); return;
     case 'pk': return G.mpPvpKill?.(m);
     case 'wf': wfN = m.n; G.mpWarfrontHumans?.(m.n); return;
-    case 'kb': if (G.p && pvpActive()) { const [x, z] = m.p; G.p.pos.set(x, I.groundY(x, z), z); if (prevPos) prevPos.set(x, G.p.pos.y, z); } return; // knock-back / pull by the server
+    case 'kb': if (G.p && fighterOn()) { const [x, z] = m.p; G.p.pos.set(x, I.groundY(x, z), z); if (prevPos) prevPos.set(x, G.p.pos.y, z); } return; // knock-back / pull by the server
     case 'rs': if (m.same && statTry < 3) { statTry++; statT = Date.now() + 4000; } return; // save not in the cloud yet: ask again shortly
     case 'nope': if (m.why === 'los') G.toast?.('No line of sight'); else if (m.why === 'range') G.toast?.('Out of range'); else if (m.why === 'no potions') G.toast?.('No potions left'); return;
     case 'hon': if (m.r?.ok) G.log?.(`🏆 Warfront: +${m.r.awarded} honor on the leaderboard (bracket ${m.b})`); return;
@@ -354,7 +355,8 @@ export const fighterOn = () => !!(pvp?.on && status === 'online' && !zoneWait &&
 export const pvpHpAuthority = fighterOn;
 export function pveHurt(d) { if (fighterOn()) send({ t: 'pve', d: Math.round(d) }); }
 // field monsters come from the server when live multiplayer runs them (server option / knob mpMobs) and we are online
-export const serverMobsZone = (key) => status === 'online' && mobsOn && D.ZONES[key]?.kind === 'field' && !zoneWait;
+const MOB_KINDS = ['field', 'dungeon'];
+export const serverMobsZone = (key) => status === 'online' && mobsOn && MOB_KINDS.includes(D.ZONES[key]?.kind) && !zoneWait;
 const TARGETED = ['single', 'aoeTarget', 'chain'];
 const MOB_BASE = 100000; // server monster ids (server/src/mobs.js)
 // ---- server monsters: drawn with the game's own monster entities (kind 'mob', e.srv = id) so targeting, plates,
@@ -364,7 +366,8 @@ function mobProfile(p) {
   let S = smobs.get(p.id);
   if (S) { if (S.e.dead) revive(S.e); return; }
   let e; try { e = I.spawnMob(p.k, p.l, { x: p.hx, z: p.hz, r: p.hr }); } catch (err) { console.warn('[mp] mob', err); return; }
-  e.srv = p.id; e.respawnAt = 0; e.respawn = undefined;
+  e.srv = p.id; e.respawnAt = 0; e.respawn = undefined; if (p.s) e.summoned = true;
+  if (p.b) { e.home.r = p.hr; e.leash = p.hr + 6; }
   smobs.set(p.id, { e, buf: [], placed: false, lastAc: null });
 }
 function revive(e) { e.dead = false; e.hp = e.maxHp; e.deadT = 0; e.mesh.visible = true; const b = e.mesh.userData.body; if (b) { b.rotation.z = 0; b.position.y = 0; } }
@@ -407,7 +410,7 @@ function updateMobs(dt, t) {
   }
 }
 function localMobsFallback() { // server monsters unavailable here: the zone's own monsters, exactly as solo
-  if (!G.Z || G.Z.kind !== 'field') return;
+  if (!G.Z || !MOB_KINDS.includes(G.Z.kind)) return;
   clearMobs(true); mobsHere = false;
   G.mpSpawnLocalMobs?.();
 }

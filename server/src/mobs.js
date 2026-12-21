@@ -187,7 +187,7 @@ export function createMobs(ctx) {
     }
     for (const id of [...credit.keys()]) { const P = players.get(id); if (!P.party) continue; for (const Q of rooms.get(M.zone) || []) if (Q.party === P.party && Q.online && !credit.has(Q.id) && dist(Q, M) < 50 && elig.has(Q.id)) credit.set(Q.id, knobOr('mpPartyXp', 0.5)); }
     const b = M.boss ? 'b' : M.def.champion ? 'c' : M.def.elite ? 'e' : S?.Z.kind === 'dungeon' ? 'd' : 'n';
-    for (const [id, share] of credit) { const P = players.get(id); send(P, { t: 'mk', id: M.id, k: M.key, l: M.lvl, b, x: +M.x.toFixed(2), z: +M.z.toFixed(2), share, by: killer?.hero?.name || null }); }
+    for (const [id, share] of credit) { const P = players.get(id); send(P, { t: 'mk', id: M.id, k: M.key, l: M.lvl, b, x: +M.x.toFixed(2), z: +M.z.toFixed(2), share, by: killer?.hero?.name || null, bt: M.boss ? P.f?.bossTimers?.[M.key] : undefined }); }
     M.tags.clear(); M.threat.clear();
     log('mob_kill', { zone: M.zone, k: M.key, n: credit.size });
   }
