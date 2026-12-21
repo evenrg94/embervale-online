@@ -1,0 +1,5 @@
+# keep the build context small: only the server is needed (the game's assets are large)
+*
+!server/package.json
+!server/package-lock.json
+!server/src/**

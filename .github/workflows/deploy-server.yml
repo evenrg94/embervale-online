@@ -1,0 +1,35 @@
+# Backup deploy path for the multiplayer server (the primary path is Fly.io's GitHub launcher; use ONE of the two).
+# Runs the server tests on every push to main that touches the server, then deploys with flyctl IF the repository
+# secret FLY_API_TOKEN exists (Settings > Secrets and variables > Actions). Without the secret it only tests.
+name: Multiplayer server
+on:
+  push:
+    branches: [main]
+    paths: ['server/**', 'fly.toml', '.github/workflows/deploy-server.yml']
+  workflow_dispatch:
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: server } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
+      - run: npm ci
+      - run: npm test
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy (single machine: world state lives in memory)
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then echo "No FLY_API_TOKEN secret: tests only, nothing deployed."; exit 0; fi
+          flyctl deploy --remote-only --ha=false
+          flyctl scale count 1 --yes

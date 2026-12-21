@@ -1,0 +1,37 @@
+# Fly.io app for the Embervale live multiplayer server (server/). See server/README.md.
+# Works with Fly's "Launch from GitHub" (repo root) and with .github/workflows/deploy-server.yml (`flyctl deploy`).
+# ONE machine on purpose: the world state is in memory, two machines would split the players into two worlds.
+app = "embervale-mp"
+primary_region = "sjc"
+kill_signal = "SIGTERM"
+kill_timeout = "10s"
+
+[build]
+  dockerfile = "server/Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  PORT = "8080"
+  SUPABASE_URL = "https://weqhkwrqthnkaodjbzuf.supabase.co"  # public project URL (also in js/net.js); secrets go in `fly secrets`
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"     # the world stays up (players connect at any time)
+  auto_start_machines = true
+  min_machines_running = 1
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 400
+    hard_limit = 500
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "15s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

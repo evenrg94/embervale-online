@@ -179,7 +179,7 @@ const S = { me: null, tab: (location.hash.slice(1) || 'players'), days: 7, q: ''
 let I = {}, DG = {};
 try { DG = await import('./js/diag.js'); } catch (e) { console.warn('diag.js not loaded', e); }
 try { I = await import('./js/items.js'); } catch (e) { console.warn('items.js not loaded', e); }
-const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['progress', 'Progression'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear'], ['mail', 'Mail'], ['diag', 'Diagnostics']];
+const TABS = [['players', 'Players'], ['stats', 'Live stats'], ['drops', 'Drops'], ['combat', 'Combat'], ['progress', 'Progression'], ['honor', 'Leaderboards'], ['bugs', 'Bugs'], ['tuning', 'Tuning'], ['gear', 'Gear'], ['mail', 'Mail'], ['diag', 'Diagnostics'], ['live', 'Multiplayer']];
 // tabs whose data refreshes itself while the page is visible (AUTO_SEC; ?auto=N overrides for tests), and tabs with a period / version filter
 const AUTO_TABS = ['stats', 'drops', 'combat', 'progress', 'honor', 'diag'], DAY_TABS = ['stats', 'drops', 'combat', 'progress', 'mail', 'diag'], VER_TABS = ['stats', 'drops', 'combat', 'progress'];
 const AUTO_SEC = Math.max(2, +QS.get('auto') || 45);
@@ -257,6 +257,10 @@ const KNOWN_KNOBS = {
   statResetMult: ['Respec: stat reset price', 'Stat reset costs this × level² gold (free up to Lv 5).', 0, 1000, 10, 800],
   skillResetMult: ['Respec: skill reset price', 'Skill reset costs this × level² gold (free up to Lv 5).', 0, 1000, 10, 800],
   baneCostMult: ['Legend mercenary Bane: cost multiplier', 'Bane costs this many times a normal mercenary (hired at the caldera camp, raid only).', 0, 100, 0.5, 10],
+  mpOn: ['Live multiplayer: on', '1 = players connect to the multiplayer server (js/net.js MP_URL) and see each other, chat and party. 0 = off for everyone (solo game, nothing else changes).', 0, 1, 1, 0],
+  mpMaxHeroes: ['Live multiplayer: other heroes drawn', 'How many other players are fully drawn on each screen (closest first). Lower it if phones slow down in crowded towns.', 4, 40, 1, 20],
+  mpPartyXp: ['Live multiplayer: shared party XP', 'Party members within 50 m get this share of a kill\'s XP (plus quest kill credit). 0.5 = half, 1 = full, 0 = none.', 0, 1, 0.05, 0.5],
+  baneHire: ['Legend mercenary Bane: for hire', '1 = Bane can be hired at raid camps. 0 = Bane is off the hire list (e.g. once enough real players are online).', 0, 1, 1, 1],
   baneMirrorLevel: ['Legend mercenary Bane: mirror hirer level', '1 = Bane fights at the hiring hero\'s level (his gear and points scale with it). 0 = his real level. Turn off once live multiplayer lets the real Bane join.', 0, 1, 1, 1],
   mailPostage: ['Mail: postage per item (gold)', 'Gold charged for each item mailed.', 0, 1000, 10, 100],
   mailGoldFeePct: ['Mail: fee on gold sent (%)', 'Percent of mailed gold taken as postage.', 0, 50, 0.5, 1],
@@ -339,7 +343,7 @@ const KNOB_CAT = {
 };
 const KNOB_CAT_RULES = [
   [/^(gt|wr|wt|am|nw|ar|bw|bf|bp|eg)_/, 'gear'], [/^rerollCost/, 'gear'], [/^(hard|exp)[A-Z]/, 'monsters'], [/^promo2/, 'bosses'],
-  [/^raid/, 'raid'], [/^colo/, 'colo'], [/^(pvp|honor|warfront)/, 'pvp'], [/^(comp|bane)/, 'comp'], [/^auto/, 'auto'], [/^mail/, 'misc'],
+  [/^mp[A-Z]/, 'misc'], [/^raid/, 'raid'], [/^colo/, 'colo'], [/^(pvp|honor|warfront)/, 'pvp'], [/^(comp|bane)/, 'comp'], [/^auto/, 'auto'], [/^mail/, 'misc'],
 ];
 const knobCat = (k) => KNOB_CAT[k] || KNOB_CAT_RULES.find(([re]) => re.test(k))?.[1] || 'other';
 // Hover / ⓘ help: [what players notice when you raise it, ... when you lower it]
@@ -439,6 +443,10 @@ const KNOB_HELP = {
   compContractMin: ['A hire lasts longer before it ends.', 'Hires expire sooner.'],
   baneCostMult: ['Hiring Bane (raid only) costs more gold.', 'Bane is cheaper to hire.'],
   baneMirrorLevel: ['1 = Bane fights at the hiring hero\'s level (his gear and points scale to it).', '0 = Bane fights at his real level.'],
+  mpOn: ['1 = live multiplayer on: players see each other, chat and party (needs MP_URL in the game).', '0 = everyone plays solo again (nothing is lost: saves are not touched).'],
+  mpMaxHeroes: ['More other players drawn at once (busier towns, more work for phones).', 'Fewer drawn (smoother on old phones; far players are hidden).'],
+  mpPartyXp: ['Grouping pays more: party members get more XP from each other\'s kills.', 'Less shared XP: soloing and grouping are closer.'],
+  baneHire: ['1 = Bane can be hired.', '0 = Bane is not for hire.'],
   baneDmgMult: ['Bane hits harder (attack and spell power): he carries the raid more.', 'Bane hits softer: players have to pull their weight.'],
   baneHpMult: ['Bane has more HP: he dies less.', 'Bane is squishier.'],
   // auto
@@ -568,8 +576,50 @@ function render() {
   if ($('autoOn')) $('autoOn').onchange = (e) => { try { localStorage.setItem('ev_admin_auto', e.target.checked ? '1' : '0'); } catch {} };
   bind();
 }
-function body() { return ({ players: playersH, stats: statsH, drops: dropsH, combat: combatH, progress: progH, honor: honorH, bugs: bugsH, tuning: tuningH, gear: gearH, mail: mailH, diag: diagH })[S.tab]?.() || ''; }
-function bind() { ({ players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB, mail: mailB, diag: diagB })[S.tab]?.(); }
+function body() { return ({ live: liveH, players: playersH, stats: statsH, drops: dropsH, combat: combatH, progress: progH, honor: honorH, bugs: bugsH, tuning: tuningH, gear: gearH, mail: mailH, diag: diagH })[S.tab]?.() || ''; }
+function bind() { ({ live: liveB, players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB, mail: mailB, diag: diagB })[S.tab]?.(); }
+// ---- Multiplayer tab: talks to the multiplayer server's admin API (server/README.md). The admin token stays in this
+// browser tab only (sessionStorage); the server address is remembered on this device.
+const MPS = { url: (() => { try { return localStorage.getItem('ev_admin_mp') || ''; } catch { return ''; } })(), health: null, list: null, stats: null, msg: null, busy: false };
+const mpTok = () => { try { return sessionStorage.getItem('ev_admin_mp_tok') || ''; } catch { return ''; } };
+const mpHttp = () => MPS.url.replace(/^ws(s?):/, 'http$1:').replace(/\/+$/, '');
+async function mpCall(path, body) {
+  const r = await fetch(mpHttp() + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + mpTok(), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j;
+}
+async function mpLoad() {
+  if (!MPS.url) return; MPS.busy = true;
+  try { MPS.health = await (await fetch(mpHttp() + '/health')).json(); } catch (e) { MPS.health = { error: 'Server not reachable: ' + (e.message || e) }; }
+  if (mpTok()) { try { MPS.list = await mpCall('/admin/online'); MPS.stats = await mpCall('/admin/stats'); } catch (e) { MPS.msg = { ok: false, text: e.message }; } }
+  MPS.busy = false; if (S.tab === 'live') render();
+}
+function liveH() {
+  const H = MPS.health, L = MPS.list, dev = (() => { try { return localStorage.getItem('embervale_mp_url') || ''; } catch { return ''; } })();
+  const on = (S.knobs || []).find((k) => k.key === 'mpOn');
+  return `<div class="card"><h2>Live multiplayer</h2>
+   <p class="soft small" style="margin-top:0">Players see each other, chat and party through the multiplayer server. It never touches saves. Switch for everyone: Tuning knob <b>mpOn</b> (now ${on ? esc(on.value) : 'not set = off'}).</p>
+   <div class="row" style="gap:6px;flex-wrap:wrap"><label for="mpu" class="small">Server</label><input id="mpu" placeholder="wss://embervale-mp.fly.dev" value="${esc(MPS.url)}" style="flex:1;min-width:220px">
+   <label for="mpt" class="small">Admin token</label><input id="mpt" type="password" autocomplete="off" placeholder="MP_ADMIN_TOKEN (kept in this tab only)" value="${mpTok() ? '••••••••' : ''}" style="flex:1;min-width:160px"><button id="mps" class="sm">Connect</button></div>
+   ${MPS.msg ? `<div class="msg ${MPS.msg.ok ? 'ok' : 'err'}" role="status">${esc(MPS.msg.text)}</div>` : ''}
+   ${H ? (H.error ? `<div class="msg err">${esc(H.error)}</div>` : `<div class="kpis" style="margin-top:8px"><div class="kpi"><b>${H.online}</b><span>online now</span></div><div class="kpi"><b>${H.parties}</b><span>parties</span></div><div class="kpi"><b>${Math.round((H.uptime || 0) / 3600 * 10) / 10} h</b><span>uptime</span></div>${MPS.stats ? `<div class="kpi"><b>${MPS.stats.rssMB} MB</b><span>memory</span></div><div class="kpi"><b>${MPS.stats.kicked}</b><span>kicks</span></div>` : ''}</div>`) : ''}
+   </div>
+   <div class="card"><h3>Online players</h3>${!mpTok() ? '<p class="soft small">Enter the admin token to see who is online.</p>' : !L ? '<p class="soft small">Loading…</p>' : !L.players.length ? '<p class="soft small">Nobody online.</p>' : `<div class="tw"><table><thead><tr><th>Hero</th><th>Lv</th><th>Zone</th><th>Party</th><th>Online since</th><th></th></tr></thead><tbody>${L.players.map((p) => `<tr><td>${esc(p.name)} <span class="soft tiny">${esc(p.cls)}${p.guest ? ' · guest' : ''}${p.muted ? ' · muted' : ''}</span></td><td>${p.lv}</td><td>${esc(p.zone || '')}</td><td>${p.party || ''}</td><td class="tiny">${esc(when(p.since))}</td><td class="row" style="gap:4px"><button class="sm" data-mpm="${p.id}">${p.muted ? 'Unmute' : 'Mute 1 h'}</button><button class="sm bad" data-mpk="${p.id}">Kick</button></td></tr>`).join('')}</tbody></table></div>`}
+   <h3>Message to everyone online</h3><div class="row" style="gap:6px"><input id="mpb" maxlength="300" placeholder="e.g. Server restart in 5 minutes" style="flex:1"><button id="mpbs" class="sm">Send</button></div></div>
+   <div class="card"><h3>This device</h3><p class="soft small" style="margin-top:0">Test the server on this device only (before switching it on for everyone): the game on this browser connects to the address below. Others are not affected.</p>
+   <div class="row" style="gap:6px"><span class="small">Now: <b>${esc(dev || 'default (MP_URL + mpOn)')}</b></span><button class="sm" id="mpdev">Use the server above here</button><button class="sm" id="mpdoff">Off on this device</button><button class="sm" id="mpdclr">Default</button></div></div>`;
+}
+function liveB() {
+  if (!MPS.health && MPS.url && !MPS.busy) mpLoad();
+  if (!S.knobs && !OFFLINE) fetchTab('tuning').then((k) => { S.knobs = k; if (S.tab === 'live') render(); }).catch(() => {});
+  $('mps').onclick = () => { MPS.url = $('mpu').value.trim(); try { localStorage.setItem('ev_admin_mp', MPS.url); } catch {} const t = $('mpt').value; if (t && !/^•+$/.test(t)) try { sessionStorage.setItem('ev_admin_mp_tok', t); } catch {} MPS.health = MPS.list = MPS.stats = MPS.msg = null; mpLoad(); };
+  const act = async (fn) => { try { const r = await fn(); MPS.msg = { ok: true, text: r }; } catch (e) { MPS.msg = { ok: false, text: e.message }; } MPS.list = null; mpLoad(); };
+  app.querySelectorAll('[data-mpk]').forEach((b) => (b.onclick = () => confirm('Disconnect this player? (they can reconnect)') && act(async () => { await mpCall('/admin/kick', { id: +b.dataset.mpk }); return 'Kicked.'; })));
+  app.querySelectorAll('[data-mpm]').forEach((b) => (b.onclick = () => act(async () => { const p = MPS.list.players.find((x) => x.id === +b.dataset.mpm); await mpCall(p.muted ? '/admin/unmute' : '/admin/mute', { id: p.id, minutes: 60 }); return p.muted ? 'Unmuted.' : 'Muted for 1 hour.'; })));
+  $('mpbs').onclick = () => { const m = $('mpb').value.trim(); if (m) act(async () => { const r = await mpCall('/admin/broadcast', { msg: m }); return `Sent to ${r.to} players.`; }); };
+  const setDev = (v) => { try { if (v) localStorage.setItem('embervale_mp_url', v); else localStorage.removeItem('embervale_mp_url'); } catch {} render(); };
+  $('mpdev').onclick = () => { if (!/^wss?:\/\//.test(MPS.url)) { MPS.msg = { ok: false, text: 'Enter a wss:// server address first.' }; return render(); } setDev(MPS.url); };
+  $('mpdoff').onclick = () => setDev('off'); $('mpdclr').onclick = () => setDev('');
+}
 const vArgs = () => ({ p_days: S.days, p_ver: S.ver || null });
 // fetch one tab's data (no state change); OFFLINE = sample data
 async function fetchTab(tab) {
