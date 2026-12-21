@@ -54,7 +54,11 @@ export function createMpServer(opts = {}) {
   let nextId = 1, nextParty = 1, tickN = 0, stopping = false;
   // Phase 2: live PvP in the Warfront (server-authoritative hits). Supabase is used read-only, as each player.
   const supa = C.supa || makeSupa({ url: C.supabaseUrl, key: C.publishableKey });
-  const pvp = createPvp({ log, send: (P, m) => send(P, m), players, rooms, supa, now: () => Date.now(), roomKind: (P) => P.kind, knobs: C.knobs, rnd: C.rnd });
+  // Phase 3a: server monsters in field zones when switched on (server option / env MP_MOBS=1, or game knob mpMobs = 1)
+  const mobsOn = () => !!C.mobs || pvpKnob('mpMobs') === 1;
+  const pvpKnob = (k) => pvp?.knobs?.[k];
+  const wantsFighter = (P) => P.kind === 'pvp' || (P.kind === 'field' && mobsOn() && P.room === P.zone);
+  const pvp = createPvp({ log, send: (P, m) => send(P, m), players, rooms, supa, now: () => Date.now(), roomKind: (P) => P.kind, wantsFighter, knobs: C.knobs, rnd: C.rnd });
   const loadKnobs = () => supa.on && supa.knobs().then((k) => pvp.setKnobs({ ...k, ...(C.knobs || {}) })).catch(() => {});
   loadKnobs();
   const stats = { started: Date.now(), conns: 0, kicked: 0, msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0, dropped: 0 };
@@ -104,11 +108,13 @@ export function createMpServer(opts = {}) {
     const k = P.online ? roomKeyOf(P) : null;
     if (k === P.room && !force) return;
     const old = P.room;
-    if (P.f && (k !== old || P.kind !== 'pvp')) pvp.leave(P, 'zone'); // left the Warfront
+    if (P.f && (k !== old || !wantsFighter(P))) pvp.leave(P, 'zone'); // left the Warfront / server-monster zone
+    if (k !== old) P.knownM = new Map();
     leaveRoom(P);
     P.room = k;
     if (k) { if (!rooms.has(k)) rooms.set(k, new Set()); rooms.get(k).add(P); send(P, { t: 'hist', ch: 'z', l: hist.get('z:' + k) || [] }); }
-    if (k && P.kind === 'pvp' && !P.f) pvp.enter(P);
+    if (k && P.kind === 'field' && mobsOn()) pvp.mobs.simFor(P.zone); // wake the zone's monsters
+    if (k && wantsFighter(P) && !P.f) pvp.enter(P);
     for (const r of new Set([old, k])) if (r && isPvpRoom(r)) wfCount(r);
   }
   const isPvpRoom = (r) => [...(rooms.get(r) || [])].some((Q) => Q.kind === 'pvp');
@@ -137,6 +143,19 @@ export function createMpServer(opts = {}) {
           k.seq = P.seq; k.at = tickN; e.push(entry(P));
         }
         if (e.length) send(V, { t: 's', ts, e });
+        const S = pvp.mobs.sims.get(V.room);
+        if (S && V.f?.ready) {
+          V.knownM ||= new Map(); const me = [];
+          for (const M of S.mobs) {
+            const d = Math.hypot(M.x - V.x, M.z - V.z); let k = V.knownM.get(M.id);
+            if (d > C.farR + (k ? 10 : 0)) { if (k) { V.knownM.delete(M.id); send(V, { t: 'ml', id: M.id }); } continue; }
+            if (!k || k.pv !== M.pv) { send(V, { t: 'mj', m: pvp.mobs.profile(M) }); if (!k) { k = { pv: M.pv, seq: -1, at: -99 }; V.knownM.set(M.id, k); } else k.pv = M.pv; }
+            if (k.seq === M.seq) continue;
+            if (d > C.nearR && tickN - k.at < C.farEvery) continue;
+            k.seq = M.seq; k.at = tickN; me.push(pvp.mobs.entry(M));
+          }
+          if (me.length) send(V, { t: 'ms', ts, e: me });
+        }
       }
     }
     pvp.tick(1 / C.tickHz);
@@ -234,7 +253,7 @@ export function createMpServer(opts = {}) {
     const x = num(m.p?.[0], -2000, 2000), y = num(m.p?.[1], -200, 400), z = num(m.p?.[2], -2000, 2000);
     if (x != null && z != null) { P.x = x; P.y = y ?? 0; P.z = z; }
     P.moveBudget = C.moveBurst; P.seq++;
-    send(P, { t: 'zr', z: P.zone }); // everything after this belongs to the new room
+    send(P, { t: 'zr', z: P.zone, mobs: P.kind === 'field' && mobsOn() ? 1 : 0 }); // everything after this belongs to the new room
     setRoom(P, true); // re-entering the same zone (respawn / dungeon reset) refreshes everyone's view too
   }
   function onLook(P, m) {
@@ -349,7 +368,7 @@ export function createMpServer(opts = {}) {
     const x = num(m.p?.[0], -2000, 2000), y = num(m.p?.[1], -200, 400), z = num(m.p?.[2], -2000, 2000);
     if (x != null && z != null) { P.x = x; P.y = y ?? 0; P.z = z; }
     P.zone = m.z; P.kind = ZONE_KINDS.has(m.k) ? m.k : 'field';
-    send(P, { t: 'welcome', id: P.id, v: PROTO, hz: C.tickHz, s: now(), resumed, n: online().length, motd: C.motd || '', partyMax: C.partyMax });
+    send(P, { t: 'welcome', id: P.id, v: PROTO, hz: C.tickHz, s: now(), resumed, n: online().length, motd: C.motd || '', partyMax: C.partyMax, mobs: mobsOn() ? 1 : 0 });
     send(P, { t: 'hist', ch: 'w', l: hist.get('w') || [] });
     setRoom(P, true);
     const Pa = partyOf(P);

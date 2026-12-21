@@ -1299,11 +1299,7 @@ function hurtEnemy(e, amount, o = {}) {
   const pvp = e.kind === 'rival';
   // armor pierce (crossbow): the attacker ignores pierce% of the target's defense (hero, or a companion via o.src; dots / procs don't pierce)
   const pierce = o.dot ? 0 : o.src && typeof o.src === 'object' ? o.src.st?.pierce || 0 : typeof o.src === 'string' ? 0 : G.st.pierce || 0;
-  const def = e.st.def * (1 - Math.min(90, pierce) / 100);
-  const red = pvp ? def / (def + 40 + knobOr('pvpArmorK', 20) * G.s.level) : def / (def + 50 + 10 * G.s.level);
-  if (pvp) amount *= knobOr('pvpDmgMult', 1);
-  const brk = debuffVal(e, 'brk');
-  let dmg = Math.max(1, Math.round(amount * (1 - red) * (1 + brk)));
+  let dmg = CB.enemyDamage(amount, e.st.def, pierce, G.s.level, debuffVal(e, 'brk'), pvp, knobOr); // js/combat.js (shared with the multiplayer server)
   if (G.oneHitOn()) dmg = Math.max(dmg, Math.ceil(e.hp)); // owner test tool (admin portal owner only)
   e.hp -= dmg; e.hitT = now();
   RAID.onHit(e, dmg, o); // RAID HOOK: threat, participation, raid gear procs

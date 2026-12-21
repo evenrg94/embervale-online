@@ -68,3 +68,13 @@ export function killHonor(killerLv, victimLv, knobOr, rnd = Math.random) {
   if (gap > 0 && victimLv < killerLv - gap) return 0;
   return 6 + Math.floor(rnd() * 5);
 }
+
+// Damage a MONSTER (or simulated rival) takes from a hero (the game's hurtEnemy; server monsters too).
+// def = the target's defense, pierce = the attacker's armor pierce % (0 for dots), heroLvl = the attacker's level,
+// brk = armor-break debuff on the target, pvp = the rival curve (+ pvpDmgMult). Returns the integer damage (>= 1).
+export function enemyDamage(amount, def, pierce, heroLvl, brk, pvp, knobOr) {
+  const d = def * (1 - Math.min(90, pierce || 0) / 100);
+  const red = pvp ? d / (d + 40 + knobOr('pvpArmorK', 20) * heroLvl) : d / (d + 50 + 10 * heroLvl);
+  if (pvp) amount *= knobOr('pvpDmgMult', 1);
+  return Math.max(1, Math.round(amount * (1 - red) * (1 + (brk || 0))));
+}
