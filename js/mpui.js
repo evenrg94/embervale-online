@@ -10,6 +10,7 @@ const TABS = ['z', 'w', 'p', 'wh'];
 const BLOCK_KEY = 'embervale_mp_block';
 let A = null, open = false, tab = 'z', unread = 0, unreadWh = false, lastWh = '', mounted = false, myId = 0, party = null, sheet = null;
 const msgs = [];
+if (typeof window !== 'undefined') window.__MPchat = msgs; // tests / debugging
 let blocked = new Set(); try { blocked = new Set(JSON.parse(localStorage.getItem(BLOCK_KEY) || '[]')); } catch {}
 const saveBlocked = () => { try { localStorage.setItem(BLOCK_KEY, JSON.stringify([...blocked])); } catch {} };
 export const isBlocked = (n) => blocked.has(String(n || '').toLowerCase());
