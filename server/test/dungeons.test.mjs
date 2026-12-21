@@ -24,7 +24,7 @@ describe('dungeon instances', () => {
     await party(a, b); await sleep(150);
     assert.equal(P(a).room, P(b).room, 'party -> one instance'); assert.match(P(a).room, /^barrow#p/);
     await sleep(3200); // boss check
-    const B = bossOf(srv, P(a)); assert.ok(B, 'boss spawned'); assert.equal(B.key, 'grimmoss'); assert.deepEqual([B.x, B.z], [44, 112]);
+    const B = bossOf(srv, P(a)); assert.ok(B, 'boss spawned'); assert.equal(B.key, 'grimmoss'); assert.ok(Math.hypot(B.x - 44, B.z - 112) < 16, 'in its room (it wanders like the game)');
     await srv.close();
   });
   test('boss credit only for heroes whose own boss timer allows it; the kill starts their timer; adds at 66 %', async () => {
