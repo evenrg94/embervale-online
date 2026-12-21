@@ -146,3 +146,39 @@ describe('live Warfront PvP', () => {
     await srv.close();
   });
 });
+
+describe('M1: line of sight, knock-back/pull, live stat reload', () => {
+  test('ranged shots through a ruin are refused (los), clear shots land', async () => {
+    const { srv, cs: [a, b], P } = await arena([{ name: 'Sly', cls: 'archer', lv: 30, p: [55.56 - 7, 0, 15.3] }, { name: 'Tam', cls: 'fighter', lv: 30, p: [55.56 + 7, 0, 15.3] }]);
+    cast(a, null, b); await a.wait((m) => m.t === 'nope' && m.why === 'los', 2000);
+    P(b).x = 55.56 + 2; P(b).z = 15.3 + 9; P(a).f.nextAtk = 0;
+    cast(a, null, b); await b.wait((m) => m.t === 'hit' && m.a === a.id, 3000);
+    assert.ok(!srv.pvp.flags.some((f) => f.kind === 'los'), 'not a cheat: the game itself does not check line of sight');
+    await srv.close();
+  });
+  test('knock-back moves the victim on the server and tells its client; pull drags toward the centre', async () => {
+    const { srv, cs: [a, b, c, d, e], P } = await arena([
+      { name: 'Uma', cls: 'cleric', lv: 30, p: [0, 0, -15], o: { extra: { skills: { c_rebuke: 3 }, hotbar: ['c_rebuke'] } } }, { name: 'Vik', cls: 'fighter', lv: 30, p: [1.5, 0, -15] },
+      { name: 'Wes', cls: 'mage', lv: 40, p: [-30, 0, -40], o: { extra: { skills: { m_singular: 3 }, hotbar: ['m_singular'] } } }, { name: 'Xan', cls: 'fighter', lv: 30, p: [-25, 0, -40] }, { name: 'Yul', cls: 'fighter', lv: 30, p: [-25, 0, -37] }]);
+    for (const x of [b, d]) P(x).f.st = { ...P(x).f.st, eva: 0 };
+    for (const x of [a, c]) P(x).f.st = { ...P(x).f.st, aim: 9999 };
+    const x0 = P(b).x; cast(a, 'c_rebuke', null, 0);
+    const kb = await b.wait((m) => m.t === 'kb', 3000);
+    assert.ok(P(b).x > x0 + 2, `pushed away: ${x0} -> ${P(b).x}`); assert.equal(kb.p[0], +P(b).x.toFixed(2));
+    // pull: the singularity lands on Xan's position; a second fighter 3 m beside it gets dragged in
+    const sk = P(c).f.skills.get('m_singular'); assert.ok(sk, 'singularity on the bar');
+    cast(c, 'm_singular', d, 0); await e.wait((m) => m.t === 'kb', 3000);
+    assert.ok(P(e).z < -37.8, `pulled toward the centre: -37 -> ${P(e).z.toFixed(2)}`);
+    await srv.close();
+  });
+  test('gear changed in the Warfront: stats re-read from the cloud save (not from the client)', async () => {
+    const { srv, supa, cs: [a], P } = await arena([{ name: 'Zed', cls: 'fighter', lv: 30 }]);
+    const atk0 = P(a).f.st.atk, row = supa.rows.h_Zed;
+    a.send({ t: 'rs', st: { atk: 99999 } }); await a.wait((m) => m.t === 'rs' && m.same, 2000); // nothing new in the cloud yet
+    row.data = { ...row.data, saveSeq: 9, equip: { ...row.data.equip, weapon: { ...row.data.equip.weapon, dmg: row.data.equip.weapon.dmg * 3, plus: 10 } } };
+    P(a).f.reloadAt = 0; a.msgs = [];
+    a.send({ t: 'rs' }); await a.wait((m) => m.t === 'rs' && m.ok, 2000);
+    assert.ok(P(a).f.st.atk > atk0 * 1.5 && P(a).f.st.atk < 99999, `${atk0} -> ${P(a).f.st.atk}`);
+    await srv.close();
+  });
+});

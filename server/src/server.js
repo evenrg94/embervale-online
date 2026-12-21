@@ -205,6 +205,7 @@ export function createMpServer(opts = {}) {
     if (!P.buckets.st.take()) return strike(P, 'st rate');
     const x = num(m.p?.[0], -2000, 2000), y = num(m.p?.[1], -200, 400), z = num(m.p?.[2], -2000, 2000);
     if (x == null || y == null || z == null) return strike(P, 'st pos');
+    if (P.kb && now() - P.kbAt < 500 && Math.hypot(x - P.kb.x, z - P.kb.z) > 2) return; // knocked back: stale position
     const t = now(), dt = Math.min(2, (t - P.moveT) / 1000); P.moveT = t;
     const lim = P.f ? pvp.moveLimit(P) : null; // Warfront: rooted/stunned players stay put, slowed ones are slower
     P.moveBudget = Math.min(C.moveBurst, P.moveBudget + dt * C.maxSpeed * (lim ? lim.mult : 1));
@@ -314,6 +315,7 @@ export function createMpServer(opts = {}) {
       case 'pot': if (!P.buckets.pot.take()) return strike(P, 'pot rate'); return P.f ? pvp.potion(P, m) : undefined;
       case 'pve': if (!P.buckets.pve.take()) return strike(P, 'pve rate'); return P.f ? pvp.pve(P, m) : undefined;
       case 'rsp': if (!P.buckets.rsp.take()) return; return P.f ? pvp.respawn(P) : undefined;
+      case 'rs': if (!P.buckets.rsp.take()) return; return P.f ? pvp.reload(P) : undefined; // gear/skills changed in the Warfront
       case 'tk': if (!P.buckets.tk.take()) return strike(P, 'tk rate'); return refreshToken(P, m.tk);
       case 'ping': if (!P.buckets.ping.take()) return strike(P, 'ping'); return send(P, { t: 'pong', c: num(m.c, 0, 1e15), s: now() });
       case 'bye': return drop(P, true); // quit to title / sign out: leave at once (no grace)

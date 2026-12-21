@@ -22,7 +22,7 @@ const LS_URL = 'embervale_mp_url';
 let I = null;                   // engine internals from game.js (scene, camera, buildHero, animate, nameplate, ...)
 let ws = null, status = 'off', myId = 0, retry = 0, retryT = null, stopped = true, noRetry = null, zoneWait = false;
 let sendAcc = 0, last = null, lastLookSig = '', lookT = 0, ac = 0, prevAtk = 0, prevPos = null, tpFlag = false, pingT = 0;
-let clockOff = null, rtt = 0, onlineN = 0, lastTk = null, tkT = 0, wfN = 0;
+let clockOff = null, rtt = 0, onlineN = 0, lastTk = null, tkT = 0, wfN = 0, statSig = '', statT = 0, statTry = 0;
 const remotes = new Map();      // net id -> remote hero
 let party = null;               // {id, ld, m:[{id,n,c,l,hp,z,on,ld}]}
 let follow = null;
@@ -148,7 +148,7 @@ function sendState(dt) {
 function handle(m) {
   switch (m.t) {
     case 'welcome':
-      pvp = null;
+      pvp = null; statSig = '';
       myId = m.id; retry = 0; onlineN = m.n || 1; zoneWait = false; last = null; stats.t0 = stats.t0 || performance.now();
       setStatus('online'); lastLookSig = lookSig();
       if (m.motd) UI.onChat({ ch: 's', m: m.motd, ts: Date.now() });
@@ -171,7 +171,9 @@ function handle(m) {
     case 'died': if (pvp) pvp.by = m.by; G.mpDie?.(m.by); return;
     case 'pk': return G.mpPvpKill?.(m);
     case 'wf': wfN = m.n; G.mpWarfrontHumans?.(m.n); return;
-    case 'nope': if (m.why === 'range') G.toast?.('Out of range'); else if (m.why === 'no potions') G.toast?.('No potions left'); return;
+    case 'kb': if (G.p && pvpActive()) { const [x, z] = m.p; G.p.pos.set(x, I.groundY(x, z), z); if (prevPos) prevPos.set(x, G.p.pos.y, z); } return; // knock-back / pull by the server
+    case 'rs': if (m.same && statTry < 2) { statTry++; statT = -4; } return; // save not in the cloud yet: ask again shortly
+    case 'nope': if (m.why === 'los') G.toast?.('No line of sight'); else if (m.why === 'range') G.toast?.('Out of range'); else if (m.why === 'no potions') G.toast?.('No potions left'); return;
     case 'hon': if (m.r?.ok) G.log?.(`🏆 Warfront: +${m.r.awarded} honor on the leaderboard (bracket ${m.b})`); return;
     case 'kick': noRetry = m.r || 'kick'; if (m.r === 'session') G.toast?.('You are playing online on another device.'); if (m.r === 'admin') G.toast?.('You were disconnected by a moderator.'); return;
   }
@@ -310,6 +312,7 @@ export function tick(dt, t) {
   }
   updateRemotes(dt, t);
   if (pvp || G.ents.some((e) => e.kind === 'rplayer')) syncPvpEnts();
+  if (pvpActive()) statWatch(dt);
   if (follow) followTick();
 }
 export function onZone() { // G.loadZone finished (new zone or respawn): remotes of the old zone are gone
@@ -378,6 +381,13 @@ function syncPvpEnts() {
       R.ent.mesh = R.mesh; R.ent.dead = R.dead; R.ent.hp = R.hp; R.ent.lvl = R.lvl;
     }
   }
+}
+// gear, points or skills changed inside the live Warfront: once the cloud save has it, the server re-reads it ('rs')
+function statWatch(dt) {
+  const s = G.s, sig = JSON.stringify([s.level, s.promo, s.alloc, s.skills, s.hotbar, Object.values(s.equip || {}).map((it) => (it ? it.uid + ':' + (it.plus || 0) : 0))]);
+  if (!statSig) statSig = sig;
+  if (sig !== statSig) { statSig = sig; statT = 0; statTry = 0; statT = 0.001; }
+  if (statT > 0 || statT < 0) { statT += dt; if (statT >= 3) { statT = 0; send({ t: 'rs' }); } }
 }
 function dropEnt(R) { const e = R.ent; if (!e) return; e.dead = true; G.ents = G.ents.filter((x) => x !== e); if (G.target === e) G.target = null; if (G.softTarget === e) G.softTarget = null; R.ent = null; R.plateDirty = true; }
 export const ents = () => { const a = []; for (const R of remotes.values()) if (R.visible && R.mesh && !R.ent) a.push(R); return a; }; // for nameplate declutter

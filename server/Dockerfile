@@ -7,6 +7,7 @@ ENV NODE_ENV=production
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY server/src ./src
+COPY server/data ./data
 COPY js/items.js js/combat.js js/data.js js/data60.js js/data_c6.js js/data_c7.js js/data_enc.js js/data_promo2.js /app/js/
 USER node
 EXPOSE 8080

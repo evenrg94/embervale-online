@@ -3,6 +3,7 @@
 !server/package.json
 !server/package-lock.json
 !server/src/**
+!server/data/**
 !js/items.js
 !js/combat.js
 !js/data.js

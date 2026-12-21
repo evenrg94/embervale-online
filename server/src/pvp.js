@@ -7,6 +7,7 @@
 import * as D from '../../js/data.js';
 import { computeStats, skillsFor } from '../../js/items.js';
 import * as CB from '../../js/combat.js';
+import { zoneNav } from './nav.js';
 
 const MAGIC = (cls, sk) => (sk ? cls === 'mage' || cls === 'cleric' : cls === 'mage');
 const BUFF_KEYS = ['dmg', 'crit', 'critDmg', 'dr', 'eva', 'aim', 'dodge', 'regen', 'manaShield', 'nextCrit'];
@@ -36,6 +37,8 @@ export function createPvp(ctx) {
   const alive = (Q) => Q.f && Q.f.ready && !Q.f.dead;
   const enemies = (P) => roomPeers(P).filter((Q) => alive(Q) && !(P.party && Q.party === P.party)); // party = friendly
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  const navOf = (P) => zoneNav(P.zone);
+  const clearShot = (P, a, b) => { const N = navOf(P); return !N || N.los(a.x, a.z, b.x, b.z); }; // no map = no check
   const bsum = (F, k) => F.buffs.reduce((n, b) => n + (b.until > nowS() ? b[k] || 0 : 0), 0);
   const deb = (F, k) => (F.deb[k] && F.deb[k].until > nowS() ? F.deb[k].pct : 0);
 
@@ -49,14 +52,10 @@ export function createPvp(ctx) {
       if (!row || !row.data) throw new Error('hero not found in the cloud save');
       if (row.user_id !== P.uid) { flag(P, 'hero', 'hero belongs to another account'); throw new Error('not your hero'); }
       if (!P.f || !P.online || ctx.roomKind(P) !== 'pvp') return; // left meanwhile
-      const s = row.data, st = computeStats(s);
-      const skills = new Map(skillsFor(s, st).filter((k) => k && k.id && !k.empty && !k.locked && !k.passive).map((k) => [k.id, k]));
-      const lvl = s.level | 0 || row.level || 1;
+      const { st, skills, lvl, stock, cls, seq } = statsOf(row);
       if (Math.abs(lvl - P.hero.lv) > 1) flag(P, 'level', `client says Lv${P.hero.lv}, save Lv${lvl}`);
-      const stock = {}; for (const it of s.bag || []) if (it && it.type === 'cons') stock[it.key] = (stock[it.key] || 0) + (it.qty || 1);
-      for (const [k, n] of Object.entries(s.pouch || {})) stock[k] = (stock[k] || 0) + (+n || 0);
       const hpPct = Math.max(1, Math.min(100, P.hp || 100)) / 100;
-      P.f = { ready: true, cls: s.cls, lvl, st, skills, stock, maxHp: st.maxHp, maxMp: st.maxMp, hp: Math.round(st.maxHp * hpPct), mp: st.maxMp,
+      P.f = { ready: true, cls, lvl, st, skills, stock, seq, reloadAt: 0, maxHp: st.maxHp, maxMp: st.maxMp, hp: Math.round(st.maxHp * hpPct), mp: st.maxMp,
         cds: {}, gcd: 0, nextAtk: 0, buffs: [], deb: {}, dots: [], stun: 0, root: 0, silence: 0, dead: false, deadAt: 0, lastCombat: 0, potCd: 0,
         lastAct: nowS(), hitBy: null, match: { b: bracketOf(lvl), honor: 0, kills: 0, deaths: 0, t0: nowS() }, sent: '' };
       push(P, true);
@@ -66,6 +65,30 @@ export function createPvp(ctx) {
       send(P, { t: 'pvp', on: 0, why: 'Live PvP needs your hero saved to your account (online). Fighting simulated rivals only.' });
       log('pvp_nostats', { id: P.id, u: P.uidh, why: String(e.message || e).slice(0, 60) });
     }
+  }
+  function statsOf(row) {
+    const s = row.data, st = computeStats(s);
+    const skills = new Map(skillsFor(s, st).filter((k) => k && k.id && !k.empty && !k.locked && !k.passive).map((k) => [k.id, k]));
+    const stock = {}; for (const it of s.bag || []) if (it && it.type === 'cons') stock[it.key] = (stock[it.key] || 0) + (it.qty || 1);
+    for (const [k, n] of Object.entries(s.pouch || {})) stock[k] = (stock[k] || 0) + (+n || 0);
+    return { st, skills, stock, lvl: s.level | 0 || row.level || 1, cls: s.cls, seq: `${s.saveSeq ?? ''}:${s.savedAt ?? ''}` };
+  }
+  // gear / skills / points changed inside the Warfront: re-read the CLOUD save (the client never sends stats) and swap
+  // in the new stats, keeping HP/MP %, cooldowns, buffs and the running match. At most once per 4 s.
+  async function reload(P) {
+    const F = P.f; if (!F?.ready || F.loading2 || nowS() < F.reloadAt) return;
+    F.loading2 = true; F.reloadAt = nowS() + 4;
+    try {
+      const row = await supa.loadHero(P.hero.id, P.tk);
+      if (!row || row.user_id !== P.uid || P.f !== F) return;
+      const n = statsOf(row);
+      if (n.seq === F.seq) { send(P, { t: 'rs', same: 1 }); return; }
+      const hp = F.hp / F.maxHp, mp = F.mp / F.maxMp;
+      Object.assign(F, { st: n.st, skills: n.skills, lvl: n.lvl, seq: n.seq, maxHp: n.st.maxHp, maxMp: n.st.maxMp, hp: Math.round(n.st.maxHp * hp), mp: Math.round(n.st.maxMp * mp) });
+      for (const [k, v] of Object.entries(n.stock)) F.stock[k] = Math.min(v, F.stock[k] ?? v); // potions drunk here stay drunk
+      log('pvp_reload', { id: P.id }); push(P, true); send(P, { t: 'rs', ok: 1 });
+    } catch (e) { log('pvp_reload_fail', { id: P.id, why: String(e.message || e).slice(0, 60) }); }
+    finally { F.loading2 = false; }
   }
   function leave(P, why) {
     const F = P.f; if (!F) return;
@@ -127,8 +150,18 @@ export function createPvp(ctx) {
     if (sk.root) FV.root = Math.max(FV.root, t + sk.root);
     if (sk.silence) FV.silence = Math.max(FV.silence, t + sk.silence);
     for (const [k, durK, def] of [['slow', 'slowDur', 4], ['weaken', 'weakDur', 8], ['brk', 'brkDur', 8]]) if (sk[k]) FV.deb[k] = { pct: sk[k], until: t + (sk[durK] || def) };
+    if (sk.knock) shove(V, V.x - A.x, V.z - A.z, sk.knock);
     if (sk.dot) FV.dots.push({ a: A.id, dps: CB.dotDps(FA.st.spell, sk, FA.st, bsum(FA, 'dmg')), until: t + (sk.dotDur || 5) + 0.05, next: t + 1 });
     push(V);
+  }
+  // move a player (knock-back / pull) along the game's collision rules; the victim's client is told where it landed
+  function shove(V, dx, dz, k) {
+    const L = Math.hypot(dx, dz) || 1, N = navOf(V);
+    for (let d = k; d > 0.4; d -= 0.5) {
+      const nx = V.x + dx / L * d, nz = V.z + dz / L * d;
+      if (!N || N.free(nx, nz)) { V.x = nx; V.z = nz; V.seq++; V.kbAt = ctx.now(); V.kb = { x: nx, z: nz }; send(V, { t: 'kb', p: [+nx.toFixed(2), +nz.toFixed(2)] }); return true; }
+    }
+    return false;
   }
   function kill(V, A, how) {
     const FV = V.f, FA = A?.f; if (!FV?.ready || FV.dead) return;
@@ -184,6 +217,7 @@ export function createPvp(ctx) {
       if (t < F.nextAtk - CD_TOL) { F.atkSpam = (F.atkSpam || 0) + 1; if (F.atkSpam % 5 === 1) flag(P, 'attack-speed', `attack ${((F.nextAtk - t) * 1000) | 0} ms early`); return reject(P, m, 'cooldown'); }
       const range = F.st.range || 3;
       if (dist(P, T) > range + RANGE_TOL) { flag(P, 'range', `basic at ${dist(P, T).toFixed(1)} m (max ${range})`); return reject(P, m, 'range'); }
+      if (range > 5 && !clearShot(P, P, T)) return reject(P, m, 'los'); // arrows / bolts need a clear line
       F.nextAtk = t + (F.st.atkSpd || 1);
       const travel = range > 5 ? dist(P, T) / 32 : 0.18;
       after(travel, () => { if (alive(P) && alive(T) && T.room === P.room) hit(P, T, null, 1); });
@@ -196,14 +230,15 @@ export function createPvp(ctx) {
     const needsT = TARGETED.includes(sk.kind) || (sk.kind === 'dash' && sk.toTarget);
     if (needsT && !T && sk.kind !== 'dash') return reject(P, m, 'target');
     if (T && needsT && dist(P, T) > (sk.range || 3) + RANGE_TOL) { flag(P, 'range', `${sk.id} at ${dist(P, T).toFixed(1)} m (max ${sk.range})`); return reject(P, m, 'range'); }
+    if (T && needsT && (sk.range || 3) > 5 && !clearShot(P, P, T)) return reject(P, m, 'los');
     F.mp -= sk.mp || 0; F.cds[sk.id] = t + (sk.cd || 0); F.gcd = t + 0.55 * (F.st.castMul || 1);
     const fwd = { x: Math.sin(yaw), z: Math.cos(yaw) };
     const ticks = sk.ticks || 1, pow = F.st.spell;
     switch (sk.kind) {
       case 'single': for (let k = 0; k < ticks; k++) after(k * 0.18 + (F.st.range > 5 ? dist(P, T) / 34 : 0.15), () => { if (alive(T) && T.room === P.room) hit(P, T, sk, sk.mult); }); break;
       case 'cone': for (let k = 0; k < ticks; k++) after(k * 0.3 + 0.15, () => { let n = 0; for (const Q of enemies(P)) { const d = dist(P, Q); if (d > sk.range + 1 + 0.5) continue; const L = d || 1, dot = ((Q.x - P.x) * fwd.x + (Q.z - P.z) * fwd.z) / L; if ((dot > 0.45 || d < 1.5) && n++ < (sk.maxTargets || 99)) hit(P, Q, sk, sk.mult); } }); break;
-      case 'aoeSelf': for (let k = 0; k < ticks; k++) after(k * 0.35, () => { for (const Q of enemies(P)) if (dist(P, Q) < sk.radius + 0.5 + 0.5) hit(P, Q, sk, sk.mult); }); break;
-      case 'aoeTarget': { const c = { x: T.x, z: T.z }; for (let k = 0; k < ticks; k++) after((sk.delay || 0.2) + k * 0.4, () => { for (const Q of enemies(P)) if (dist(c, Q) < sk.radius + 0.5 + 0.5) hit(P, Q, sk, sk.mult); }); break; }
+      case 'aoeSelf': for (let k = 0; k < ticks; k++) after(k * 0.35, () => { for (const Q of enemies(P)) if (dist(P, Q) < sk.radius + 0.5 + 0.5 && clearShot(P, P, Q)) hit(P, Q, sk, sk.mult); }); break;
+      case 'aoeTarget': { const c = { x: T.x, z: T.z }; for (let k = 0; k < ticks; k++) after((sk.delay || 0.2) + k * 0.4, () => { for (const Q of enemies(P)) if (dist(c, Q) < sk.radius + 0.5 + 0.5 && clearShot(P, c, Q)) { if (sk.pull) shove(Q, c.x - Q.x, c.z - Q.z, dist(c, Q) * 0.7); hit(P, Q, sk, sk.mult); } }); break; }
       case 'line': { const a = { x: P.x, z: P.z }, b = { x: P.x + fwd.x * sk.length, z: P.z + fwd.z * sk.length }; for (const Q of enemies(P)) { if (segDist(Q, a, b) < sk.width / 2 + 0.6 + 0.5 && ((Q.x - a.x) * fwd.x + (Q.z - a.z) * fwd.z) > -0.5) after(dist(a, Q) / 40, () => hit(P, Q, sk, sk.mult)); } break; }
       case 'chain': { let cur = T, mm = sk.mult; const seen = new Set(); for (let j = 0; j <= sk.jumps && cur; j++) { const Q = cur, mx = mm; after(j * 0.1, () => hit(P, Q, sk, mx)); seen.add(cur); mm *= 0.85; const from = cur; cur = enemies(P).filter((x) => !seen.has(x) && dist(x, from) < 9).sort((x, y) => dist(x, from) - dist(y, from))[0]; } break; }
       case 'dash': if (sk.buff) addBuff(F, sk.id, sk.buff, sk.dur || 8); if (sk.mult) after(0.26, () => { for (const Q of enemies(P)) if (dist(P, Q) < (sk.radius || 3) + 0.5 + 1) hit(P, Q, sk, sk.mult); }); break;
@@ -271,5 +306,5 @@ export function createPvp(ctx) {
     if (F.stun > t || F.root > t) return { frozen: true, mult: 0 };
     return { frozen: false, mult: 1 - deb(F, 'slow') };
   }
-  return { enter, leave, cast, potion, pve, respawn, tick, moveLimit, flags, honorLog, flag, setKnobs(k) { knobs = k || {}; try { D.applyGearKnobs?.(knobs); } catch {} }, get knobs() { return knobs; } };
+  return { enter, leave, cast, potion, pve, respawn, reload, tick, moveLimit, flags, honorLog, flag, setKnobs(k) { knobs = k || {}; try { D.applyGearKnobs?.(knobs); } catch {} }, get knobs() { return knobs; } };
 }
