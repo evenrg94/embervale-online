@@ -212,15 +212,59 @@ outside the Warfront = no PvP, potions, leaver rule, no-save fallback, cone geom
 heroes, one in iPhone portrait: rivals filler, targeting a player, server damage to death, kill credit + honor, respawn
 at 60 %, cheats from a modified client rejected and logged, honor submitted to bracket 5 as the player).
 
-## 9. Phase 2 follow-ups (rough effort)
+## 9. Phase 2 completeness (M1, done)
 
-- Line of sight + knock-back/pull on players (needs the Warfront collision map on the server): 2–3 days.
-- Honor rules for level gaps / repeat kills / spawn protection once the owner decides: ~1 day.
-- Spectator-friendly kill feed / scoreboard UI in the Warfront: 1–2 days.
-- Server-side gear changes in the Warfront are picked up on the next entry (stats are loaded once per entry): a live
-  reload on equip is ~½ day.
+- **Line of sight**: the server loads every zone's collision map — the exact colliders the game uses
+  (`world.navObstacles`), exported to `server/data/nav/<zone>.json` by `tools/t_mp_navexport.py` (seeded: identical on
+  Low/High quality and between loads; ~450 KB for 20 zones; re-run the export when world.js changes a zone). Ranged and
+  caster shots (basic attacks with range > 5 m, targeted skills) through buildings, walls, ruins, pillars, rocks or
+  trees are refused ("No line of sight"); area hits need a clear line from their centre. Tolerance: only the inner
+  70 % of a collider blocks, colliders hugging the shooter/target are ignored; water, lava, low fences and small
+  bushes never block. Not logged as cheating (the game itself has no line-of-sight rule). Terrain hills don't block.
+- **Knock-back / pull / root / stun on players**: applied by the server along the game's collision rules; the victim's
+  client is moved to where it landed (`kb`), stale positions from before the shove are ignored for 0.5 s.
+- **Gear / points / skills changed in the Warfront**: the client asks for a re-read (`rs`) once the cloud save has the
+  change; the server reloads the save (never trusts client stats) and swaps in the new stats keeping HP/MP %,
+  cooldowns, buffs, potions drunk and the running match. At most once per 4 s.
 
-## 10. Phase 3 — shared world (rough effort)
+## 10. Phase 3a — shared open-world monsters (M2, done; switch: server `MP_MOBS=1` or game knob `mpMobs` = 1)
+
+- **What players see**: in field zones everyone sees the same monsters in the same places (measured ≤ 2 m apart on two
+  screens), fights them together, and sees each other's kills. Offline / no cloud save / switch off: the zone's own
+  monsters exactly as today; if the server drops mid-play the local monsters come back, and the shared ones replace
+  them again on reconnect.
+- **Server owns** (`server/src/mobs.js`): the zone's full population (same spawn tables, levels, elites with their
+  respawn windows, champions × `bossRespawnMult`), respawn timers, positions, wandering, aggro (radius, level rule,
+  line of sight), threat (damage = threat, 10 % stickiness, taunt = top threat), leash (36 m + home radius, 30 m from
+  the aggro point; heal when returning), attacks (melee 0.2 s / ranged projectile delay), elite enrage at 40 % and the
+  elite slam (4.5 m, 1.3 s telegraph → 1.8× magic damage), CC on monsters (stun/root/slow/weaken/armor break/silence,
+  half-length on bosses, damage over time, knock-back). Stats: the game's `mobStats` (with the live difficulty knobs).
+  Zones without players sleep after `mpMobIdleSecs` (300 s) and respawn fresh on the next visit.
+- **Player hits on monsters**: the same intent/validation path as PvP (skill on the bar, cooldown, mana, range, line of
+  sight, attack speed, forged numbers ignored and logged); damage with the game's own formulas (`js/combat.js`
+  `rollDamage` + `enemyDamage` — the game's `hurtEnemy` now calls the same function). Monster hits on players use the
+  game's `hurtPlayer` math (`heroMitigate`) and the server owns the hero's HP/MP in those zones, like in the Warfront.
+- **Kill credit (tagging rule)**: everyone who damaged the monster gets a full kill (XP for their own level, gold,
+  their own loot roll, quest kill credit); party members within 50 m who did not hit it get the party share
+  (`mpPartyXp`, 0.5 of the XP + quest credit, no loot). No first-tag stealing; strangers who did not hit it get nothing.
+- **Loot trust**: the server decides *that* you killed it; the loot itself is rolled by the hero's own game (the
+  existing drop tables, quest items, set rules) after the server's confirmation (`mk`). A modified client could still
+  roll extra loot for a real kill — the same trust as today's solo game; moving the drop tables to the server is a
+  later step (needs the bag/storage write path on the server, i.e. server-written saves).
+- **Client**: server monsters are the game's own monster entities (built with `spawnMob`, flagged `e.srv`), so
+  targeting, nameplates, the minimap, auto-play hunting/quests and the dodge planner (server telegraphs go through the
+  game's `telegraph()` registry) work unchanged; the engine skips their local AI and `mp.js` drives them from
+  interpolated snapshots (`mj` profile, `ms` entries `[id, x, z, yaw, hp%, flags, atk#, target]`, `ml` gone, `mh`
+  monster hits you, `tel` telegraph, `mk` kill credit).
+- **Cost**: `server/test/load_mobs.mjs` — 50 bot players in 5 field zones (344 monsters simulated), all walking and
+  fighting: **server CPU 4.5 %** of one core, 124 MB RAM, **4.3 KB/s down per player**. Still one shared-cpu-1x 512 MB.
+- **Tests**: `server/test/mobs.test.mjs` (population, interest, server damage, threat, tagging + party share +
+  bystander, respawn, monster attacks + HP push, refused out-of-range/forged hits, elite telegraph + damage only inside,
+  sleeping zones); `tools/t_mp_mobs.py` (3 browser heroes, one in iPhone portrait: same monsters on both screens, kill
+  shown everywhere, A full XP / party member share / stranger nothing, auto-play hunts server monsters, server down →
+  local monsters, server up → shared again).
+
+## 11. Phase 3b/3c — dungeons and raids (next)
 
 Shared mobs, dungeons and raid bosses run on the server (spawns, AI, aggro, damage, loot rolls), so party credit and
 loot become server-decided and the trust gap in §5 closes. Needs the monster/AI/loot code split into a shared module
