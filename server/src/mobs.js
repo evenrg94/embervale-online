@@ -5,6 +5,7 @@
 import * as D from '../../js/data.js';
 import { mobStats } from '../../js/items.js';
 import { zoneNav } from './nav.js';
+import { bossAbility } from './bosses.js';
 
 export const MOB_BASE = 100000; // net ids of monsters (players are 1..)
 const rand = (rnd, a, b) => a + rnd() * (b - a);
@@ -14,36 +15,63 @@ export function createMobs(ctx) {
   const { log, send, rooms, players, rnd = Math.random } = ctx;
   const knobOr = (k, d) => ctx.knobOr(k, d);
   const nowS = () => ctx.now() / 1000;
-  const sims = new Map();     // zone -> sim
+  const sims = new Map();     // room key -> sim (field zone = shared room; dungeon = one instance per party / solo hero)
   const byId = new Map();     // mob id -> mob
   let nextId = MOB_BASE;
 
-  function simFor(zone) {
-    let S = sims.get(zone);
+  function simFor(room, zone = room) {
+    let S = sims.get(room);
     if (S) { S.emptySince = 0; return S; }
-    const Z = D.ZONES[zone]; if (!Z || Z.kind !== 'field') return null;
+    const Z = D.ZONES[zone]; if (!Z || (Z.kind !== 'field' && Z.kind !== 'dungeon')) return null;
     const N = zoneNav(zone);
-    S = { zone, Z, N, mobs: [], emptySince: 0, t0: nowS() };
-    const add = (key, lvl, home, o = {}) => {
-      const def = D.MONSTERS[key]; if (!def) return;
+    S = { room, zone, Z, N, mobs: [], emptySince: 0, t0: nowS(), bossDone: false, bossAt: 0 };
+    const add = S.add = (key, lvl, home, o = {}) => {
+      const def = D.MONSTERS[key]; if (!def) return null;
       const st = mobStats(def, lvl, Z.kind, !!Z.exp);
-      const M = { id: nextId++, isMob: true, zone, key, def, lvl, st, home, hp: st.maxHp, maxHp: st.maxHp, x: home.x, z: home.z, yaw: rand(rnd, 0, 6.28),
+      const M = { id: nextId++, isMob: true, zone: room, navZone: zone, key, def, lvl, st, home, boss: !!def.boss, summoned: !!o.summoned, leash: o.leash, phase: 0, abilT: 5, hp: st.maxHp, maxHp: st.maxHp, x: home.x, z: home.z, yaw: rand(rnd, 0, 6.28),
         atkT: rand(rnd, 0.5, 1.5), wanderT: rand(rnd, 1, 5), wander: null, target: 0, threat: new Map(), tags: new Set(), returning: false, dead: false, deadAt: 0, respawnAt: 0,
         respawn: o.respawn, respawnMax: o.respawnMax, stun: 0, root: 0, silence: 0, deb: {}, dots: [], ac: 0, moving: false, enraged: false, eliteT: undefined, seq: 1, pv: 1 };
-      place(S, M); S.mobs.push(M); byId.set(M.id, M);
+      if (o.at) { M.x = o.at.x; M.z = o.at.z; } else place(S, M);
+      S.mobs.push(M); byId.set(M.id, M); return M;
     };
-    (Z.spawns || []).forEach(([k, a, b, n, x, z, r]) => { for (let i = 0; i < n; i++) add(k, randi(rnd, a, b), { x, z, r }); });
-    (Z.elites || []).forEach(([k, lv, x, z, rs, rs2]) => add(k, lv, { x, z, r: 10 }, { respawn: rs, respawnMax: rs2 || rs }));
-    sims.set(zone, S);
-    log('mobs_spawn', { zone, n: S.mobs.length });
+    if (Z.kind === 'dungeon') {
+      // the game's dungeon population: per mob entry one pack of 2-4 + one of 2-3 in its room, away from doorways; respawn 45-60 s
+      const doors = []; Z.rooms.forEach(([x, z, r], i) => { for (const j of [i - 1, i + 1]) { const o = Z.rooms[j]; if (!o) continue; const L = Math.hypot(o[0] - x, o[1] - z); doors.push([x + (o[0] - x) / L * r, z + (o[1] - z) / L * r]); } });
+      const offDoor = (x, z) => doors.every(([dx, dz]) => Math.hypot(x - dx, z - dz) > 6);
+      Z.mobs.forEach(([k, a, b, room]) => {
+        const [x, z, r] = Z.rooms[room];
+        for (const n of [randi(rnd, 2, 4), randi(rnd, 2, 3)]) {
+          let px = x, pz = z;
+          for (let t = 0; t < 16; t++) { const ang = rand(rnd, 0, 6.28), d = rand(rnd, 0, Math.max(1, r - 5)); px = x + Math.cos(ang) * d; pz = z + Math.sin(ang) * d; if (offDoor(px, pz) && (!N || N.free(px, pz))) break; }
+          for (let i = 0; i < n; i++) add(k, randi(rnd, a, b), { x: px, z: pz, r: 2.5 }, { respawn: 45, respawnMax: 60 });
+        }
+      });
+    } else {
+      (Z.spawns || []).forEach(([k, a, b, n, x, z, r]) => { for (let i = 0; i < n; i++) add(k, randi(rnd, a, b), { x, z, r }); });
+      (Z.elites || []).forEach(([k, lv, x, z, rs, rs2]) => add(k, lv, { x, z, r: 10 }, { respawn: rs, respawnMax: rs2 || rs }));
+    }
+    sims.set(room, S);
+    log('mobs_spawn', { room, n: S.mobs.length });
     return S;
   }
+  // Dungeon boss: spawns in its room while at least one hero in the instance may still kill it (their own saved boss
+  // timer has run out — the same per-hero timer the game keeps in the save). One boss per instance run.
+  function bossCheck(S, ps, t) {
+    const B = S.Z.boss; if (!B || S.bossDone || t < S.bossAt) return;
+    S.bossAt = t + 3;
+    if (S.mobs.some((M) => M.boss && !M.dead)) return;
+    if (!ps.some((P) => eligible(P, B.key))) return;
+    const [x, z, r] = S.Z.rooms[B.room];
+    const M = S.add(B.key, B.lvl, { x, z, r }, { at: { x, z }, leash: r + 6 });
+    if (M) { M.respawn = 0; log('boss_spawn', { room: S.room, k: B.key }); }
+  }
+  const eligible = (P, key) => !((P.f?.bossTimers?.[key] || 0) > ctx.now());
   function place(S, M) { // random open spot in the home circle (the game's placeInHome)
     const h = M.home; let bx = h.x, bz = h.z;
     for (let k = 0; k < 24; k++) { const a = rand(rnd, 0, 6.28), d = Math.sqrt(rnd()) * h.r, x = h.x + Math.cos(a) * d, z = h.z + Math.sin(a) * d; if (!S.N || S.N.free(x, z)) { bx = x; bz = z; break; } }
     M.x = bx; M.z = bz;
   }
-  const roomPlayers = (zone) => [...(rooms.get(zone) || [])].filter((P) => P.online && P.f?.ready && P.f.mode === 'pve');
+  const roomPlayers = (room) => [...(rooms.get(room) || [])].filter((P) => P.online && P.f?.ready && P.f.mode === 'pve');
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
   const deb = (M, k) => (M.deb[k] && M.deb[k].until > nowS() ? M.deb[k].pct : 0);
   const aggressive = (M, P) => !M.def.passive && M.st.aggro > 0 && M.lvl >= (P.f.lvl || 1) - 6;
@@ -51,10 +79,13 @@ export function createMobs(ctx) {
   // ---------------------------------------------------------------- AI (server 10 Hz)
   function tick(dt) {
     const t = nowS();
-    for (const [zone, S] of sims) {
-      const ps = roomPlayers(zone);
-      if (!ps.length) { if (!S.emptySince) S.emptySince = t; else if (t - S.emptySince > knobOr('mpMobIdleSecs', 300)) { for (const M of S.mobs) byId.delete(M.id); sims.delete(zone); log('mobs_sleep', { zone }); } continue; }
+    for (const [room, S] of sims) {
+      const ps = roomPlayers(room);
+      if (!ps.length) { if (!S.emptySince) S.emptySince = t; else if (t - S.emptySince > knobOr(S.Z.kind === 'dungeon' ? 'mpDungeonIdleSecs' : 'mpMobIdleSecs', S.Z.kind === 'dungeon' ? 120 : 300)) { for (const M of S.mobs) byId.delete(M.id); sims.delete(room); log('mobs_sleep', { room }); } continue; }
+      if (S.Z.kind === 'dungeon') bossCheck(S, ps, t);
       for (const M of S.mobs) step(S, M, ps, dt, t);
+      // summoned adds disappear 3 s after dying
+      if (S.mobs.some((M) => M.summoned && M.dead && t - M.deadAt > 3)) { for (const M of S.mobs.filter((x) => x.summoned && x.dead && t - x.deadAt > 3)) { byId.delete(M.id); for (const P of rooms.get(room) || []) if (P.knownM?.delete(M.id)) send(P, { t: 'ml', id: M.id }); } S.mobs = S.mobs.filter((M) => !(M.summoned && M.dead && t - M.deadAt > 3)); }
     }
   }
   function step(S, M, ps, dt, t) {
@@ -67,29 +98,31 @@ export function createMobs(ctx) {
     if (M.stun > t) { if (M.moving) { M.moving = false; M.seq++; } return; }
     const slow = deb(M, 'slow');
     let T = M.target ? players.get(M.target) : null;
-    if (T && (!T.online || T.room !== S.zone || !T.f?.ready || T.f.dead)) { dropTarget(M, T); T = null; }
+    if (T && (!T.online || T.room !== S.room || !T.f?.ready || T.f.dead)) { dropTarget(M, T); T = null; }
     // aggro: aggressive monsters notice the closest player inside their aggro radius
     if (!T && !M.returning) {
       let best = null, bd = 1e9;
       for (const P of ps) { if (P.f.dead) continue; const d = dist(M, P); if (d < (M.st.aggro || 0) && d < bd && aggressive(M, P) && (!S.N || S.N.los(M.x, M.z, P.x, P.z))) { bd = d; best = P; } }
       if (best) { aggro(M, best, 0); T = best; }
     }
-    const homeD = Math.hypot(M.x - M.home.x, M.z - M.home.z), leash = 36;
-    if (T && (homeD > leash + M.home.r || (M.aggroPt && Math.hypot(T.x - M.aggroPt.x, T.z - M.aggroPt.z) > 30))) { dropTarget(M, T); T = null; M.returning = true; }
+    const homeD = Math.hypot(M.x - M.home.x, M.z - M.home.z), leash = M.leash || 36;
+    if (T && M.boss) { if (Math.hypot(T.x - M.home.x, T.z - M.home.z) > M.home.r + 4) { dropTarget(M, T); T = null; } } // bosses never leash inside their room
+    else if (T && (homeD > leash + M.home.r || (M.aggroPt && Math.hypot(T.x - M.aggroPt.x, T.z - M.aggroPt.z) > 30))) { dropTarget(M, T); T = null; M.returning = true; }
     let dest = null, spd = M.st.speed * (1 - slow);
     if (T) {
       const d = dist(M, T); M.yaw = Math.atan2(T.x - M.x, T.z - M.z);
       if (d > M.st.range) dest = T;
       else {
-        M.atkT -= dt * (M.enraged ? 1.35 : 1) * (1 - slow * 0.5);
+        M.atkT -= dt * (M.boss && M.hp < M.maxHp * 0.25 ? 1.4 : M.enraged ? 1.35 : 1) * (1 - slow * 0.5);
         if (M.atkT <= 0) {
           M.atkT = M.st.atkCd; M.ac = (M.ac + 1) & 255; M.seq++;
           const dmg = M.st.dmg * (M.enraged ? 1.3 : 1), magic = !!M.def.magic, ranged = M.st.range > 5;
-          const land = () => { if (!M.dead && T.f?.ready && !T.f.dead && T.room === S.zone && (ranged || dist(M, T) < M.st.range + 1.5)) ctx.mobHitsPlayer(M, T, dmg, { magic }); };
+          const land = () => { if (!M.dead && T.f?.ready && !T.f.dead && T.room === S.room && (ranged || dist(M, T) < M.st.range + 1.5)) ctx.mobHitsPlayer(M, T, dmg, { magic }); };
           ctx.after(ranged ? d / 22 : 0.2, land);
         }
       }
-      if (M.def.elite && !(M.silence > t)) eliteAbility(S, M, T, dt, t);
+      if (M.boss && !(M.silence > t)) bossAbility(bctx, S, M, T, dt, t);
+      else if (M.def.elite && !(M.silence > t)) eliteAbility(S, M, T, dt, t);
     } else if (M.returning) {
       dest = M.home; spd = M.st.speed * 1.6;
       M.hp = Math.min(M.maxHp, M.hp + M.maxHp * dt * 0.5);
@@ -109,13 +142,13 @@ export function createMobs(ctx) {
   }
   // the game's eliteAbilities: enrage at 40 %, a 4.5 m slam with a 1.3 s telegraph every 8-11 s when a player is close
   function eliteAbility(S, M, T, dt, t) {
-    if (!M.enraged && M.hp < M.maxHp * 0.4) { M.enraged = true; M.seq++; for (const P of roomPlayers(S.zone)) if (dist(P, M) < 60) send(P, { t: 'c', ch: 's', m: `${M.def.name} becomes enraged!`, ts: ctx.now() }); }
+    if (!M.enraged && M.hp < M.maxHp * 0.4) { M.enraged = true; M.seq++; for (const P of roomPlayers(S.room)) if (dist(P, M) < 60) send(P, { t: 'c', ch: 's', m: `${M.def.name} becomes enraged!`, ts: ctx.now() }); }
     M.eliteT = (M.eliteT ?? rand(rnd, 5, 8)) - dt * (M.enraged ? 1.5 : 1);
     if (M.eliteT > 0 || dist(M, T) > 8) return;
     M.eliteT = rand(rnd, 8, 11);
     const c = { x: M.x, z: M.z }, r = 4.5, dur = 1.3;
-    for (const P of roomPlayers(S.zone)) if (dist(P, c) < 70) send(P, { t: 'tel', m: M.id, x: +c.x.toFixed(2), z: +c.z.toFixed(2), r, dur, ab: 'eslam' });
-    ctx.after(dur, () => { if (M.dead) return; for (const P of roomPlayers(S.zone)) if (!P.f.dead && dist(P, c) < r) ctx.mobHitsPlayer(M, P, M.st.dmg * 1.8, { sure: true, magic: true }); });
+    for (const P of roomPlayers(S.room)) if (dist(P, c) < 70) send(P, { t: 'tel', m: M.id, x: +c.x.toFixed(2), z: +c.z.toFixed(2), r, dur, ab: 'eslam' });
+    ctx.after(dur, () => { if (M.dead) return; for (const P of roomPlayers(S.room)) if (!P.f.dead && dist(P, c) < r) ctx.mobHitsPlayer(M, P, M.st.dmg * 1.8, { sure: true, magic: true }); });
   }
   function aggro(M, P, threat) {
     if (!M.target) { M.aggroPt = { x: P.x, z: P.z }; M.returning = false; }
@@ -142,17 +175,26 @@ export function createMobs(ctx) {
   function die(M, killer) {
     M.dead = true; M.hp = 0; M.deadAt = nowS(); M.target = 0; M.dots = []; M.seq++;
     const T = M.def.champion ? knobOr('bossRespawnMult', 1) : 1;
-    M.respawnAt = M.deadAt + (M.respawnMax ? randi(rnd, M.respawn, M.respawnMax) : (M.respawn || 24)) * T;
+    M.respawnAt = M.boss || M.summoned ? 0 : M.deadAt + (M.respawnMax ? randi(rnd, M.respawn, M.respawnMax) : (M.respawn || 24)) * T;
+    const S = sims.get(M.zone); if (M.boss && S) S.bossDone = true;
     const credit = new Map();
     for (const id of M.tags) { const P = players.get(id); if (P?.online && P.room === M.zone) credit.set(P.id, 1); }
-    for (const id of [...credit.keys()]) { const P = players.get(id); if (!P.party) continue; for (const Q of rooms.get(M.zone) || []) if (Q.party === P.party && Q.online && !credit.has(Q.id) && dist(Q, M) < 50) credit.set(Q.id, knobOr('mpPartyXp', 0.5)); }
-    const b = M.def.champion ? 'c' : M.def.elite ? 'e' : 'n';
+    const elig = new Set([...(rooms.get(M.zone) || [])].filter((P) => !M.boss || eligible(P, M.key)).map((P) => P.id));
+    if (M.boss) { // the boss rewards only heroes whose own boss timer allowed it; their timer starts now (server copy + their save via the client)
+      for (const id of [...credit.keys()]) if (!elig.has(id)) credit.delete(id);
+      const [a, b] = D.BOSS_RESPAWN;
+      for (const P of rooms.get(M.zone) || []) if (P.f?.ready && eligible(P, M.key) && (credit.has(P.id) || dist(P, M) < 50)) { P.f.bossTimers ||= {}; P.f.bossTimers[M.key] = ctx.now() + randi(rnd, a, b) * 1000 * knobOr('bossRespawnMult', 1); }
+    }
+    for (const id of [...credit.keys()]) { const P = players.get(id); if (!P.party) continue; for (const Q of rooms.get(M.zone) || []) if (Q.party === P.party && Q.online && !credit.has(Q.id) && dist(Q, M) < 50 && elig.has(Q.id)) credit.set(Q.id, knobOr('mpPartyXp', 0.5)); }
+    const b = M.boss ? 'b' : M.def.champion ? 'c' : M.def.elite ? 'e' : S?.Z.kind === 'dungeon' ? 'd' : 'n';
     for (const [id, share] of credit) { const P = players.get(id); send(P, { t: 'mk', id: M.id, k: M.key, l: M.lvl, b, x: +M.x.toFixed(2), z: +M.z.toFixed(2), share, by: killer?.hero?.name || null }); }
     M.tags.clear(); M.threat.clear();
     log('mob_kill', { zone: M.zone, k: M.key, n: credit.size });
   }
   // snapshot entries for a viewer: [id, x*10, z*10, yaw*100, hp%, flags(1 moving, 2 dead, 4 enraged), atkCounter, target]
   const entry = (M) => [M.id, Math.round(M.x * 10), Math.round(M.z * 10), Math.round(M.yaw * 100), Math.max(0, Math.round(M.hp / M.maxHp * 100)), (M.moving ? 1 : 0) | (M.dead ? 2 : 0) | (M.enraged ? 4 : 0), M.ac, M.target || 0];
-  const profile = (M) => ({ id: M.id, k: M.key, l: M.lvl, hx: M.home.x, hz: M.home.z, hr: M.home.r });
+  const profile = (M) => ({ id: M.id, k: M.key, l: M.lvl, hx: M.home.x, hz: M.home.z, hr: M.home.r, b: M.boss ? 1 : undefined, s: M.summoned ? 1 : undefined });
+  // what boss mechanics (bosses.js) need from here
+  const bctx = { rnd, nowS, send, after: (s, fn) => ctx.after(s, fn), players: (S) => roomPlayers(S.room), hit: (M, P, raw, o) => ctx.mobHitsPlayer(M, P, raw, o), shove: (P, x, z) => ctx.shovePlayer(P, x, z), debuff: (P, d) => ctx.debuffPlayer(P, d), add: (S, k, lvl, home) => { const A = S.add(k, lvl, home, { summoned: true, respawn: 0 }); return A; }, aggro: (M, P) => aggro(M, P, 0), dist };
   return { tick, simFor, sims, byId, get: (id) => byId.get(id), damage, aggro, entry, profile, inZone: (zone) => sims.get(zone)?.mobs || [], MOB_BASE, deb };
 }
