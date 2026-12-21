@@ -109,7 +109,7 @@ export function createMpServer(opts = {}) {
     if (k === P.room && !force) return;
     const old = P.room;
     if (P.f && (k !== old || !wantsFighter(P))) pvp.leave(P, 'zone'); // left the Warfront / server-monster zone
-    if (k !== old) P.knownM = new Map();
+    P.knownM = new Map(); // monsters are re-sent after any (re)load of the zone
     leaveRoom(P);
     P.room = k;
     if (k) { if (!rooms.has(k)) rooms.set(k, new Set()); rooms.get(k).add(P); send(P, { t: 'hist', ch: 'z', l: hist.get('z:' + k) || [] }); }

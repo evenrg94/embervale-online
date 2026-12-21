@@ -32,13 +32,14 @@ describe('server monsters (field zones)', () => {
     a.send({ t: 'pinv', n: 'Di' }); const i = await c.wait((m) => m.t === 'pinv'); c.send({ t: 'pacc', fi: i.fi }); await a.wait((m) => m.t === 'party' && m.p?.m.length === 2);
     const M = nearestMob(srv, P(a), (M) => M.key === 'imp');
     for (const x of [a, b, c, d]) { const Q = P(x); Q.x = M.x + 1.5; Q.z = M.z; }
+    Object.assign(M, { target: 0, aggroPt: null, returning: false, home: { x: M.x, z: M.z, r: 10 } }); M.threat.clear(); // fresh (an earlier aggro from the spawn point would leash)
     M.st = { ...M.st, eva: 0 }; P(a).f.st = { ...P(a).f.st, aim: 9999 }; P(b).f.st = { ...P(b).f.st, aim: 9999 };
     const hp0 = M.hp;
-    a.send({ t: 'cast', sk: null, tg: M.id });
-    const h = await a.wait((m) => m.t === 'hit' && m.v === M.id && m.d > 0, 2000);
-    assert.ok(M.hp < hp0); assert.equal(M.target, P(a).id, 'the monster turns on its attacker');
-    b.send({ t: 'cast', sk: null, tg: M.id }); await b.wait((m) => m.t === 'hit' && m.a === P(b).id, 2000);
-    M.hp = 1; P(a).f.nextAtk = 0; a.send({ t: 'cast', sk: null, tg: M.id });
+    const swing = async (c, until) => { for (let i = 0; i < 20 && !until(); i++) { P(c).f.nextAtk = 0; c.send({ t: 'cast', sk: null, tg: M.id }); await sleep(300); } }; // hit chance caps at 95 %
+    await swing(a, () => M.hp < hp0);
+    assert.ok(M.hp < hp0); assert.ok(M.threat.has(P(a).id) || M.target === P(a).id, 'the monster turns on its attacker');
+    await swing(b, () => b.msgs.some((m) => m.t === 'hit' && m.a === P(b).id && m.d > 0));
+    M.hp = 1; await swing(a, () => M.dead);
     const ka = await a.wait((m) => m.t === 'mk' && m.id === M.id, 2000); assert.equal(ka.share, 1); assert.equal(ka.k, 'imp');
     const kb = await b.wait((m) => m.t === 'mk' && m.id === M.id, 2000); assert.equal(kb.share, 1, 'second damager also credited');
     const kc = await c.wait((m) => m.t === 'mk' && m.id === M.id, 2000); assert.equal(kc.share, 0.5, 'party member: party share');

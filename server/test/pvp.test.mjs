@@ -122,7 +122,8 @@ describe('live Warfront PvP', () => {
   test('leaver rule: leaving within 10 s of a player hit counts as a kill for that player', async () => {
     const { srv, cs: [a, b], P } = await arena([{ name: 'Max', cls: 'fighter', lv: 30 }, { name: 'Ned', cls: 'fighter', lv: 30, p: [2, 0, 0] }]);
     P(b).f.st = { ...P(b).f.st, eva: 0, block: 0 }; P(a).f.st = { ...P(a).f.st, aim: 9999 };
-    cast(a, null, b); await b.wait((m) => m.t === 'hit' && m.d > 0, 3000);
+    for (let i = 0; i < 15 && !b.msgs.some((m) => m.t === 'hit' && m.d > 0); i++) { P(a).f.nextAtk = 0; cast(a, null, b); await sleep(300); } // 95 % hit cap
+    await b.wait((m) => m.t === 'hit' && m.d > 0, 3000);
     b.send({ t: 'zone', z: 'town', k: 'town', p: [0, 0, 0] });
     const pk = await a.wait((m) => m.t === 'pk', 2000); assert.equal(pk.how, 'fled');
     await srv.close();
@@ -162,12 +163,13 @@ describe('M1: line of sight, knock-back/pull, live stat reload', () => {
       { name: 'Wes', cls: 'mage', lv: 40, p: [-30, 0, -40], o: { extra: { skills: { m_singular: 3 }, hotbar: ['m_singular'] } } }, { name: 'Xan', cls: 'fighter', lv: 30, p: [-25, 0, -40] }, { name: 'Yul', cls: 'fighter', lv: 30, p: [-25, 0, -37] }]);
     for (const x of [b, d]) P(x).f.st = { ...P(x).f.st, eva: 0 };
     for (const x of [a, c]) P(x).f.st = { ...P(x).f.st, aim: 9999 };
-    const x0 = P(b).x; cast(a, 'c_rebuke', null, 0);
+    const retry = async (c, sk, tg, until) => { for (let i = 0; i < 15 && !until(); i++) { P(c).f.cds = {}; P(c).f.gcd = 0; P(c).f.mp = P(c).f.maxMp; cast(c, sk, tg, 0); await sleep(400); } }; // hit chance caps at 95 %
+    const x0 = P(b).x; await retry(a, 'c_rebuke', null, () => b.msgs.some((m) => m.t === 'kb'));
     const kb = await b.wait((m) => m.t === 'kb', 3000);
     assert.ok(P(b).x > x0 + 2, `pushed away: ${x0} -> ${P(b).x}`); assert.equal(kb.p[0], +P(b).x.toFixed(2));
     // pull: the singularity lands on Xan's position; a second fighter 3 m beside it gets dragged in
     const sk = P(c).f.skills.get('m_singular'); assert.ok(sk, 'singularity on the bar');
-    cast(c, 'm_singular', d, 0); await e.wait((m) => m.t === 'kb', 3000);
+    await retry(c, 'm_singular', d, () => e.msgs.some((m) => m.t === 'kb')); await e.wait((m) => m.t === 'kb', 3000);
     assert.ok(P(e).z < -37.8, `pulled toward the centre: -37 -> ${P(e).z.toFixed(2)}`);
     await srv.close();
   });

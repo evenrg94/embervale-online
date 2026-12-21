@@ -22,7 +22,8 @@ const LS_URL = 'embervale_mp_url';
 let I = null;                   // engine internals from game.js (scene, camera, buildHero, animate, nameplate, ...)
 let ws = null, status = 'off', myId = 0, retry = 0, retryT = null, stopped = true, noRetry = null, zoneWait = false;
 let sendAcc = 0, last = null, lastLookSig = '', lookT = 0, ac = 0, prevAtk = 0, prevPos = null, tpFlag = false, pingT = 0;
-let clockOff = null, rtt = 0, onlineN = 0, lastTk = null, tkT = 0, wfN = 0, statSig = '', statT = 0, statTry = 0;
+let clockOff = null, rtt = 0, onlineN = 0, lastTk = null, tkT = 0, wfN = 0, statSig = '', statT = 0, statTry = 0, mobsOn = false, mobsHere = false;
+const smobs = new Map(); // server monster id -> {e (a normal game monster entity with e.srv = id), buf}
 const remotes = new Map();      // net id -> remote hero
 let party = null;               // {id, ld, m:[{id,n,c,l,hp,z,on,ld}]}
 let follow = null;
@@ -93,6 +94,7 @@ async function connect() {
     clearTimeout(openT);
     if (ws !== w) return;
     ws = null; clearRemotes();
+    if (mobsHere || smobs.size) localMobsFallback(); // the server's monsters vanish: the zone's own come back (solo rules)
     if (ev.code === 4001) noRetry = 'session';
     if (stopped || noRetry) { setStatus('offline', noRetry === 'session' ? 'Signed in on another device' : noRetry === 'version' ? 'Reload to play online (game updated)' : noRetry === 'admin' ? 'Disconnected by a moderator' : noRetry === 'auth' ? 'Online sign-in failed' : ''); return; }
     setStatus('offline'); connectSoon();
@@ -148,13 +150,21 @@ function sendState(dt) {
 function handle(m) {
   switch (m.t) {
     case 'welcome':
-      pvp = null; statSig = '';
+      pvp = null; statSig = ''; mobsOn = !!m.mobs; mobsHere = mobsOn && G.Z?.kind === 'field';
+      if (mobsHere) { for (const e of G.ents.filter((x) => x.kind === 'mob' && !x.srv)) dropMob(e); } // (re)connected in a field zone: the server's monsters replace the local ones
+      else if (G.Z?.kind === 'field' && !G.ents.some((e) => e.kind === 'mob')) G.mpSpawnLocalMobs?.(); // e.g. server without monsters
       myId = m.id; retry = 0; onlineN = m.n || 1; zoneWait = false; last = null; stats.t0 = stats.t0 || performance.now();
       setStatus('online'); lastLookSig = lookSig();
       if (m.motd) UI.onChat({ ch: 's', m: m.motd, ts: Date.now() });
       return;
     case 'hist': return UI.onHist(m.ch, m.l || []);
-    case 'zr': zoneWait = false; return;
+    case 'zr': zoneWait = false; mobsHere = !!m.mobs && G.Z?.kind === 'field'; if (!m.mobs) localMobsFallback(); return;
+    case 'mj': return mobProfile(m.m);
+    case 'ml': return mobGone(m.id);
+    case 'ms': if (!zoneWait) mobSnap(m); return;
+    case 'mh': if (m.v === myId && G.p) { if (m.x) I.floater(G.p.pos, 'Dodge', 'miss'); else { I.floater(G.p.pos, '-' + m.d + (m.b ? ' (block)' : ''), 'hurt'); G.p.hitT = I.now(); G.p.lastCombat = I.now(); } } return;
+    case 'tel': { const S = smobs.get(m.m); I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, 0xff8a2a, S ? { src: S.e, ab: m.ab } : undefined); return; }
+    case 'mk': return G.mpMobKill?.(m, smobs.get(m.id)?.e);
     case 'pj': if (!zoneWait) upsertRemote(m.p); return;
     case 'pl': if (!zoneWait) removeRemote(m.id); return;
     case 's': if (!zoneWait) snapshot(m); return;
@@ -165,7 +175,9 @@ function handle(m) {
     case 'err': return UI.onError(m);
     case 'on': onlineN = m.n; UI.onStatus(status, '', onlineN); return;
     case 'pong': if (m.c) rtt = Date.now() - m.c; return;
-    case 'pvp': if (m.on) { if (!pvp?.on) G.toast?.('⚔️ <b>Live Warfront</b><br><span style="font-size:13px">Other players can attack you here, and you them.</span>', true); applyMe(m); } else { const was = pvp?.on; pvp = null; G.p && (G.p.rootT = 0, G.p.silT = 0, G.p.slowPct = 0); for (const R of remotes.values()) dropEnt(R); if (m.why && G.Z?.pvp && !was) G.toast?.(m.why); } return;
+    case 'pvp': if (!m.on && G.Z?.kind === 'field' && mobsHere) { pvp = null; localMobsFallback(); if (m.why) G.toast?.(m.why.replace('Live PvP', 'Shared monsters').replace('Fighting simulated rivals only.', 'Playing with your own monsters.')); return; }
+      if (m.on && m.mode === 'pve') { pvp = { ...(pvp || {}), mode: 'pve' }; applyMe(m); return; }
+      if (m.on) { if (!pvp?.on) G.toast?.('⚔️ <b>Live Warfront</b><br><span style="font-size:13px">Other players can attack you here, and you them.</span>', true); applyMe(m); } else { const was = pvp?.on; pvp = null; G.p && (G.p.rootT = 0, G.p.silT = 0, G.p.slowPct = 0); for (const R of remotes.values()) dropEnt(R); if (m.why && G.Z?.pvp && !was) G.toast?.(m.why); } return;
     case 'me': if (pvp?.on) applyMe(m); return;
     case 'hit': return onHit(m);
     case 'died': if (pvp) pvp.by = m.by; G.mpDie?.(m.by); return;
@@ -311,13 +323,16 @@ export function tick(dt, t) {
     tkT += dt; if (tkT > 30) { tkT = 0; const tk = devToken() || Net.session?.access_token; if (tk && tk !== lastTk) { lastTk = tk; send({ t: 'tk', tk }); } } // Supabase refreshes tokens hourly
   }
   updateRemotes(dt, t);
+  if (smobs.size) updateMobs(dt, t);
   if (pvp || G.ents.some((e) => e.kind === 'rplayer')) syncPvpEnts();
-  if (pvpActive()) statWatch();
+  if (fighterOn()) statWatch();
   if (follow) followTick();
 }
 export function onZone() { // G.loadZone finished (new zone or respawn): remotes of the old zone are gone
   if (!I || status === 'off') return;
-  clearRemotes(); if (pvp && !G.Z?.pvp) pvp = null;
+  clearRemotes(); if (pvp && !G.Z?.pvp && G.Z?.kind !== 'field') pvp = null;
+  clearMobs(false); // clearZone already removed + freed the old zone's monster models
+  mobsHere = serverMobsZone(G.s.zone);
   const p = G.p.pos, Z = D.ZONES[G.s.zone] || {};
   if (status === 'online' && send({ t: 'zone', z: G.s.zone, k: zoneKind(Z), p: [r2(p.x), r2(p.y), r2(p.z)] })) zoneWait = true;
   prevPos = null; last = null;
@@ -334,19 +349,78 @@ export function onKill(e) {
 // (simulated rivals) is reported to it. Off everywhere else and whenever the server is unreachable (then: solo rules).
 let pvp = null; // {on, hp, mhp, ...} while live PvP is active for this hero
 export const pvpActive = () => !!(pvp?.on && status === 'online' && G.Z?.pvp && !zoneWait);
-export const pvpHpAuthority = pvpActive;
-export function pveHurt(d) { if (pvpActive()) send({ t: 'pve', d: Math.round(d) }); }
+// the server owns this hero's combat (HP/MP/CC, hits): live Warfront, or a field zone with server monsters
+export const fighterOn = () => !!(pvp?.on && status === 'online' && !zoneWait && (G.Z?.pvp || (pvp.mode === 'pve' && mobsHere)));
+export const pvpHpAuthority = fighterOn;
+export function pveHurt(d) { if (fighterOn()) send({ t: 'pve', d: Math.round(d) }); }
+// field monsters come from the server when live multiplayer runs them (server option / knob mpMobs) and we are online
+export const serverMobsZone = (key) => status === 'online' && mobsOn && D.ZONES[key]?.kind === 'field' && !zoneWait;
 const TARGETED = ['single', 'aoeTarget', 'chain'];
+const MOB_BASE = 100000; // server monster ids (server/src/mobs.js)
+// ---- server monsters: drawn with the game's own monster entities (kind 'mob', e.srv = id) so targeting, plates,
+// the minimap, auto-play and the dodge logic work unchanged; the engine skips their AI (game.js), we drive them here
+function mobProfile(p) {
+  if (!mobsHere || zoneWait) return;
+  let S = smobs.get(p.id);
+  if (S) { if (S.e.dead) revive(S.e); return; }
+  let e; try { e = I.spawnMob(p.k, p.l, { x: p.hx, z: p.hz, r: p.hr }); } catch (err) { console.warn('[mp] mob', err); return; }
+  e.srv = p.id; e.respawnAt = 0; e.respawn = undefined;
+  smobs.set(p.id, { e, buf: [], placed: false, lastAc: null });
+}
+function revive(e) { e.dead = false; e.hp = e.maxHp; e.deadT = 0; e.mesh.visible = true; const b = e.mesh.userData.body; if (b) { b.rotation.z = 0; b.position.y = 0; } }
+function mobGone(id) { const S = smobs.get(id); if (!S) return; dropMob(S.e); smobs.delete(id); }
+function dropMob(e) { I.scene.remove(e.mesh); I.disposeTree(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); if (G.target === e) G.target = null; if (G.softTarget === e) G.softTarget = null; }
+function clearMobs(dispose) { if (dispose) for (const S of smobs.values()) dropMob(S.e); smobs.clear(); }
+function mobSnap(m) {
+  for (const a of m.e) {
+    const S = smobs.get(a[0]); if (!S) continue;
+    S.buf.push({ ts: m.ts, x: a[1] / 10, z: a[2] / 10, yaw: a[3] / 100, hp: a[4], fl: a[5], ac: a[6], tg: a[7] });
+    if (S.buf.length > 16) S.buf.splice(0, S.buf.length - 16);
+    if (!S.placed) { S.placed = true; S.e.pos.set(a[1] / 10, I.groundY(a[1] / 10, a[2] / 10), a[2] / 10); }
+  }
+}
+function updateMobs(dt, t) {
+  const now = Date.now() + (clockOff ?? 0) - INTERP_MS;
+  for (const S of smobs.values()) {
+    const e = S.e, B = S.buf; if (!B.length) continue;
+    let s = B[B.length - 1];
+    for (let i = B.length - 1; i > 0; i--) { const a = B[i - 1], b = B[i]; if (now >= a.ts && now <= b.ts) { const k = (now - a.ts) / Math.max(1, b.ts - a.ts); s = { ...b, x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k }; break; } if (now < a.ts) s = a; }
+    const px = e.pos.x, pz = e.pos.z; e.pos.set(s.x, I.groundY(s.x, s.z), s.z); e.yaw = s.yaw;
+    const sp = dt > 0 ? Math.hypot(e.pos.x - px, e.pos.z - pz) / dt : 0;
+    const dead = !!(s.fl & 2);
+    if (dead && !e.dead) { e.dead = true; e.deadT = 0; e.hp = 0; e.target = null; if (G.target === e) G.target = null; }
+    else if (!dead && e.dead) revive(e);
+    if (!dead) e.hp = s.hp / 100 * e.maxHp;
+    e.enraged = !!(s.fl & 4);
+    e.target = !dead && s.tg === myId ? 'player' : null;
+    if (S.lastAc != null && s.ac !== S.lastAc && !dead) e.anim.atk = 0.001;
+    S.lastAc = s.ac;
+    if (e.anim.atk > 0) { e.anim.atk += dt * 2.5; if (e.anim.atk >= 1) e.anim.atk = 0; }
+    let dy = e.yaw - e.mesh.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+    e.mesh.rotation.y += dy * Math.min(1, dt * 10);
+    if (e.dead) { e.deadT += dt; if (e.deadT > 2.5) e.mesh.visible = false; }
+    else e.mesh.visible = Math.hypot(e.pos.x - G.p.pos.x, e.pos.z - G.p.pos.z) < 95;
+    if (!e.mesh.visible) continue;
+    I.applyLod?.(e.mesh);
+    const moving = !dead && !!(s.fl & 1) && sp > 0.2;
+    (I.MON?.animateMonster || I.animate)(e.mesh, { t: t + e.anim.t, moving, speed: moving ? sp : 0, atk: e.anim.atk, dead: e.dead, deadT: e.deadT || 0, hit: e.hitT ? Math.max(0, 1 - (I.now() - e.hitT) / 0.3) : 0 });
+  }
+}
+function localMobsFallback() { // server monsters unavailable here: the zone's own monsters, exactly as solo
+  if (!G.Z || G.Z.kind !== 'field') return;
+  clearMobs(true); mobsHere = false;
+  G.mpSpawnLocalMobs?.();
+}
 export function pvpCast(sk, target) {
-  if (!pvpActive()) return;
-  const tg = target?.kind === 'rplayer' && !target.dead ? target.id : 0;
+  if (!fighterOn()) return;
+  const tg = target && !target.dead ? (target.kind === 'rplayer' ? target.id : target.srv || 0) : 0;
   if (sk && !sk.id) return;
   if (!sk && !tg) return;                                         // basic attack at a rival: local only
   if (sk && (TARGETED.includes(sk.kind) || (sk.kind === 'dash' && sk.toTarget)) && !tg && ['single', 'chain'].includes(sk.kind)) return; // single-target skill at a rival
   send({ t: 'cast', sk: sk ? sk.id : null, tg, r: r2(G.p.yaw) });
 }
-export function pvpPot(key) { if (pvpActive()) send({ t: 'pot', k: key }); }
-export function onRespawn() { if (pvpActive() || pvp?.dead) send({ t: 'rsp' }); }
+export function pvpPot(key) { if (fighterOn()) send({ t: 'pot', k: key }); }
+export function onRespawn() { if (fighterOn() || pvp?.dead) send({ t: 'rsp' }); }
 function applyMe(m) {
   const p = G.p; if (!p) return;
   pvp = { ...(pvp || {}), ...m, on: !!m.on };
@@ -358,6 +432,7 @@ function applyMe(m) {
   if (m.dead && !p.dead) G.mpDie?.(pvp.by || 'a player');
 }
 function onHit(m) {
+  if (m.v >= MOB_BASE) { const S = smobs.get(m.v); if (!S) return; const e = S.e; if (m.h != null) e.hp = m.h / 100 * e.maxHp; e.hitT = I.now(); const y = I.entH(e) * 0.8; if (m.m) I.floater(e.pos, 'Miss', 'miss', y); else I.floater(e.pos, (m.c ? '✦' : '') + m.d, m.dot ? 'dot burn' : m.c ? 'crit' : '', y); return; }
   if (m.v === myId) {
     const p = G.p; if (!p) return;
     if (m.m) I.floater(p.pos, 'Dodge', 'miss'); else { I.floater(p.pos, (m.c ? '✦' : '') + '-' + m.d + (m.b ? ' (block)' : ''), 'hurt'); p.hitT = I.now(); p.lastCombat = I.now(); }
@@ -423,7 +498,7 @@ export const api = {
   heroLook: () => I?.heroLook, snapshot: (look, mode, w, h) => I?.snapshot?.(look, mode, w, h),
   reconnectNow() { if (ws) { try { ws.close(); } catch {} } else connectSoon(0); },
   _ws: () => ws, // tests
-  get pvp() { return pvp; }, statDbg: () => ({ sig: statSig.length, statT, statTry }), get warfrontHumans() { return wfN; }, pvpActive,
+  get pvp() { return pvp; }, get serverMobs() { return smobs.size; }, get mobsHere() { return mobsHere; }, statDbg: () => ({ sig: statSig.length, statT, statTry }), get warfrontHumans() { return wfN; }, pvpActive,
   bandwidth() { const s = (performance.now() - (stats.t0 || performance.now())) / 1000 || 1; return { inBps: Math.round(stats.bytesIn / s), outBps: Math.round(stats.bytesOut / s), secs: Math.round(s) }; },
 };
 if (typeof window !== 'undefined') window.__MP = api;

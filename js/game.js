@@ -1040,8 +1040,7 @@ G.loadZone = (key, at) => {
   (Z.npcs || []).forEach(spawnNpc);
   (Z.mercs || []).forEach(spawnNpc); // field-camp mercenary captains
   // mobs
-  if (Z.spawns) Z.spawns.forEach(([k, a, b, n, x, z, r]) => { for (let i = 0; i < n; i++) spawnMob(k, randi(a, b), { x, z, r }); });
-  if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; if (e.def.champion) champWait(e); });
+  if (!MP.serverMobsZone(key)) spawnFieldMobs(Z); // MP HOOK: with live multiplayer the server owns field monsters
   if (Z.kind === 'dungeon') {
     // per mob entry: one pack of 2-4 + one of 2-3 (avg 5.5 vs the old 3 = ~1.8x density), pack centres >= 5m from doorways
     // and walls; normal mobs respawn in 45-60s (bosses/elites unchanged)
@@ -1066,6 +1065,12 @@ G.loadZone = (key, at) => {
   MP.onZone(); // MP HOOK
   G.saveNow();
 };
+function spawnFieldMobs(Z) {
+  if (Z.spawns) Z.spawns.forEach(([k, a, b, n, x, z, r]) => { for (let i = 0; i < n; i++) spawnMob(k, randi(a, b), { x, z, r }); });
+  if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; if (e.def.champion) champWait(e); });
+}
+// MP HOOK: the server's monsters are not available (offline, no cloud save...): the zone's own monsters, as always
+G.mpSpawnLocalMobs = () => { if (G.Z && !G.ents.some((e) => e.kind === 'mob' && !e.srv)) spawnFieldMobs(G.Z); };
 // admin portal "Respawn dungeon bosses": game_knobs dungeonResetGen (any new number) clears every dungeon boss timer once
 function checkDungeonReset() {
   const s = G.s, g = Net.knobs?.dungeonResetGen; if (!s || !(typeof g === 'number' && g > 0)) return;
@@ -1295,7 +1300,7 @@ function applyEffects(e, sk, pow) {
 // owner-only test tool: every hit kills. Only for the signed-in owner account; honor isn't submitted while it is on.
 G.oneHitOn = () => !!G.settings?.oneHit && Net.role === 'owner';
 function hurtEnemy(e, amount, o = {}) {
-  if (!e || e.dead || e.kind === 'rplayer') return; // MP HOOK: hits on live players are decided by the server
+  if (!e || e.dead || e.kind === 'rplayer' || e.srv) return; // MP HOOK: hits on live players / server monsters are decided by the server
   const pvp = e.kind === 'rival';
   // armor pierce (crossbow): the attacker ignores pierce% of the target's defense (hero, or a companion via o.src; dots / procs don't pierce)
   const pierce = o.dot ? 0 : o.src && typeof o.src === 'object' ? o.src.st?.pierce || 0 : typeof o.src === 'string' ? 0 : G.st.pierce || 0;
@@ -1323,7 +1328,7 @@ function rollDmg(base, mult = 1, forceCrit) {
 // Skill hit on one enemy: hit roll (skills get +10% aim), damage, then effects. Returns true if it landed.
 function skillHit(e, sk, pow, mult = sk.mult) {
   if (!e || e.dead) return false;
-  if (e.kind === 'rplayer') return true; // MP HOOK: visuals only; the server applies this skill to live players
+  if (e.kind === 'rplayer' || e.srv) return true; // MP HOOK: visuals only; the server applies this skill to live players / server monsters
   if (!sk.sure && !rollHit(G.st.aim * 1.1 + buffSum('aim'), e.st.eva || 0)) { floater(e.pos, 'Miss', 'miss', entH(e) * 0.8); aggroOn(e); return false; }
   let m = mult || 0;
   if (sk.execute && e.hp < e.maxHp * 0.3) m *= 1 + sk.execute;
@@ -1430,6 +1435,23 @@ G.mpWarfrontHumans = (n) => {
   for (let i = riv.length; i < want; i++) spawnRival();
   const extra = riv.filter((e) => e.target !== 'player' || e.dead).slice(0, Math.max(0, riv.length - want));
   for (const e of extra) { scene.remove(e.mesh); disposeTree(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); if (G.target === e) G.target = null; }
+};
+// MP HOOK (server monsters): the server credited this hero with a kill (damagers: full kill; party members who did not
+// hit it: the party share). Rewards are the game's own: XP, gold, loot rolled here, quest credit.
+G.mpMobKill = (m, ent) => {
+  const s = G.s; if (!s || !(m.share > 0) || !D.MONSTERS[m.k]) return;
+  const e = ent || { key: m.k, lvl: m.l, def: D.MONSTERS[m.k], pos: new THREE.Vector3(m.x, groundY(m.x, m.z), m.z), boss: false };
+  const full = m.share >= 1, lvl = clamp(m.l | 0, 1, 99);
+  const kindMult = m.b === 'c' ? 25 : m.b === 'e' ? 5 : 1;
+  gainXp(Math.round(D.mobXp(lvl) * killXpMult(lvl) * kindMult * (full ? 1 : m.share)));
+  if (full) {
+    s.kills++;
+    track('kill', { mob: m.k, lvl, elite: m.b === 'e' || undefined, zone: s.zone, srv: 1 });
+    const gold = Math.round(randi(lvl, lvl * 3 + 2) * (m.b === 'e' ? 6 : 1) * (1 + G.st.goldPct / 100) * knob('goldMult'));
+    s.gold += gold; floater(e.pos, `+${gold}g`, 'xp', 1.5);
+    rollLoot(e);
+  }
+  questEvent('kill', m.k, { zone: s.zone });
 };
 // MP HOOK: a party member's kill relayed by the server (members within 50 m in the same zone). Shared XP = the kill's XP
 // for this hero's level x knob mpPartyXp (default 0.5) + quest kill credit; no gold, no loot (each player keeps own drops).
@@ -1651,7 +1673,7 @@ function doBasicAttack(t) {
   p.atkT = st.atkSpd; p.anim.atk = 0.001; p.anim.bow = C.weapon === 'bow'; p.anim.cast = C.weapon === 'staff'; // wand / crossbow reuse the class animation
   const bolt = st.wtype === 'crossbow';
   facePos(t.pos);
-  if (t.kind === 'rplayer') MP.pvpCast(null, t); // MP HOOK: the server rolls and applies this attack
+  if (t.kind === 'rplayer' || t.srv) MP.pvpCast(null, t); // MP HOOK: the server rolls and applies this attack
   const hit = rollHit(st.aim + buffSum('aim'), t.st.eva || 0);
   const { d, crit } = hit ? rollDmg(st.atk) : { d: 0, crit: false };
   const land = () => { if (hit) hurtEnemy(t, d, { crit }); else { floater(t.pos, 'Miss', 'miss', entH(t) * 0.8); aggroOn(t); } };
@@ -3499,7 +3521,7 @@ const RAID_INT = { scene, camera, world: () => world, knobs: () => Net.knobs || 
   floater, addFx, ring, telegraph, burst, hitFlash, slash, beam, pillar, projectile, after: (t, fn) => G.after(t, fn) };
 RAID.init(RAID_INT);
 COLO.init(RAID_INT); // COLO HOOK: same internals (after RAID.init: wraps loadZone/respawn/companion callbacks on top of raid.js)
-MP.init({ scene, camera, buildHero, buildHumanoid, animate, nameplate, heroPlateY, disposeTree, groundY, MODELS, applyLod, isTouch, heroLook: UI.heroLook, snapshot: UI.snapshot, floater, burst, now }); // MP HOOK
+MP.init({ scene, camera, buildHero, buildHumanoid, animate, nameplate, heroPlateY, disposeTree, groundY, MODELS, applyLod, isTouch, heroLook: UI.heroLook, snapshot: UI.snapshot, floater, burst, now, spawnMob, telegraph, MON, entH: (e) => entH(e) }); // MP HOOK
 
 // ================= MAIN LOOP =================
 const clock = new THREE.Clock();
@@ -3592,7 +3614,7 @@ function tick() {
   animate(p.mesh, { t, speed: G.mount ? 0 : p.speed, turn: p.turn, moving: moving && !G.mount, mounted: !!G.mount, atk: p.anim.atk, bow: p.anim.bow, cast: p.anim.cast, dead: p.dead, hit: p.hitT ? Math.max(0, 1 - (now() - p.hitT) / 0.3) : 0 });
   // entities
   for (const e of G.ents) {
-    if (e.kind === 'rplayer') continue; // MP HOOK: live players (drawn + animated by mp.js)
+    if (e.kind === 'rplayer' || e.srv) continue; // MP HOOK: live players / server monsters (driven + animated by mp.js)
     if (e.kind === 'npc') { applyLod(e.mesh); e.anim.t += dt; animate(e.mesh, { t: e.anim.t, moving: false, atk: 0 }); if (e.mark.visible) { e.mark.rotation.y = t * 2; e.mark.position.y = 4.1 + Math.sin(t * 3) * 0.15; } continue; }
     updateEnemy(e, dt, t);
   }
