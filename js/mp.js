@@ -22,7 +22,7 @@ const LS_URL = 'embervale_mp_url';
 let I = null;                   // engine internals from game.js (scene, camera, buildHero, animate, nameplate, ...)
 let ws = null, status = 'off', myId = 0, retry = 0, retryT = null, stopped = true, noRetry = null, zoneWait = false;
 let sendAcc = 0, last = null, lastLookSig = '', lookT = 0, ac = 0, prevAtk = 0, prevPos = null, tpFlag = false, pingT = 0;
-let clockOff = null, rtt = 0, onlineN = 0;
+let clockOff = null, rtt = 0, onlineN = 0, lastTk = null, tkT = 0, wfN = 0;
 const remotes = new Map();      // net id -> remote hero
 let party = null;               // {id, ld, m:[{id,n,c,l,hp,z,on,ld}]}
 let follow = null;
@@ -85,7 +85,7 @@ async function connect() {
   w.onopen = () => {
     clearTimeout(openT);
     const p = G.p.pos, Z = D.ZONES[G.s.zone] || {};
-    sendRaw({ t: 'hello', v: PROTO, tk, h: heroCard(), z: G.s.zone, k: zoneKind(Z), p: [r2(p.x), r2(p.y), r2(p.z)] });
+    sendRaw({ t: 'hello', v: PROTO, tk, sid: Net.sessionId, h: heroCard(), z: G.s.zone, k: zoneKind(Z), p: [r2(p.x), r2(p.y), r2(p.z)] }); lastTk = tk;
     rtt = performance.now() - t0;
   };
   w.onmessage = (ev) => { stats.msgsIn++; stats.bytesIn += ev.data.length; let m; try { m = JSON.parse(ev.data); } catch { return; } try { handle(m); } catch (e) { console.warn('[mp]', e); } };
@@ -148,6 +148,7 @@ function sendState(dt) {
 function handle(m) {
   switch (m.t) {
     case 'welcome':
+      pvp = null;
       myId = m.id; retry = 0; onlineN = m.n || 1; zoneWait = false; last = null; stats.t0 = stats.t0 || performance.now();
       setStatus('online'); lastLookSig = lookSig();
       if (m.motd) UI.onChat({ ch: 's', m: m.motd, ts: Date.now() });
@@ -164,6 +165,14 @@ function handle(m) {
     case 'err': return UI.onError(m);
     case 'on': onlineN = m.n; UI.onStatus(status, '', onlineN); return;
     case 'pong': if (m.c) rtt = Date.now() - m.c; return;
+    case 'pvp': if (m.on) { if (!pvp?.on) G.toast?.('⚔️ <b>Live Warfront</b><br><span style="font-size:13px">Other players can attack you here, and you them.</span>', true); applyMe(m); } else { const was = pvp?.on; pvp = null; G.p && (G.p.rootT = 0, G.p.silT = 0, G.p.slowPct = 0); for (const R of remotes.values()) dropEnt(R); if (m.why && G.Z?.pvp && !was) G.toast?.(m.why); } return;
+    case 'me': if (pvp?.on) applyMe(m); return;
+    case 'hit': return onHit(m);
+    case 'died': if (pvp) pvp.by = m.by; G.mpDie?.(m.by); return;
+    case 'pk': return G.mpPvpKill?.(m);
+    case 'wf': wfN = m.n; G.mpWarfrontHumans?.(m.n); return;
+    case 'nope': if (m.why === 'range') G.toast?.('Out of range'); else if (m.why === 'no potions') G.toast?.('No potions left'); return;
+    case 'hon': if (m.r?.ok) G.log?.(`🏆 Warfront: +${m.r.awarded} honor on the leaderboard (bracket ${m.b})`); return;
     case 'kick': noRetry = m.r || 'kick'; if (m.r === 'session') G.toast?.('You are playing online on another device.'); if (m.r === 'admin') G.toast?.('You were disconnected by a moderator.'); return;
   }
 }
@@ -196,6 +205,7 @@ function removeRemote(id) {
 }
 function clearRemotes() { for (const R of remotes.values()) disposeRemote(R); remotes.clear(); if (follow) stopFollow(); UI.onRoster(remotes); }
 function disposeRemote(R) {
+  dropEnt(R);
   if (R.mount) { I.scene.remove(R.mount); I.disposeTree(R.mount); R.mount = null; }
   if (R.mesh) { I.scene.remove(R.mesh); I.disposeTree(R.mesh); R.mesh = null; R.plate = null; R.proxy = null; stats.disposed++; }
 }
@@ -227,8 +237,8 @@ function buildRemote(R) {
 function plate(R) {
   if (R.plate) { R.mesh.remove(R.plate); R.plate.material.map?.dispose(); R.plate.material.dispose(); }
   const C = D.CLASSES[R.cls];
-  R.plate = I.nameplate(R.name, R.inParty ? '#7dffa0' : '#9fd8ff', `${R.inParty ? '◆ ' : ''}Lv ${R.lvl} ${C?.name || ''}`);
-  R.plate.position.y = I.heroPlateY(R.mesh); R.mesh.add(R.plate); R.plateDirty = false;
+  R.plate = I.nameplate(R.name, R.inParty ? '#7dffa0' : R.ent ? '#ff7a6a' : '#9fd8ff', `${R.inParty ? '◆ ' : ''}Lv ${R.lvl} ${C?.name || ''}`);
+  R.plate.position.y = I.heroPlateY(R.mesh); R.mesh.add(R.plate); R.plateDirty = false; if (R.ent) R.ent.plate = R.plate;
 }
 function sample(R, t) {
   const B = R.buf; if (!B.length) return null;
@@ -296,13 +306,15 @@ export function tick(dt, t) {
     sendState(dt);
     lookT += dt; if (lookT > 2) { lookT = 0; const sg = lookSig(); if (sg !== lastLookSig) { lastLookSig = sg; send({ t: 'look', h: heroCard() }); } }
     pingT += dt; if (pingT > 15) { pingT = 0; send({ t: 'ping', c: Date.now() }); }
+    tkT += dt; if (tkT > 30) { tkT = 0; const tk = devToken() || Net.session?.access_token; if (tk && tk !== lastTk) { lastTk = tk; send({ t: 'tk', tk }); } } // Supabase refreshes tokens hourly
   }
   updateRemotes(dt, t);
+  if (pvp || G.ents.some((e) => e.kind === 'rplayer')) syncPvpEnts();
   if (follow) followTick();
 }
 export function onZone() { // G.loadZone finished (new zone or respawn): remotes of the old zone are gone
   if (!I || status === 'off') return;
-  clearRemotes();
+  clearRemotes(); if (pvp && !G.Z?.pvp) pvp = null;
   const p = G.p.pos, Z = D.ZONES[G.s.zone] || {};
   if (status === 'online' && send({ t: 'zone', z: G.s.zone, k: zoneKind(Z), p: [r2(p.x), r2(p.y), r2(p.z)] })) zoneWait = true;
   prevPos = null; last = null;
@@ -315,11 +327,65 @@ export function onKill(e) {
   send({ t: 'kill', k: e.key, l: e.lvl | 0, b, x: r2(e.pos.x), z: r2(e.pos.z) });
 }
 // ---- live PvP (Warfront) hooks; inactive unless connected, in the Warfront, with server-loaded stats
-export const pvpHpAuthority = () => false;
-export function pveHurt() {}
-export const ents = () => { const a = []; for (const R of remotes.values()) if (R.visible && R.mesh) a.push(R); return a; }; // for nameplate declutter
+// The server owns HP/MP/CC of a hero in the live Warfront (it applies every hit between players); local PvE damage
+// (simulated rivals) is reported to it. Off everywhere else and whenever the server is unreachable (then: solo rules).
+let pvp = null; // {on, hp, mhp, ...} while live PvP is active for this hero
+export const pvpActive = () => !!(pvp?.on && status === 'online' && G.Z?.pvp && !zoneWait);
+export const pvpHpAuthority = pvpActive;
+export function pveHurt(d) { if (pvpActive()) send({ t: 'pve', d: Math.round(d) }); }
+const TARGETED = ['single', 'aoeTarget', 'chain'];
+export function pvpCast(sk, target) {
+  if (!pvpActive()) return;
+  const tg = target?.kind === 'rplayer' && !target.dead ? target.id : 0;
+  if (sk && !sk.id) return;
+  if (!sk && !tg) return;                                         // basic attack at a rival: local only
+  if (sk && (TARGETED.includes(sk.kind) || (sk.kind === 'dash' && sk.toTarget)) && !tg && ['single', 'chain'].includes(sk.kind)) return; // single-target skill at a rival
+  send({ t: 'cast', sk: sk ? sk.id : null, tg, r: r2(G.p.yaw) });
+}
+export function pvpPot(key) { if (pvpActive()) send({ t: 'pot', k: key }); }
+export function onRespawn() { if (pvpActive() || pvp?.dead) send({ t: 'rsp' }); }
+function applyMe(m) {
+  const p = G.p; if (!p) return;
+  pvp = { ...(pvp || {}), ...m, on: !!m.on };
+  if (!pvp.on) return;
+  if (!p.dead) { p.hp = Math.max(0, (m.hp / (m.mhp || 1)) * p.maxHp); p.mp = Math.max(0, (m.mp / (m.mmp || 1)) * p.maxMp); }
+  const n = I.now();
+  if (m.st > 0) p.stun = Math.max(p.stun || 0, m.st);
+  p.rootT = m.rt > 0 ? n + m.rt : 0; p.silT = m.si > 0 ? n + m.si : 0; p.slowPct = m.sl || 0;
+  if (m.dead && !p.dead) G.mpDie?.(pvp.by || 'a player');
+}
+function onHit(m) {
+  if (m.v === myId) {
+    const p = G.p; if (!p) return;
+    if (m.m) I.floater(p.pos, 'Dodge', 'miss'); else { I.floater(p.pos, (m.c ? '✦' : '') + '-' + m.d + (m.b ? ' (block)' : ''), 'hurt'); p.hitT = I.now(); p.lastCombat = I.now(); }
+    return;
+  }
+  const R = remotes.get(m.v); if (!R) return;
+  if (R.ent) R.ent.hp = m.h;
+  R.hp = m.h;
+  const y = (R.mesh ? I.heroPlateY(R.mesh) : 3) * 0.8;
+  if (m.m) I.floater(R.pos, 'Miss', 'miss', y);
+  else I.floater(R.pos, (m.c ? '✦' : '') + m.d, m.dot ? 'dot burn' : m.c ? 'crit' : '', y);
+}
+// live players as targetable enemies in the Warfront (G.ents entries of kind 'rplayer'; the engine skips their AI)
+function syncPvpEnts() {
+  const on = pvpActive();
+  for (const R of remotes.values()) {
+    const want = on && R.visible && !!R.mesh && !(party && party.m.some((x) => x.id === R.id));
+    if (want && !R.ent) { R.ent = { kind: 'rplayer', id: R.id, name: R.name, lvl: R.lvl, cls: R.cls, mesh: R.mesh, pos: R.pos, hp: R.hp, maxHp: 100, dead: R.dead, st: { eva: 0, def: 0 }, def: { name: R.name, passive: false }, debuffs: [], anim: { t: 0, atk: 0 }, plate: null }; G.ents.push(R.ent); R.plateDirty = true; }
+    if (R.ent) {
+      if (!want) { dropEnt(R); continue; }
+      R.ent.mesh = R.mesh; R.ent.dead = R.dead; R.ent.hp = R.hp; R.ent.lvl = R.lvl;
+    }
+  }
+}
+function dropEnt(R) { const e = R.ent; if (!e) return; e.dead = true; G.ents = G.ents.filter((x) => x !== e); if (G.target === e) G.target = null; if (G.softTarget === e) G.softTarget = null; R.ent = null; R.plateDirty = true; }
+export const ents = () => { const a = []; for (const R of remotes.values()) if (R.visible && R.mesh && !R.ent) a.push(R); return a; }; // for nameplate declutter
 export const pickList = () => { const a = []; for (const R of remotes.values()) if (R.visible && R.proxy) a.push(R.proxy); return a; };
-export function select(R) { UI.playerMenu(R, api); }
+export function select(R) { // tap a player: menu; in the live Warfront: target them (the menu stays on chat names)
+  if (pvpActive() && R.ent && !R.ent.dead) { G.target = R.ent; G.selNpc = null; return; }
+  UI.playerMenu(R, api);
+}
 
 function followTick() {
   const R = remotes.get(follow.id);
@@ -347,6 +413,7 @@ export const api = {
   heroLook: () => I?.heroLook, snapshot: (look, mode, w, h) => I?.snapshot?.(look, mode, w, h),
   reconnectNow() { if (ws) { try { ws.close(); } catch {} } else connectSoon(0); },
   _ws: () => ws, // tests
+  get pvp() { return pvp; }, get warfrontHumans() { return wfN; }, pvpActive,
   bandwidth() { const s = (performance.now() - (stats.t0 || performance.now())) / 1000 || 1; return { inBps: Math.round(stats.bytesIn / s), outBps: Math.round(stats.bytesOut / s), secs: Math.round(s) }; },
 };
 if (typeof window !== 'undefined') window.__MP = api;

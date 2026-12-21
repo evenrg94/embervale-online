@@ -222,7 +222,7 @@ export function createMpServer(opts = {}) {
     const yaw = num(m.r, -10, 10); if (yaw != null) P.yaw = yaw;
     P.vx = num(m.v?.[0], -40, 40) ?? 0; P.vz = num(m.v?.[1], -40, 40) ?? 0;
     const a = int(m.a, 0, ANIM_MAX); if (a != null) P.anim = a;
-    const hp = int(m.h, 0, 100); if (hp != null) P.hp = hp;
+    const hp = int(m.h, 0, 100); if (hp != null && !P.f?.ready) P.hp = hp; // live Warfront: the server's own HP wins
     const ac = int(m.c, 0, 255); if (ac != null) P.ac = ac;
     P.seq++;
   }

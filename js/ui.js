@@ -304,7 +304,7 @@ export function updateHud() {
   if (t && !t.dead) {
     $('target').classList.remove('hidden'); $('target').classList.toggle('boss', !!t.boss);
     { const k = t.name + '|' + t.lvl; if (last.tgn !== k) { last.tgn = k; $('tgName').innerHTML = `${esc(t.name)} <small class="tlv ${conClass(t.lvl)}">Lv ${t.lvl}</small>`; } }
-    set('tgU', 'w', (t.hp / t.maxHp * 100).toFixed(1) + '%'); set('tgT', 't', `${fmt(Math.max(0, t.hp))} / ${fmt(t.maxHp)}`);
+    set('tgU', 'w', (t.hp / t.maxHp * 100).toFixed(1) + '%'); set('tgT', 't', t.kind === 'rplayer' ? `${Math.max(0, Math.round(t.hp))}%` : `${fmt(Math.max(0, t.hp))} / ${fmt(t.maxHp)}`); // rplayer: live player (HP % from the server)
   } else $('target').classList.add('hidden');
   { const n = availCount(); set('qcount', 't', n ? String(n) : ''); set('qcount', 'c', n > 0); }
   raidHud();

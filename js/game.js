@@ -885,11 +885,11 @@ G.honorRanks = honorRanks;
 function syncRank() { const s = G.s; if (!s) return; s.honorB ||= {}; const b = bracketOf(s.level); s.honorTotal = s.honorB[b] || 0; s.honorRank = G.rankTitle(s, b); s.rankTitle = s.honorRank; s.honorBracket = b; }
 G.syncRank = syncRank;
 // every honor gain: spendable s.honor + all-time honor in the current bracket (+ the running Warfront match)
-function addHonor(n, src) {
+function addHonor(n, src, live) { // live: a live-PvP kill (the server submits it to the leaderboard, not this match)
   const s = G.s; n = Math.round(n); if (!s || n <= 0) return;
   s.honorB ||= {}; const b = bracketOf(s.level), before = G.rankTitle(s, b);
   s.honor = (s.honor || 0) + n; s.honorB[b] = (s.honorB[b] || 0) + n;
-  if (PVPM) { if (PVPM.b !== b) { endMatch('bracket'); startMatch(); } PVPM.honor += n; }
+  if (PVPM) { if (PVPM.b !== b) { endMatch('bracket'); startMatch(); } if (!live) PVPM.honor += n; }
   syncRank();
   if (s.honorRank !== before) { G.toast(`⚔️ New Warfront rank: <b>${s.honorRank}</b> (Lv ${bracketDef(b).min}–${bracketDef(b).max})`, true); track('pvp_rank', { bracket: b, title: s.honorRank }); }
   if (PVPM && (PVPM.honor >= D.HONOR_MATCH.maxHonor || now() - PVPM.t0 >= D.HONOR_MATCH.maxSecs)) { endMatch('full'); startMatch(); }
@@ -996,7 +996,7 @@ function disposeTree(root) {
 }
 G.disposeTree = disposeTree;
 function clearZone() {
-  G.ents.forEach((e) => { scene.remove(e.mesh); if (e.mesh && e.mesh !== G.p?.mesh) disposeTree(e.mesh); });
+  G.ents.forEach((e) => { if (e.kind === 'rplayer') return; scene.remove(e.mesh); if (e.mesh && e.mesh !== G.p?.mesh) disposeTree(e.mesh); }); // rplayer: live players' models belong to mp.js
   G.ents = []; G.pick = [];
   G.fx.forEach((f) => f.obj && scene.remove(f.obj)); G.fx = [];
   G.timers = []; G.target = null; MECH.reset();
@@ -1226,7 +1226,7 @@ function updateMarkers() {
 G.updateMarkers = updateMarkers;
 
 // ================= COMBAT =================
-const hostile = (e) => (e.kind === 'mob' || e.kind === 'rival') && !e.dead;
+const hostile = (e) => (e.kind === 'mob' || e.kind === 'rival' || e.kind === 'rplayer') && !e.dead; // rplayer: a live player in the Warfront (MP)
 function buffSum(k) { return G.buffs.reduce((n, b) => n + (b[k] || 0), 0); }
 G.buffSum = buffSum;
 function inCombat() { return now() - G.p.lastCombat < 5; }
@@ -1295,7 +1295,7 @@ function applyEffects(e, sk, pow) {
 // owner-only test tool: every hit kills. Only for the signed-in owner account; honor isn't submitted while it is on.
 G.oneHitOn = () => !!G.settings?.oneHit && Net.role === 'owner';
 function hurtEnemy(e, amount, o = {}) {
-  if (!e || e.dead) return;
+  if (!e || e.dead || e.kind === 'rplayer') return; // MP HOOK: hits on live players are decided by the server
   const pvp = e.kind === 'rival';
   // armor pierce (crossbow): the attacker ignores pierce% of the target's defense (hero, or a companion via o.src; dots / procs don't pierce)
   const pierce = o.dot ? 0 : o.src && typeof o.src === 'object' ? o.src.st?.pierce || 0 : typeof o.src === 'string' ? 0 : G.st.pierce || 0;
@@ -1327,6 +1327,7 @@ function rollDmg(base, mult = 1, forceCrit) {
 // Skill hit on one enemy: hit roll (skills get +10% aim), damage, then effects. Returns true if it landed.
 function skillHit(e, sk, pow, mult = sk.mult) {
   if (!e || e.dead) return false;
+  if (e.kind === 'rplayer') return true; // MP HOOK: visuals only; the server applies this skill to live players
   if (!sk.sure && !rollHit(G.st.aim * 1.1 + buffSum('aim'), e.st.eva || 0)) { floater(e.pos, 'Miss', 'miss', entH(e) * 0.8); aggroOn(e); return false; }
   let m = mult || 0;
   if (sk.execute && e.hp < e.maxHp * 0.3) m *= 1 + sk.execute;
@@ -1341,7 +1342,6 @@ G.resistRed = resistRed;
 function hurtPlayer(raw, src, o = {}) {
   const p = G.p; if (p.dead || G.Z.safe) return;
   p.lastCombat = now();
-  if (MP.pvpHpAuthority()) { MP.pveHurt(raw, src, o); return; } // MP HOOK: live Warfront: the server owns this hero's HP (it applies the same formulas)
   // hit/dodge/block, armor or magic+resist, damage reduction: js/combat.js (the multiplayer server uses the same code)
   // physical: armor. magic (caster monsters, monster/boss skills & telegraphs, rival skills): part of armor + Resist (accessories)
   // PvP (rivals): armor counts less (the Mirror uses the normal PvE armor curve), damage multiplier (v0.15); crossbow rivals / the Mirror pierce armor
@@ -1354,6 +1354,7 @@ function hurtPlayer(raw, src, o = {}) {
   if (ab.absorbed) floater(p.pos, `(${ab.absorbed})`, 'mp');
   let dmg = ab.dmg;
   if (dmg <= 0) return;
+  if (MP.pvpHpAuthority()) { MP.pveHurt(dmg); p.hitT = now(); floater(p.pos, '-' + dmg, 'hurt'); return; } // MP HOOK: live Warfront: the server owns this hero's HP
   p.hp -= dmg; p.hitT = now(); if (G.mount && dmg > p.maxHp * 0.08) G.dismount();
   MECH.onHurt(dmg, src, o);
   floater(p.pos, '-' + dmg, 'hurt');
@@ -1410,6 +1411,30 @@ function killEnemy(e) {
   questEvent('kill', e.key, { zone: s.zone });
   MP.onKill(e); // MP HOOK: party members nearby get shared XP + quest credit
 }
+// MP HOOK (live PvP): killed by a player (server decision) / killed a player: the same rewards as a rival kill today
+// (honor 6-10 decided by the server, XP 2x the victim's level, gold, 5% green drop, rival quest credit).
+G.mpDie = (name) => { if (G.p && !G.p.dead) { G.p.hp = 0; playerDie({ kind: 'rplayer', name: name || 'a rival' }); } };
+G.mpPvpKill = (m) => {
+  const s = G.s; if (!s) return;
+  if (PVPM) PVPM.kills++;
+  if (m.honor > 0) addHonor(m.honor, 'live', true);
+  G.log(`⚔️ Defeated <b>${String(m.n).replace(/[<>&"]/g, '')}</b> (player)${m.honor ? ` · <span style="color:#ff9a8a">+${m.honor} Honor</span>` : m.afk ? ' · away: no honor' : ''}`);
+  gainXp(Math.round(D.mobXp(clamp(m.l | 0, 1, 99)) * 2 * (G.softCap().capped ? D.SOFTCAP_KILL_XP : 1)));
+  s.gold += Math.round(randi(m.l, m.l * 3) * knob('goldMult'));
+  if (Math.random() < 0.05 * knob('dropMult')) dropGear(clamp(m.l | 0, 1, 99), 'green');
+  track('pvp', { won: true, live: true, lvl: s.level, rivalLvl: m.l });
+  questEvent('rival');
+};
+// Simulated rivals fill the Warfront only while few live players are there: knob warfrontRivals (or the zone's count)
+// minus warfrontRivalsPerHuman (default 1) per other live player present.
+G.mpWarfrontHumans = (n) => {
+  const Z = G.Z; if (!Z?.pvp || !Z.rivals) return;
+  const want = Math.max(0, Math.round(knobOr('warfrontRivals', Z.rivals) - Math.max(0, n - 1) * knobOr('warfrontRivalsPerHuman', 1)));
+  const riv = G.ents.filter((e) => e.kind === 'rival' && !e.mirror);
+  for (let i = riv.length; i < want; i++) spawnRival();
+  const extra = riv.filter((e) => e.target !== 'player' || e.dead).slice(0, Math.max(0, riv.length - want));
+  for (const e of extra) { scene.remove(e.mesh); disposeTree(e.mesh); G.ents = G.ents.filter((x) => x !== e); G.pick = G.pick.filter((p) => p.userData.ent !== e); if (G.target === e) G.target = null; }
+};
 // MP HOOK: a party member's kill relayed by the server (members within 50 m in the same zone). Shared XP = the kill's XP
 // for this hero's level x knob mpPartyXp (default 0.5) + quest kill credit; no gold, no loot (each player keeps own drops).
 G.mpKillCredit = (m) => {
@@ -1582,6 +1607,7 @@ function playerDie(src) {
   G.ents.forEach((e) => { if (e.target === 'player') dropAggro(e); });
 }
 G.respawn = () => {
+  MP.onRespawn(); // MP HOOK: live Warfront respawn (server HP)
   $('death').classList.add('hidden');
   const p = G.p; p.dead = false; G.buffs = [];
   p.hp = Math.round(p.maxHp * 0.6); p.mp = Math.round(p.maxMp * 0.6);
@@ -1629,6 +1655,7 @@ function doBasicAttack(t) {
   p.atkT = st.atkSpd; p.anim.atk = 0.001; p.anim.bow = C.weapon === 'bow'; p.anim.cast = C.weapon === 'staff'; // wand / crossbow reuse the class animation
   const bolt = st.wtype === 'crossbow';
   facePos(t.pos);
+  if (t.kind === 'rplayer') MP.pvpCast(null, t); // MP HOOK: the server rolls and applies this attack
   const hit = rollHit(st.aim + buffSum('aim'), t.st.eva || 0);
   const { d, crit } = hit ? rollDmg(st.atk) : { d: 0, crit: false };
   const land = () => { if (hit) hurtEnemy(t, d, { crit }); else { floater(t.pos, 'Miss', 'miss', entH(t) * 0.8); aggroOn(t); } };
@@ -1649,6 +1676,7 @@ G.castSkill = (i) => {
   if (G.gcd > now()) { G.queued = i; return; }
   if (p.mp < sk.mp) { G.toast('Not enough MP'); return; }
   if (p.stun > 0) return;
+  if ((p.silT || 0) > now()) { G.toast('Silenced!'); return; } // live PvP silence (MP)
   const needsTarget = TARGET_KINDS.includes(sk.kind) || (sk.kind === 'dash' && sk.toTarget);
   if (needsTarget || ['cone', 'line'].includes(sk.kind)) {
     if (!G.target || !hostile(G.target)) G.target = nearestHostile((sk.range || 8) + 8);
@@ -1660,6 +1688,7 @@ G.castSkill = (i) => {
   p.mp -= sk.mp; G.cds[sk.id] = now() + sk.cd; G.gcd = now() + 0.55 * (G.st.castMul || 1); // wand: faster casts
   p.anim.atk = 0.001; p.anim.cast = true; p.anim.bow = s.cls === 'archer';
   try { execSkill(sk); } catch (e) { console.error('skill', sk.id, e); }
+  MP.pvpCast(sk, G.target); // MP HOOK: live Warfront: the server validates + applies it to players
 };
 // Blessings (v0.17.6): party-wide 15-minute buffs saved on the hero; the strongest copy wins and refreshes the timer
 G.bless = (key, pct, durSec = 900, by = 'you') => {
@@ -1831,6 +1860,7 @@ G.useItem = (key) => {
   if (G.potCd > now()) return;
   G.potCd = now() + (G.Z?.pvp ? knobOr('pvpPotCd', 8) : 1); // v0.15: PvP potion cooldown
   G.removeItems('cons', key, 1);
+  MP.pvpPot(key); // MP HOOK: live Warfront: server-side potion (cooldown + stock)
   if (c.hp) { const h = Math.min(c.hp, p.maxHp - p.hp); p.hp += h; floater(p.pos, '+' + Math.round(h), 'heal'); burst(p.pos, 0xff6a6a, 6, 2); }
   if (c.mp) { const m = Math.min(c.mp, p.maxMp - p.mp); p.mp += m; floater(p.pos, '+' + Math.round(m), 'mp'); burst(p.pos, 0x6a9aff, 6, 2); }
   UI.bagChanged();
@@ -1838,6 +1868,7 @@ G.useItem = (key) => {
 
 // ================= MOVEMENT =================
 function tryMove(dx, dz) {
+  if ((G.p.rootT || 0) > now()) return false; // live PvP root (MP)
   const p = G.p.pos;
   let nx = p.x + dx, nz = p.z + dz;
   if (!world.walkable(nx, nz)) { if (world.walkable(nx, p.z)) nz = p.z; else if (world.walkable(p.x, nz)) nx = p.x; else return false; }
@@ -3472,7 +3503,7 @@ const RAID_INT = { scene, camera, world: () => world, knobs: () => Net.knobs || 
   floater, addFx, ring, telegraph, burst, hitFlash, slash, beam, pillar, projectile, after: (t, fn) => G.after(t, fn) };
 RAID.init(RAID_INT);
 COLO.init(RAID_INT); // COLO HOOK: same internals (after RAID.init: wraps loadZone/respawn/companion callbacks on top of raid.js)
-MP.init({ scene, camera, buildHero, buildHumanoid, animate, nameplate, heroPlateY, disposeTree, groundY, MODELS, applyLod, isTouch, heroLook: UI.heroLook, snapshot: UI.snapshot }); // MP HOOK
+MP.init({ scene, camera, buildHero, buildHumanoid, animate, nameplate, heroPlateY, disposeTree, groundY, MODELS, applyLod, isTouch, heroLook: UI.heroLook, snapshot: UI.snapshot, floater, burst, now }); // MP HOOK
 
 // ================= MAIN LOOP =================
 const clock = new THREE.Clock();
@@ -3519,7 +3550,7 @@ function tick() {
     if (L > 0.12) {
       const m = Math.min(1, L); ix /= L; iy /= L;
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-      const spd = st.move * (G.mount ? G.mount.spd || 1.65 : 1); const mx = (fx * -iy + rx * ix) * spd * m * dt, mz = (fz * -iy + rz * ix) * spd * m * dt;
+      const spd = st.move * (G.mount ? G.mount.spd || 1.65 : 1) * (1 - (p.slowPct || 0)); // slowPct: live PvP slow (MP) const mx = (fx * -iy + rx * ix) * spd * m * dt, mz = (fz * -iy + rz * ix) * spd * m * dt;
       tryMove(mx, mz); p.yaw = Math.atan2(mx, mz); moving = true; G.walkTo = null; G.selNpc = null;
       if (G.queued != null) G.queued = null;
       G.cancelAutoWalk(); // any manual input cancels auto-walk
@@ -3565,6 +3596,7 @@ function tick() {
   animate(p.mesh, { t, speed: G.mount ? 0 : p.speed, turn: p.turn, moving: moving && !G.mount, mounted: !!G.mount, atk: p.anim.atk, bow: p.anim.bow, cast: p.anim.cast, dead: p.dead, hit: p.hitT ? Math.max(0, 1 - (now() - p.hitT) / 0.3) : 0 });
   // entities
   for (const e of G.ents) {
+    if (e.kind === 'rplayer') continue; // MP HOOK: live players (drawn + animated by mp.js)
     if (e.kind === 'npc') { applyLod(e.mesh); e.anim.t += dt; animate(e.mesh, { t: e.anim.t, moving: false, atk: 0 }); if (e.mark.visible) { e.mark.rotation.y = t * 2; e.mark.position.y = 4.1 + Math.sin(t * 3) * 0.15; } continue; }
     updateEnemy(e, dt, t);
   }
