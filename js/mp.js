@@ -1,0 +1,349 @@
+// Live multiplayer client (Phase 1): see other players, chat, parties. Talks to the dedicated server in server/ over
+// WebSocket (protocol: docs/multiplayer.md). OFF unless a server URL is configured AND switched on:
+//   - js/net.js MP_URL (deployed wss:// address) + game knob mpOn = 1 (admin Tuning tab) -> on for everyone
+//   - localStorage 'embervale_mp_url' = wss://... (one device, e.g. the owner testing; 'off' forces off)
+//   - ?mp=ws://localhost:8787 (local testing; add &mpdev=1 for unsigned dev tokens against an MP_DEV_AUTH=1 server)
+// Without a server (or if it is unreachable) the game plays exactly as before: solo, saves unchanged. This module never
+// reads or writes the hero save: the server only sees a display copy (name, class, level, look) and positions.
+import * as THREE from 'three';
+import { state as G } from './items.js';
+import * as D from './data.js';
+import { Net, MP_URL } from './net.js';
+import * as UI from './mpui.js';
+
+export const PROTO = 1;
+const ANIM = { idle: 0, walk: 1, run: 2, attack: 3, cast: 4, dead: 5, mounted: 6 }; // same codes as server/src/validate.js
+const SEND_MS = 100;            // own state at most 10 Hz, only when it changed
+const INTERP_MS = 130;          // remote heroes are drawn this far in the past (smooth between 10 Hz snapshots)
+const MOUNTS = ['emberhorse', 'fluffbird', 'frostwolf', 'stormstrider', 'sunmane', 'ashwing'];
+const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+const LS_URL = 'embervale_mp_url';
+
+let I = null;                   // engine internals from game.js (scene, camera, buildHero, animate, nameplate, ...)
+let ws = null, status = 'off', myId = 0, retry = 0, retryT = null, stopped = true, noRetry = null, zoneWait = false;
+let sendAcc = 0, last = null, lastLookSig = '', lookT = 0, ac = 0, prevAtk = 0, prevPos = null, tpFlag = false, pingT = 0;
+let clockOff = null, rtt = 0, onlineN = 0;
+const remotes = new Map();      // net id -> remote hero
+let party = null;               // {id, ld, m:[{id,n,c,l,hp,z,on,ld}]}
+let follow = null;
+const stats = { bytesIn: 0, bytesOut: 0, msgsIn: 0, msgsOut: 0, t0: 0, built: 0, disposed: 0 };
+const maxFull = () => { const k = +Net.knobs?.mpMaxHeroes; return k > 0 ? k : 20; }; // fully rendered remote heroes (phones too: tested at 20)
+
+// ---------------------------------------------------------------- config
+export function serverUrl() {
+  const q = qs.get('mp'); if (q) return /^wss?:\/\/[\w.:\-\[\]]+(\/[\w\-./]*)?$/.test(q) ? q : '';
+  let o = ''; try { o = localStorage.getItem(LS_URL) || ''; } catch {}
+  if (o === 'off') return '';
+  if (o && /^wss?:\/\//.test(o)) return o;
+  if (!MP_URL) return '';
+  return Net.knobs?.mpOn === 1 ? MP_URL : ''; // the live switch (admin Tuning tab); default off
+}
+export const enabled = () => !!serverUrl();
+export const active = () => wired && status !== 'off';
+function devToken() {
+  if (qs.get('mpdev') !== '1') return null;
+  let id = qs.get('mpuid'); if (id) return 'dev:' + id.replace(/[^\w-]/g, '').slice(0, 40);
+  try { id = sessionStorage.getItem('mp_dev_uid'); if (!id) { id = 'dev-' + Math.random().toString(36).slice(2, 10); sessionStorage.setItem('mp_dev_uid', id); } } catch { id = 'dev-' + Math.random().toString(36).slice(2, 10); }
+  return 'dev:' + id;
+}
+
+// ---------------------------------------------------------------- init / lifecycle (hooks called from game.js)
+let wired = false;
+export function init(internals) { I = internals; } // engine internals only; nothing runs until start() finds MP enabled
+export function start() { // G.startGame: the hero is in the world
+  if (!I || !enabled()) return; // feature flag off: nothing else in this module ever runs
+  if (!wired) {
+    wired = true; UI.mount(api);
+    Net.onKick?.(() => { noRetry = 'session'; disconnect(); setStatus('offline', 'Signed in on another device'); });
+    addEventListener('pagehide', () => { try { ws?.send(JSON.stringify({ t: 'bye' })); } catch {} });
+    addEventListener('online', () => { if (!stopped && !ws) connectSoon(0); });
+  }
+  stopped = false; noRetry = null; retry = 0; lastLookSig = '';
+  UI.show(true);
+  connect();
+}
+export function stop() { // quit to title / sign out
+  if (!I || !wired) return;
+  stopped = true;
+  try { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'bye' })); } catch {}
+  disconnect(); clearRemotes(); party = null; UI.onParty(null); UI.show(false); setStatus(enabled() ? 'offline' : 'off');
+}
+function disconnect() { clearTimeout(retryT); retryT = null; const w = ws; ws = null; if (w) { w.onclose = w.onmessage = w.onerror = null; try { w.close(); } catch {} } clearRemotes(); }
+function setStatus(s, why) { status = s; UI.onStatus(s, why, onlineN); }
+
+async function connect() {
+  if (stopped || ws || !G.s || !G.p) return;
+  const url = serverUrl(); if (!url) return;
+  const tk = devToken() || Net.session?.access_token;
+  if (!tk) { setStatus('offline', 'Sign in (or play as a guest) to see other players'); return; }
+  setStatus('connecting');
+  let w;
+  try { w = new WebSocket(url); } catch { return connectSoon(); }
+  ws = w;
+  const t0 = performance.now();
+  const openT = setTimeout(() => { if (ws === w && w.readyState !== 1) { try { w.close(); } catch {} } }, 8000);
+  w.onopen = () => {
+    clearTimeout(openT);
+    const p = G.p.pos, Z = D.ZONES[G.s.zone] || {};
+    sendRaw({ t: 'hello', v: PROTO, tk, h: heroCard(), z: G.s.zone, k: zoneKind(Z), p: [r2(p.x), r2(p.y), r2(p.z)] });
+    rtt = performance.now() - t0;
+  };
+  w.onmessage = (ev) => { stats.msgsIn++; stats.bytesIn += ev.data.length; let m; try { m = JSON.parse(ev.data); } catch { return; } try { handle(m); } catch (e) { console.warn('[mp]', e); } };
+  w.onclose = (ev) => {
+    clearTimeout(openT);
+    if (ws !== w) return;
+    ws = null; clearRemotes();
+    if (ev.code === 4001) noRetry = 'session';
+    if (stopped || noRetry) { setStatus('offline', noRetry === 'session' ? 'Signed in on another device' : noRetry === 'version' ? 'Reload to play online (game updated)' : noRetry === 'admin' ? 'Disconnected by a moderator' : noRetry === 'auth' ? 'Online sign-in failed' : ''); return; }
+    setStatus('offline'); connectSoon();
+  };
+  w.onerror = () => {};
+}
+function connectSoon(ms) {
+  clearTimeout(retryT); if (stopped || noRetry) return;
+  const d = ms ?? Math.min(30000, 1000 * 2 ** Math.min(retry++, 5)) * (0.75 + Math.random() * 0.5); // 1, 2, 4 ... 30 s
+  retryT = setTimeout(() => { retryT = null; connect(); }, d);
+}
+function sendRaw(m) { if (!ws || ws.readyState !== 1) return false; const s = JSON.stringify(m); ws.send(s); stats.msgsOut++; stats.bytesOut += s.length; return true; }
+const send = (m) => sendRaw(m);
+
+// ---------------------------------------------------------------- own hero
+const r2 = (v) => Math.round(v * 100) / 100;
+function zoneKind(Z) { return Z.kind === 'dungeon' ? 'dungeon' : Z.kind === 'raid' ? 'raid' : Z.pvp ? 'pvp' : Z.kind === 'town' ? 'town' : 'field'; }
+function heroCard() {
+  const s = G.s;
+  const look = { ...I.heroLook(s), promo: s.promo || 0, promoPath2: s.promoPath2 || null, wtype: s.equip?.weapon?.wtype || null };
+  delete look.outline; delete look.mainHero;
+  return { id: s.id, name: s.name, cls: s.cls, lv: s.level | 0, promo: s.promo | 0, look, mount: G.mount ? G.mount.kind : null };
+}
+function lookSig() { const s = G.s; return JSON.stringify([s.level, s.promo, s.promoPath2, G.mount?.kind || 0, Object.values(s.equip || {}).map((it) => (it ? it.uid + ':' + (it.plus || 0) : 0))]); }
+function myAnim() {
+  const p = G.p;
+  if (p.dead) return ANIM.dead;
+  if (p.anim.atk > 0) return p.anim.cast ? ANIM.cast : ANIM.attack;
+  if (G.mount) return ANIM.mounted;
+  const v = p.speed || 0; return v > 5.5 ? ANIM.run : v > 0.4 ? ANIM.walk : ANIM.idle;
+}
+function sendState(dt) {
+  const p = G.p; if (!p?.pos) return;
+  // attack counter: every swing/cast is replayed once on other screens
+  if (p.anim.atk > 0 && !(prevAtk > 0)) ac = (ac + 1) & 255;
+  prevAtk = p.anim.atk;
+  if (prevPos && Math.hypot(p.pos.x - prevPos.x, p.pos.z - prevPos.z) > 8) tpFlag = true; // portal / respawn / scroll
+  prevPos = prevPos || new THREE.Vector3(); prevPos.copy(p.pos);
+  sendAcc += dt * 1000; if (sendAcc < SEND_MS) return; const el = sendAcc / 1000; sendAcc = 0;
+  if (status !== 'online' || zoneWait) return;
+  const hp = Math.max(0, Math.min(100, Math.round((p.hp / (p.maxHp || 1)) * 100)));
+  const st = { p: [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z)], r: r2(p.mesh?.rotation.y ?? p.yaw), a: myAnim(), h: hp, c: ac };
+  if (last) {
+    const same = Math.abs(st.p[0] - last.p[0]) < 0.03 && Math.abs(st.p[2] - last.p[2]) < 0.03 && Math.abs(st.p[1] - last.p[1]) < 0.2 && Math.abs(st.r - last.r) < 0.03 && st.a === last.a && st.h === last.h && st.c === last.c;
+    if (same && !tpFlag) return;
+    st.v = [r2((st.p[0] - last.p[0]) / el), r2((st.p[2] - last.p[2]) / el)];
+  }
+  if (tpFlag) { st.tp = 1; tpFlag = false; st.v = [0, 0]; }
+  send({ t: 'st', ...st }); last = st;
+}
+
+// ---------------------------------------------------------------- messages
+function handle(m) {
+  switch (m.t) {
+    case 'welcome':
+      myId = m.id; retry = 0; onlineN = m.n || 1; zoneWait = false; last = null; stats.t0 = stats.t0 || performance.now();
+      setStatus('online'); lastLookSig = lookSig();
+      if (m.motd) UI.onChat({ ch: 's', m: m.motd, ts: Date.now() });
+      return;
+    case 'hist': return UI.onHist(m.ch, m.l || []);
+    case 'zr': zoneWait = false; return;
+    case 'pj': if (!zoneWait) upsertRemote(m.p); return;
+    case 'pl': if (!zoneWait) removeRemote(m.id); return;
+    case 's': if (!zoneWait) snapshot(m); return;
+    case 'c': return UI.onChat(m);
+    case 'party': setParty(m.p, m.why); return;
+    case 'pinv': return UI.onInvite(m);
+    case 'kill': return G.mpKillCredit?.(m);
+    case 'err': return UI.onError(m);
+    case 'on': onlineN = m.n; UI.onStatus(status, '', onlineN); return;
+    case 'pong': if (m.c) rtt = Date.now() - m.c; return;
+    case 'kick': noRetry = m.r || 'kick'; if (m.r === 'session') G.toast?.('You are playing online on another device.'); if (m.r === 'admin') G.toast?.('You were disconnected by a moderator.'); return;
+  }
+}
+function setParty(p, why) {
+  const had = !!party; party = p || null;
+  for (const R of remotes.values()) { const inP = !!party?.m.some((x) => x.id === R.id); if (inP !== R.inParty) { R.inParty = inP; R.plateDirty = true; } }
+  UI.onParty(party, myId);
+  if (had && !party && why === 'kicked') G.toast?.('You were removed from the party.');
+}
+
+// ---------------------------------------------------------------- remote heroes
+function upsertRemote(p) {
+  if (!p || p.id === myId) return;
+  let R = remotes.get(p.id);
+  const lookKey = JSON.stringify([p.lk, p.mt]);
+  if (!R) {
+    R = { kind: 'remote', id: p.id, name: p.n, cls: p.c, lvl: p.l, promo: p.pr, look: p.lk || {}, mountKind: p.mt, pa: p.pa, lookKey, buf: [], mesh: null, pos: new THREE.Vector3(), yaw: 0, anim: { t: Math.random() * 9, atk: 0, cast: false }, lastAc: null, hp: 100, dead: false, speed: 0, iv: 100, lastTs: 0, inParty: !!party?.m.some((x) => x.id === p.id), plateDirty: true, visible: false, seen: performance.now() };
+    remotes.set(p.id, R); UI.onRoster(remotes);
+    return;
+  }
+  const lv = R.lvl !== p.l || R.promo !== p.pr || R.name !== p.n;
+  Object.assign(R, { name: p.n, cls: p.c, lvl: p.l, promo: p.pr, pa: p.pa });
+  if (lookKey !== R.lookKey) { R.look = p.lk || {}; R.mountKind = p.mt; R.lookKey = lookKey; if (R.mesh) R.rebuild = true; }
+  if (lv) R.plateDirty = true;
+}
+function removeRemote(id) {
+  const R = remotes.get(id); if (!R) return;
+  disposeRemote(R); remotes.delete(id); UI.onRoster(remotes);
+  if (follow?.id === id) stopFollow();
+}
+function clearRemotes() { for (const R of remotes.values()) disposeRemote(R); remotes.clear(); if (follow) stopFollow(); UI.onRoster(remotes); }
+function disposeRemote(R) {
+  if (R.mount) { I.scene.remove(R.mount); I.disposeTree(R.mount); R.mount = null; }
+  if (R.mesh) { I.scene.remove(R.mesh); I.disposeTree(R.mesh); R.mesh = null; R.plate = null; R.proxy = null; stats.disposed++; }
+}
+function snapshot(m) {
+  const now = Date.now(), off = m.ts - now;
+  clockOff = clockOff == null ? off : off > clockOff ? off : clockOff + (off - clockOff) * 0.02; // tracks the fastest path
+  for (const e of m.e) {
+    const R = remotes.get(e[0]); if (!R) continue;
+    const ts = m.ts;
+    if (R.lastTs) R.iv = R.iv * 0.8 + Math.min(1000, ts - R.lastTs) * 0.2;
+    R.lastTs = ts;
+    R.buf.push({ ts, x: e[1] / 10, y: e[2] / 10, z: e[3] / 10, yaw: e[4] / 100, a: e[5], hp: e[6], ac: e[7], vx: e[8] / 10, vz: e[9] / 10 });
+    if (R.buf.length > 24) R.buf.splice(0, R.buf.length - 24);
+    if (!R.placed) { const s0 = R.buf[R.buf.length - 1]; R.pos.set(s0.x, I.groundY(s0.x, s0.z), s0.z); R.yaw = s0.yaw; R.placed = true; }
+  }
+}
+function buildRemote(R) {
+  const look = { ...R.look, outline: G.settings.quality !== 'low' };
+  let mesh;
+  try { mesh = I.buildHero(look); } catch (e) { console.warn('[mp] hero build', e); try { mesh = I.buildHumanoid({ style: R.cls, outline: false }); } catch { return; } }
+  mesh.position.copy(R.pos); mesh.rotation.y = R.yaw;
+  // invisible pick volume (tap a player -> menu), like the game's addPickProxy
+  const r = I.isTouch ? 1.45 : 1.2, h = 3;
+  const px = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 6), new THREE.MeshBasicMaterial({ visible: false }));
+  px.position.y = h / 2; px.userData.ent = R; mesh.add(px); R.proxy = px;
+  R.mesh = mesh; R.plateDirty = true; R.rebuild = false;
+  I.scene.add(mesh); stats.built++;
+}
+function plate(R) {
+  if (R.plate) { R.mesh.remove(R.plate); R.plate.material.map?.dispose(); R.plate.material.dispose(); }
+  const C = D.CLASSES[R.cls];
+  R.plate = I.nameplate(R.name, R.inParty ? '#7dffa0' : '#9fd8ff', `${R.inParty ? '◆ ' : ''}Lv ${R.lvl} ${C?.name || ''}`);
+  R.plate.position.y = I.heroPlateY(R.mesh); R.mesh.add(R.plate); R.plateDirty = false;
+}
+function sample(R, t) {
+  const B = R.buf; if (!B.length) return null;
+  if (t <= B[0].ts) return B[0];
+  for (let i = B.length - 1; i > 0; i--) {
+    const a = B[i - 1], b = B[i];
+    if (t >= a.ts && t <= b.ts) { const k = (t - a.ts) / Math.max(1, b.ts - a.ts); let dy = b.yaw - a.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw: a.yaw + dy * k, a: b.a, hp: b.hp, ac: b.ac }; }
+  }
+  const L = B[B.length - 1], ex = Math.min(0.2, (t - L.ts) / 1000); // short extrapolation only while moving
+  return L.a === ANIM.walk || L.a === ANIM.run || L.a === ANIM.mounted ? { ...L, x: L.x + L.vx * ex, z: L.z + L.vz * ex } : L;
+}
+const _seat = new THREE.Vector3();
+function updateRemotes(dt, t) {
+  if (!remotes.size) return;
+  const me = G.p.pos, now = Date.now() + (clockOff ?? 0);
+  // who gets a full model: the closest maxFull() (phones: same cap; tested 20 at 60 fps budget)
+  const list = [...remotes.values()].filter((R) => R.placed);
+  list.forEach((R) => { R.d = Math.hypot(R.pos.x - me.x, R.pos.z - me.z); });
+  list.sort((a, b) => a.d - b.d);
+  const cap = maxFull(); let builds = 0;
+  list.forEach((R, i) => {
+    const want = i < cap;
+    if (want && (!R.mesh || R.rebuild) && builds < 1) { if (R.mesh) disposeRemote(R); buildRemote(R); builds++; } // one model build per frame: no hitch
+    if (!want && R.mesh && i >= cap + 4) disposeRemote(R); // free far models
+    R.visible = want && !!R.mesh;
+    if (R.mesh) R.mesh.visible = R.visible;
+    if (R.mount) R.mount.visible = R.visible;
+  });
+  for (const R of list) {
+    const delay = Math.max(INTERP_MS, R.iv * 1.3);
+    const s = sample(R, now - delay); if (!s) continue;
+    const px = R.pos.x, pz = R.pos.z;
+    R.pos.set(s.x, I.groundY(s.x, s.z), s.z);
+    const v = dt > 0 ? Math.hypot(R.pos.x - px, R.pos.z - pz) / dt : 0;
+    R.speed += (Math.min(v, 15) - R.speed) * Math.min(1, dt * 10);
+    R.yaw = s.yaw; R.hp = s.hp;
+    R.dead = s.a === ANIM.dead;
+    if (R.lastAc != null && s.ac !== R.lastAc && !R.dead) { R.anim.atk = 0.001; R.anim.cast = s.a === ANIM.cast; }
+    R.lastAc = s.ac;
+    if (R.anim.atk > 0) { R.anim.atk += dt * 3; if (R.anim.atk >= 1) { R.anim.atk = 0; R.anim.cast = false; } }
+    R.anim.t += dt;
+    if (!R.mesh || !R.visible) continue;
+    if (R.plateDirty) plate(R);
+    const mounted = s.a === ANIM.mounted || (R.mount && (s.a === ANIM.attack || s.a === ANIM.cast) && R.speed > 0.4);
+    // mount (built on first use, kept while riding)
+    if (mounted && !R.mount && R.mountKind !== undefined) {
+      try { R.mount = I.MODELS.buildMount(MOUNTS.includes(R.mountKind) ? R.mountKind : 'emberhorse', Math.min(2, Math.floor((R.lvl || 1) / 12))); I.scene.add(R.mount); } catch { R.mount = null; R.mountKind = undefined; }
+    } else if (!mounted && R.mount) { I.scene.remove(R.mount); I.disposeTree(R.mount); R.mount = null; }
+    let dy = R.yaw - R.mesh.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+    R.mesh.rotation.y += dy * Math.min(1, dt * 14);
+    if (R.mount) {
+      const M = R.mount; M.position.copy(R.pos); M.rotation.y = R.mesh.rotation.y;
+      I.MODELS.animateMount?.(M, { t: R.anim.t, moving: R.speed > 0.4, speed01: R.speed > 0.4 ? 1 : 0 });
+      const seat = M.userData.parts?.seat; if (seat) { M.updateMatrixWorld(true); seat.getWorldPosition(_seat); R.mesh.position.copy(_seat); } else R.mesh.position.copy(R.pos).add(new THREE.Vector3(0, 1.2, 0));
+    } else R.mesh.position.copy(R.pos);
+    I.applyLod?.(R.mesh);
+    I.animate(R.mesh, { t: R.anim.t, speed: R.mount ? 0 : R.speed, turn: dy, moving: R.speed > 0.4 && !R.mount, mounted: !!R.mount, atk: R.anim.atk, bow: R.cls === 'archer', cast: R.anim.cast, dead: R.dead, hit: 0 });
+  }
+}
+
+// ---------------------------------------------------------------- per-frame + game hooks
+export function tick(dt, t) {
+  if (!I || status === 'off' || !G.p) return;
+  if (status === 'online') {
+    sendState(dt);
+    lookT += dt; if (lookT > 2) { lookT = 0; const sg = lookSig(); if (sg !== lastLookSig) { lastLookSig = sg; send({ t: 'look', h: heroCard() }); } }
+    pingT += dt; if (pingT > 15) { pingT = 0; send({ t: 'ping', c: Date.now() }); }
+  }
+  updateRemotes(dt, t);
+  if (follow) followTick();
+}
+export function onZone() { // G.loadZone finished (new zone or respawn): remotes of the old zone are gone
+  if (!I || status === 'off') return;
+  clearRemotes();
+  const p = G.p.pos, Z = D.ZONES[G.s.zone] || {};
+  if (status === 'online' && send({ t: 'zone', z: G.s.zone, k: zoneKind(Z), p: [r2(p.x), r2(p.y), r2(p.z)] })) zoneWait = true;
+  prevPos = null; last = null;
+}
+export function onLook() { lookT = 2; } // gear / level / mount changed: send soon
+// shared XP + quest credit: tell the party (the server relays it to members within 50 m in this zone)
+export function onKill(e) {
+  if (!party || status !== 'online' || !e || e.kind !== 'mob') return;
+  const b = e.boss ? 'b' : e.def?.champion ? 'c' : e.def?.elite ? 'e' : G.Z?.kind === 'dungeon' ? 'd' : 'n';
+  send({ t: 'kill', k: e.key, l: e.lvl | 0, b, x: r2(e.pos.x), z: r2(e.pos.z) });
+}
+export const ents = () => { const a = []; for (const R of remotes.values()) if (R.visible && R.mesh) a.push(R); return a; }; // for nameplate declutter
+export const pickList = () => { const a = []; for (const R of remotes.values()) if (R.visible && R.proxy) a.push(R.proxy); return a; };
+export function select(R) { UI.playerMenu(R, api); }
+
+function followTick() {
+  const R = remotes.get(follow.id);
+  if (!R || G.p.dead) { stopFollow(); return; }
+  if (follow.started && G.walkTo !== follow.goal) { follow = null; return; } // joystick / tap elsewhere / zone change: stop following
+  if (Math.hypot(R.pos.x - G.p.pos.x, R.pos.z - G.p.pos.z) > 5) { G.walkTo = follow.goal; follow.started = true; }
+}
+function stopFollow() { if (follow && G.walkTo === follow.goal) G.walkTo = null; follow = null; }
+
+// ---------------------------------------------------------------- API for mpui.js and tests
+export const api = {
+  get status() { return status; }, get myId() { return myId; }, get party() { return party; }, get online() { return onlineN; }, get rtt() { return rtt; },
+  remotes, stats,
+  chat(ch, m, to) { return send({ t: 'chat', ch, m, ...(to ? { to } : {}) }); },
+  invite(n) { return send({ t: 'pinv', n }); },
+  accept(fi) { return send({ t: 'pacc', fi }); },
+  decline(fi) { return send({ t: 'pdec', fi }); },
+  leave() { return send({ t: 'pleave' }); },
+  kick(id) { return send({ t: 'pkick', id }); },
+  lead(id) { return send({ t: 'plead', id }); },
+  // follow-leader hook: walk after a player (same zone) until the joystick is used; the game's walk-to logic does the pathing
+  follow(R) { stopFollow(); if (R) { follow = { id: R.id, goal: { kind: 'follow', mpFollow: true, pos: R.pos, name: R.name, dead: false }, started: false }; followTick(); } },
+  get following() { return follow ? remotes.get(follow.id)?.name || null : null; },
+  findByName(n) { const k = String(n || '').toLowerCase(); for (const R of remotes.values()) if (R.name.toLowerCase() === k) return R; return null; },
+  heroLook: () => I?.heroLook, snapshot: (look, mode, w, h) => I?.snapshot?.(look, mode, w, h),
+  reconnectNow() { if (ws) { try { ws.close(); } catch {} } else connectSoon(0); },
+  _ws: () => ws, // tests
+  bandwidth() { const s = (performance.now() - (stats.t0 || performance.now())) / 1000 || 1; return { inBps: Math.round(stats.bytesIn / s), outBps: Math.round(stats.bytesOut / s), secs: Math.round(s) }; },
+};
+if (typeof window !== 'undefined') window.__MP = api;

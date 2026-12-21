@@ -15,6 +15,7 @@ import * as W from './world.js';
 import * as UI from './ui.js';
 import { Net } from './net.js';
 import * as AUTH from './auth.js';
+import * as MP from './mp.js'; // live multiplayer (off unless a server is configured: docs/multiplayer.md)
 import { itemIconHtml } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -425,7 +426,7 @@ function buildPlayerMesh() {
 // default camera distance: modelled heroes are smaller on screen (4.6 heads, ~2.2 u tall) -> 10.5 instead of 13; a pinch/wheel zoom by the player wins
 const GLB_CAM_DIST = 10.5;
 function defaultCamDist() { if (!G.cam.userZoom) G.cam.dist = useGLB() && G.settings.camDist === 13 ? GLB_CAM_DIST : G.settings.camDist; }
-G.rebuildPlayer = () => { buildPlayerMesh(); defaultCamDist(); G.recalc(); UI.refreshPortrait?.(); };
+G.rebuildPlayer = () => { buildPlayerMesh(); defaultCamDist(); G.recalc(); UI.refreshPortrait?.(); MP.onLook(); };
 
 // two-hander + shield: whichever was equipped last stays, the other goes to the bag (storage if the bag is full).
 // Archer/mage can't use an offhand. Call G.equipItem() from the UI; G.recalc() also enforces it after any equip change.
@@ -1061,6 +1062,7 @@ G.loadZone = (key, at) => {
   UI.onZone();
   G.toast(`${Z.name}<br><span style="font-size:13px;color:#cdb">Level ${Z.lvl}${Z.safe ? ' · Safe zone' : Z.pvp ? ' · PvP: rivals attack on sight' : ''}</span>`, true);
   updateMarkers();
+  MP.onZone(); // MP HOOK
   G.saveNow();
 };
 // admin portal "Respawn dungeon bosses": game_knobs dungeonResetGen (any new number) clears every dungeon boss timer once
@@ -1417,7 +1419,18 @@ function killEnemy(e) {
   // loot
   rollLoot(e);
   questEvent('kill', e.key, { zone: s.zone });
+  MP.onKill(e); // MP HOOK: party members nearby get shared XP + quest credit
 }
+// MP HOOK: a party member's kill relayed by the server (members within 50 m in the same zone). Shared XP = the kill's XP
+// for this hero's level x knob mpPartyXp (default 0.5) + quest kill credit; no gold, no loot (each player keeps own drops).
+G.mpKillCredit = (m) => {
+  const s = G.s, p = G.p; if (!s || !p || p.dead || m.zn !== s.zone || !D.MONSTERS[m.k]) return;
+  if (Math.hypot(p.pos.x - m.x, p.pos.z - m.z) > 55) return;
+  const kindMult = m.b === 'b' ? 30 : m.b === 'c' ? 25 : m.b === 'e' ? 5 : m.b === 'd' ? 1.35 : 1, lvl = clamp(m.l | 0, 1, 99);
+  const xp = Math.round(D.mobXp(lvl) * (overLevelled() ? Math.min(0.1, killXpMult(lvl)) : killXpMult(lvl)) * kindMult * knobOr('mpPartyXp', 0.5));
+  if (xp > 0) { gainXp(xp); floater(p.pos, `+${xp} XP`, 'xp', 2.8); }
+  questEvent('kill', m.k, { zone: s.zone });
+};
 function dropGear(lvl, rarity, slot) {
   const cls = anyCls(); // v0.16.1: drops are class-neutral (every class equally likely)
   slot = slot || pick(['weapon', 'helmet', 'top', 'pants', 'boots', ...(D.OFFHAND_CLASSES.includes(cls) ? ['offhand'] : [])]);
@@ -3291,7 +3304,7 @@ const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickAt(cx, cy) {
   ndc.set((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const hits = raycaster.intersectObjects(G.pick, false);
+  const hits = raycaster.intersectObjects(MP.active() ? G.pick.concat(MP.pickList()) : G.pick, false); // MP HOOK: other players are tappable
   for (const h of hits) { const e = h.object.userData.ent; if (e && !e.dead && e.mesh.visible) return e; }
   // forgiving fallback: the entity closest to the tap on screen (within ~40px, more on phones)
   const R = isTouch ? 48 : 36; let best = null, bd = R;
@@ -3308,6 +3321,7 @@ function selectEnt(e) {
   if (!e) return;
   G.cancelAutoWalk();
   if (e.kind === 'npc') { G.target = null; G.selNpc = e; G.walkTo = e; return; }
+  if (e.kind === 'remote') { MP.select(e); return; } // MP HOOK: player menu
   G.target = e; G.selNpc = null;
 }
 (function setupInput() {
@@ -3417,7 +3431,7 @@ function declutterPlates() {
   const list = [], P = G.p.pos, H = innerHeight, W = innerWidth;
   const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
   camera.matrixWorld.extractBasis(_camR, _camU, _pc);
-  for (const e of G.ents) {
+  for (const e of (MP.active() ? G.ents.concat(MP.ents()) : G.ents)) { // MP HOOK: other players' nameplates declutter too
     const pl = e.plate; if (!pl) continue;
     const u = pl.userData;
     if (u.baseY == null) { u.baseY = pl.position.y; u.baseS = pl.scale.x; }
@@ -3469,6 +3483,7 @@ const RAID_INT = { scene, camera, world: () => world, knobs: () => Net.knobs || 
   floater, addFx, ring, telegraph, burst, hitFlash, slash, beam, pillar, projectile, after: (t, fn) => G.after(t, fn) };
 RAID.init(RAID_INT);
 COLO.init(RAID_INT); // COLO HOOK: same internals (after RAID.init: wraps loadZone/respawn/companion callbacks on top of raid.js)
+MP.init({ scene, camera, buildHero, buildHumanoid, animate, nameplate, heroPlateY, disposeTree, groundY, MODELS, applyLod, isTouch, heroLook: UI.heroLook, snapshot: UI.snapshot }); // MP HOOK
 
 // ================= MAIN LOOP =================
 const clock = new THREE.Clock();
@@ -3566,6 +3581,7 @@ function tick() {
   }
   RAID.tick(dt, t); // RAID HOOK: spawn schedule, telegraphs, companions bookkeeping
   COLO.tick(dt, t); // COLO HOOK: gauntlet flow, modifiers, telegraphs, HUD
+  MP.tick(dt, t); // MP HOOK: send own state, draw other players
   if ((G._dgT = (G._dgT || 0) + dt) > 5) { G._dgT = 0; checkDungeonReset(); }
   // remove dead summoned adds
   G.ents = G.ents.filter((e) => { if (e.summoned && e.dead && e.deadT > 3) { scene.remove(e.mesh); G.pick = G.pick.filter((x) => x.userData.ent !== e); return false; } return true; });
@@ -3634,9 +3650,10 @@ G.startGame = (s) => {
   G.running = true;
   // telemetry: one 'play' per session (admin Progress tab: hotbar, promotions, weapon types, settings; every event also carries VERSION)
   try { track('play', { hb: HOTBAR_N, hbUsed: (s.hotbar || []).filter(Boolean).length, promo: s.promo || 0, path: s.promoPath2 || s.promoPath || undefined, wtype: s.equip?.weapon ? wtypeOf(s.equip.weapon, s.cls) : undefined, gs: Math.round(G.gearScore?.() || 0), cap: D.LEVEL_CAP, held: s.overflow?.length || undefined, q: G.settings.quality, ae: G.settings.autoEquip !== false, touch: !!matchMedia?.('(pointer:coarse)').matches, scr: `${innerWidth}x${innerHeight}` }); } catch {}
+  MP.start(); // MP HOOK: connect if live multiplayer is on
   if (!s.quests.done.m1 && !s.quests.active.m1) G.after(1.5, () => G.toast('Elder Maren has a task for you. Look for the <b style="color:#ffd54f">!</b>'));
 };
-G.quitToTitle = () => { G.cancelAutoWalk(); AP = null; G.saveNow(); G.running = false; clearZone(); if (G.p?.mesh) scene.remove(G.p.mesh); G.p = null; G.s = null; $('hud').classList.add('hidden'); UI.closePanel(); UI.showTitle(); };
+G.quitToTitle = () => { MP.stop(); G.cancelAutoWalk(); AP = null; G.saveNow(); G.running = false; clearZone(); if (G.p?.mesh) scene.remove(G.p.mesh); G.p = null; G.s = null; $('hud').classList.add('hidden'); UI.closePanel(); UI.showTitle(); };
 addEventListener('visibilitychange', () => { if (document.hidden) G.saveNow(); });
 addEventListener('pagehide', () => G.saveNow());
 

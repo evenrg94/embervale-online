@@ -213,6 +213,7 @@ export function createMpServer(opts = {}) {
     const x = num(m.p?.[0], -2000, 2000), y = num(m.p?.[1], -200, 400), z = num(m.p?.[2], -2000, 2000);
     if (x != null && z != null) { P.x = x; P.y = y ?? 0; P.z = z; }
     P.moveBudget = C.moveBurst; P.seq++;
+    send(P, { t: 'zr', z: P.zone }); // everything after this belongs to the new room
     setRoom(P, true); // re-entering the same zone (respawn / dungeon reset) refreshes everyone's view too
   }
   function onLook(P, m) {

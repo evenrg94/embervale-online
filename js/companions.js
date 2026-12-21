@@ -60,7 +60,9 @@ export const MAX_HIRES = 3;
 export const MERC_NPCS = ['mercenary', 'raidmerc', 'colo_merc']; // Thornwick + caldera camp + colosseum antechamber
 export const hireCost = (role, lvl = G.s?.level || 1) => Math.round((20 + lvl * lvl * 0.6) * CFG.cost() * (ROLES[role]?.costMul?.() || 1));
 export const legendZone = (z = G.s?.zone) => z === 'caldera' || !!D.ZONES[z]?.legends; // raid zones where legends fight (caldera + the Sunken Colosseum)
-const offered = (k) => !ROLES[k].raidOnly || legendZone(); // legends: only at raid camps
+// knob baneHire (default 1): 0 takes Bane off the hire list, e.g. once enough live players are online (multiplayer, docs/multiplayer.md)
+const legendOff = (k) => !!ROLES[k]?.legend && knob('baneHire', 1) === 0;
+const offered = (k) => (!ROLES[k].raidOnly || legendZone()) && !legendOff(k); // legends: only at raid camps
 
 // ---------- hazards (telegraphs registered by raid.js) ----------
 // {id, kind, inside(x,z)->bool, until (game secs), tank?:bool (tank-buster: Guardian stays), target?:unit}
@@ -128,6 +130,7 @@ export function hire(role) {
   if (G.Z?.pvp) return { ok: false, reason: 'Companions do not fight in the Warfront' };
   if (!nearMerc()) return { ok: false, reason: 'Talk to a Mercenary Captain (Thornwick or the Cinder Caldera camp)' };
   if (R.raidOnly && !legendZone(s.zone)) return { ok: false, reason: `${R.names[0]} can only be hired at a raid camp (Cinder Caldera, Sunken Colosseum)` };
+  if (legendOff(role)) return { ok: false, reason: `${R.names[0]} is not for hire right now` };
   if (mercs().some((m) => m.role === role)) return { ok: false, reason: `${R.name} already hired` };
   if (mercs().length >= MAX_HIRES) return { ok: false, reason: `Up to ${MAX_HIRES} companions` };
   const cost = hireCost(role);
