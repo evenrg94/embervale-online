@@ -6,6 +6,8 @@ import * as D from '../../js/data.js';
 import { mobStats } from '../../js/items.js';
 import { zoneNav } from './nav.js';
 import { bossAbility } from './bosses.js';
+import { createVyrnax, ARENA as VY_ARENA } from './raid_vyrnax.js';
+import { createBots } from './bots.js';
 
 export const MOB_BASE = 100000; // net ids of monsters (players are 1..)
 const rand = (rnd, a, b) => a + rnd() * (b - a);
@@ -22,18 +24,19 @@ export function createMobs(ctx) {
   function simFor(room, zone = room) {
     let S = sims.get(room);
     if (S) { S.emptySince = 0; return S; }
-    const Z = D.ZONES[zone]; if (!Z || (Z.kind !== 'field' && Z.kind !== 'dungeon')) return null;
+    const Z = D.ZONES[zone]; if (!Z || !(Z.kind === 'field' || Z.kind === 'dungeon' || (Z.kind === 'raid' && zone === 'caldera'))) return null;
     const N = zoneNav(zone);
     S = { room, zone, Z, N, mobs: [], emptySince: 0, t0: nowS(), bossDone: false, bossAt: 0 };
     const add = S.add = (key, lvl, home, o = {}) => {
       const def = D.MONSTERS[key]; if (!def) return null;
       const st = mobStats(def, lvl, Z.kind, !!Z.exp);
-      const M = { id: nextId++, isMob: true, zone: room, navZone: zone, key, def, lvl, st, home, boss: !!def.boss, summoned: !!o.summoned, leash: o.leash, phase: 0, abilT: 5, hp: st.maxHp, maxHp: st.maxHp, x: home.x, z: home.z, yaw: rand(rnd, 0, 6.28),
+      const M = { contrib: new Map(), id: nextId++, isMob: true, zone: room, navZone: zone, key, def, lvl, st, home, boss: !!def.boss, summoned: !!o.summoned, leash: o.leash, phase: 0, abilT: 5, hp: st.maxHp, maxHp: st.maxHp, x: home.x, z: home.z, yaw: rand(rnd, 0, 6.28),
         atkT: rand(rnd, 0.5, 1.5), wanderT: rand(rnd, 1, 5), wander: null, target: 0, threat: new Map(), tags: new Set(), returning: false, dead: false, deadAt: 0, respawnAt: 0,
         respawn: o.respawn, respawnMax: o.respawnMax, stun: 0, root: 0, silence: 0, deb: {}, dots: [], ac: 0, moving: false, enraged: false, eliteT: undefined, seq: 1, pv: 1 };
       if (o.at) { M.x = o.at.x; M.z = o.at.z; } else place(S, M);
       S.mobs.push(M); byId.set(M.id, M); return M;
     };
+    if (Z.kind === 'raid') { S.raid = true; sims.set(room, S); vy.setup(S); log('raid_open', { room }); return S; } // Vyrnax party instance
     if (Z.kind === 'dungeon') {
       // the game's dungeon population: per mob entry one pack of 2-4 + one of 2-3 in its room, away from doorways; respawn 45-60 s
       const doors = []; Z.rooms.forEach(([x, z, r], i) => { for (const j of [i - 1, i + 1]) { const o = Z.rooms[j]; if (!o) continue; const L = Math.hypot(o[0] - x, o[1] - z); doors.push([x + (o[0] - x) / L * r, z + (o[1] - z) / L * r]); } });
@@ -66,6 +69,7 @@ export function createMobs(ctx) {
     if (M) { M.respawn = 0; log('boss_spawn', { room: S.room, k: B.key }); }
   }
   const eligible = (P, key) => !((P.f?.bossTimers?.[key] || 0) > ctx.now());
+  const raidEligible = (P) => !P.isBot && !((P.f?.raidKilledAt || 0) + knobOr('raidRespawnH', 24) * 3600e3 > ctx.now());
   function place(S, M) { // random open spot in the home circle (the game's placeInHome)
     const h = M.home; let bx = h.x, bz = h.z;
     for (let k = 0; k < 24; k++) { const a = rand(rnd, 0, 6.28), d = Math.sqrt(rnd()) * h.r, x = h.x + Math.cos(a) * d, z = h.z + Math.sin(a) * d; if (!S.N || S.N.free(x, z)) { bx = x; bz = z; break; } }
@@ -83,12 +87,14 @@ export function createMobs(ctx) {
       const ps = roomPlayers(room);
       if (!ps.length) { if (!S.emptySince) S.emptySince = t; else if (t - S.emptySince > knobOr(S.Z.kind === 'dungeon' ? 'mpDungeonIdleSecs' : 'mpMobIdleSecs', S.Z.kind === 'dungeon' ? 120 : 300)) { for (const M of S.mobs) byId.delete(M.id); sims.delete(room); log('mobs_sleep', { room }); } continue; }
       if (S.Z.kind === 'dungeon') bossCheck(S, ps, t);
+      if (S.raid) { bots.fill(S, ps); vy.tick(S, dt); bots.tick(S, dt); }
       for (const M of S.mobs) step(S, M, ps, dt, t);
       // summoned adds disappear 3 s after dying
       if (S.mobs.some((M) => M.summoned && M.dead && t - M.deadAt > 3)) { for (const M of S.mobs.filter((x) => x.summoned && x.dead && t - x.deadAt > 3)) { byId.delete(M.id); for (const P of rooms.get(room) || []) if (P.knownM?.delete(M.id)) send(P, { t: 'ml', id: M.id }); } S.mobs = S.mobs.filter((M) => !(M.summoned && M.dead && t - M.deadAt > 3)); }
     }
   }
   function step(S, M, ps, dt, t) {
+    if (M.raidBoss || M.static) { if (M.dead) return; for (const d of M.dots) if (t >= d.next && d.until > t) { d.next += 1; ctx.dotMob(M, d); } M.dots = M.dots.filter((d) => d.until > t); return; } // the raid controller drives the wyrm; pylons stand still
     if (M.dead) {
       if (M.respawnAt && t >= M.respawnAt) { Object.assign(M, { dead: false, hp: M.maxHp, respawnAt: 0, target: 0, returning: false, stun: 0, root: 0, silence: 0, deb: {}, dots: [], enraged: false, eliteT: undefined }); M.threat.clear(); M.tags.clear(); place(S, M); M.seq++; M.pv++; }
       return;
@@ -167,7 +173,9 @@ export function createMobs(ctx) {
   // a player's hit (already computed by the combat engine): threat, tagging, death -> credit
   function damage(M, A, dmg) {
     if (M.dead) return;
+    if (M.immune) return; // Vyrnax while the Ember Pylons shield it
     M.hp -= dmg; M.seq++; M.tags.add(A.id); aggro(M, A, dmg);
+    if (M.raidBoss) M.contrib.set(A.id, (M.contrib.get(A.id) || 0) + dmg);
     if (M.hp <= 0) die(M, A);
   }
   // Credit (MMO tagging rule): every player who damaged the monster, plus their party members within 50 m in the zone.
@@ -179,7 +187,11 @@ export function createMobs(ctx) {
     const S = sims.get(M.zone); if (M.boss && S) S.bossDone = true;
     const credit = new Map();
     for (const id of M.tags) { const P = players.get(id); if (P?.online && P.room === M.zone) credit.set(P.id, 1); }
-    const elig = new Set([...(rooms.get(M.zone) || [])].filter((P) => !M.boss || eligible(P, M.key)).map((P) => P.id));
+    const elig = new Set([...(rooms.get(M.zone) || [])].filter((P) => !M.boss || (M.raidBoss ? raidEligible(P) : eligible(P, M.key))).map((P) => P.id));
+    if (M.raidBoss) { // raid: heroes not locked out (their own raid.killedAt) who were in the fight; loot needs 3 % contribution
+      for (const P of rooms.get(M.zone) || []) if (P.ws && P.f?.ready && elig.has(P.id) && dist(P, M) < 60) { const c = M.contrib.get(P.id) || 0; send(P, { t: 'mk', id: M.id, k: M.key, l: M.lvl, b: 'r', x: +M.x.toFixed(2), z: +M.z.toFixed(2), share: 1, ok: c >= M.maxHp * 0.03 ? 1 : 0, pct: +(100 * c / M.maxHp).toFixed(1), secs: Math.round(sims.get(M.zone)?.R?.t || 0) }); P.f.raidKilledAt = ctx.now(); }
+      M.tags.clear(); M.threat.clear(); log('raid_kill', { room: M.zone }); return;
+    }
     if (M.boss) { // the boss rewards only heroes whose own boss timer allowed it; their timer starts now (server copy + their save via the client)
       for (const id of [...credit.keys()]) if (!elig.has(id)) credit.delete(id);
       const [a, b] = D.BOSS_RESPAWN;
@@ -192,9 +204,13 @@ export function createMobs(ctx) {
     log('mob_kill', { zone: M.zone, k: M.key, n: credit.size });
   }
   // snapshot entries for a viewer: [id, x*10, z*10, yaw*100, hp%, flags(1 moving, 2 dead, 4 enraged), atkCounter, target]
-  const entry = (M) => [M.id, Math.round(M.x * 10), Math.round(M.z * 10), Math.round(M.yaw * 100), Math.max(0, Math.round(M.hp / M.maxHp * 100)), (M.moving ? 1 : 0) | (M.dead ? 2 : 0) | (M.enraged ? 4 : 0), M.ac, M.target || 0];
-  const profile = (M) => ({ id: M.id, k: M.key, l: M.lvl, hx: M.home.x, hz: M.home.z, hr: M.home.r, b: M.boss ? 1 : undefined, s: M.summoned ? 1 : undefined });
+  const entry = (M) => { const e = [M.id, Math.round(M.x * 10), Math.round(M.z * 10), Math.round(M.yaw * 100), Math.max(0, Math.round(M.hp / M.maxHp * 1000) / 10), (M.moving ? 1 : 0) | (M.dead ? 2 : 0) | (M.enraged ? 4 : 0) | (M.flying ? 8 : 0) | (M.immune ? 16 : 0), M.ac, M.target || 0]; return e; };
+  const profile = (M) => ({ id: M.id, k: M.key, l: M.lvl, hx: M.home.x, hz: M.home.z, hr: M.home.r, b: M.boss ? 1 : undefined, s: M.summoned ? 1 : undefined, mh: M.raidBoss || M.raidAdd || M.raidPylon ? M.maxHp : undefined, r: M.raidBoss ? 1 : undefined });
   // what boss mechanics (bosses.js) need from here
+  const vy = createVyrnax({ rnd, nowS, log, knobOr, send, after: (s, fn) => ctx.after(s, fn), units: (S) => [...(rooms.get(S.room) || [])].filter((P) => P.online && P.f?.ready && P.f.mode === 'pve'),
+    hitUnit: (M, u, raw, o) => ctx.mobHitsPlayer(M, u, raw, o) || 0, pctHit: (u, pct, M, by) => ctx.trueHit(u, u.f.maxHp * pct, M, by), knock: (u, from, d) => { ctx.shovePlayer(u, u.x + (u.x - from.x) / (Math.hypot(u.x - from.x, u.z - from.z) || 1) * d, u.z + (u.z - from.z) / (Math.hypot(u.x - from.x, u.z - from.z) || 1) * d); u.f.stun = Math.max(u.f.stun, nowS() + 0.4); },
+    debuff: (u, d) => ctx.debuffPlayer(u, d), spawn: (S, k, lvl, home, o) => S.add(k, lvl, home, o), aggro: (M, u, v) => aggro(M, u, v), killMob: (M) => { M.tags.clear(); die(M, null); } });
+  const bots = createBots({ ...ctx, nowS, rnd, knobOr, vy, arena: VY_ARENA, players, rooms, dist });
   const bctx = { rnd, nowS, send, after: (s, fn) => ctx.after(s, fn), players: (S) => roomPlayers(S.room), hit: (M, P, raw, o) => ctx.mobHitsPlayer(M, P, raw, o), shove: (P, x, z) => ctx.shovePlayer(P, x, z), debuff: (P, d) => ctx.debuffPlayer(P, d), add: (S, k, lvl, home) => { const A = S.add(k, lvl, home, { summoned: true, respawn: 0 }); return A; }, aggro: (M, P) => aggro(M, P, 0), dist };
-  return { tick, simFor, sims, byId, get: (id) => byId.get(id), damage, aggro, entry, profile, inZone: (zone) => sims.get(zone)?.mobs || [], MOB_BASE, deb };
+  return { vy, bots, tick, simFor, sims, byId, get: (id) => byId.get(id), damage, aggro, entry, profile, inZone: (zone) => sims.get(zone)?.mobs || [], MOB_BASE, deb };
 }

@@ -57,9 +57,10 @@ export function createMpServer(opts = {}) {
   // Phase 3a: server monsters in field zones when switched on (server option / env MP_MOBS=1, or game knob mpMobs = 1)
   const mobsOn = () => !!C.mobs || pvpKnob('mpMobs') === 1;
   const pvpKnob = (k) => pvp?.knobs?.[k];
-  const mobKind = (k) => k === 'field' || k === 'dungeon'; // server monsters: shared field zones + per-party dungeon instances
-  const wantsFighter = (P) => P.kind === 'pvp' || (mobKind(P.kind) && mobsOn() && !!P.room && P.room.split('#')[0] === P.zone);
-  const pvp = createPvp({ log, send: (P, m) => send(P, m), players, rooms, supa, now: () => Date.now(), roomKind: (P) => P.kind, wantsFighter, knobs: C.knobs, rnd: C.rnd });
+  // server monsters: shared field zones + per-party dungeon instances + the Vyrnax raid (the Colosseum stays client-side)
+  const mobZone = (P) => P.kind === 'field' || P.kind === 'dungeon' || (P.kind === 'raid' && P.zone === 'caldera');
+  const wantsFighter = (P) => P.kind === 'pvp' || (mobZone(P) && mobsOn() && !!P.room && P.room.split('#')[0] === P.zone);
+  const pvp = createPvp({ log, send: (P, m) => send(P, m), players, rooms, supa, now: () => Date.now(), allocId: () => nextId++, roomKind: (P) => P.kind, wantsFighter, knobs: C.knobs, rnd: C.rnd });
   const loadKnobs = () => supa.on && supa.knobs().then((k) => pvp.setKnobs({ ...k, ...(C.knobs || {}) })).catch(() => {});
   loadKnobs();
   const stats = { started: Date.now(), conns: 0, kicked: 0, msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0, dropped: 0 };
@@ -95,8 +96,7 @@ export function createMpServer(opts = {}) {
   // ---------------- rooms / interest ----------------
   function roomKeyOf(P) {
     if (!P.zone) return null;
-    if (P.kind === 'dungeon') return `${P.zone}#${P.party ? 'p' + P.party : 'u' + P.id}`; // per-party instance
-    if (P.kind === 'raid') return `${P.zone}#u${P.id}`;                                  // raids stay solo/bot for now
+    if (P.kind === 'dungeon' || P.kind === 'raid') return `${P.zone}#${P.party ? 'p' + P.party : 'u' + P.id}`; // per-party instance
     return P.zone;
   }
   function leaveRoom(P) {
@@ -114,7 +114,7 @@ export function createMpServer(opts = {}) {
     leaveRoom(P);
     P.room = k;
     if (k) { if (!rooms.has(k)) rooms.set(k, new Set()); rooms.get(k).add(P); send(P, { t: 'hist', ch: 'z', l: hist.get('z:' + k) || [] }); }
-    if (k && mobKind(P.kind) && mobsOn()) pvp.mobs.simFor(k, P.zone); // wake the zone's monsters / the party's dungeon instance
+    if (k && mobZone(P) && mobsOn()) pvp.mobs.simFor(k, P.zone); // wake the zone's monsters / the party's dungeon instance
     if (k && wantsFighter(P) && !P.f) pvp.enter(P);
     for (const r of new Set([old, k])) if (r && isPvpRoom(r)) wfCount(r);
   }
@@ -177,7 +177,7 @@ export function createMpServer(opts = {}) {
   function partyTick() { for (const Pa of parties.values()) partySend(Pa); }
   function setParty(P, pid) {
     P.party = pid || 0; P.pv++;
-    if (P.kind === 'dungeon') setRoom(P);
+    if (P.kind === 'dungeon' || P.kind === 'raid') setRoom(P);
   }
   function leaveParty(P, why = 'left') {
     const Pa = partyOf(P); if (!Pa) return;
@@ -254,7 +254,7 @@ export function createMpServer(opts = {}) {
     const x = num(m.p?.[0], -2000, 2000), y = num(m.p?.[1], -200, 400), z = num(m.p?.[2], -2000, 2000);
     if (x != null && z != null) { P.x = x; P.y = y ?? 0; P.z = z; }
     P.moveBudget = C.moveBurst; P.seq++;
-    send(P, { t: 'zr', z: P.zone, mobs: mobKind(P.kind) && mobsOn() ? 1 : 0 }); // everything after this belongs to the new room
+    send(P, { t: 'zr', z: P.zone, mobs: mobZone(P) && mobsOn() ? 1 : 0 }); // everything after this belongs to the new room
     setRoom(P, true); // re-entering the same zone (respawn / dungeon reset) refreshes everyone's view too
   }
   function onLook(P, m) {

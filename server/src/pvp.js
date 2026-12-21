@@ -41,8 +41,8 @@ export function createPvp(ctx) {
   // who a hero can hurt: other players in the live Warfront (party = friendly); server monsters in a field zone
   const enemies = (P) => (P.f?.mode === 'pve' ? mobs.inZone(P.room).filter((M) => !M.dead) : roomPeers(P).filter((Q) => alive(Q) && !(P.party && Q.party === P.party)));
   ITEMS_STATE.knobOr = (k, d) => knobOr(k, d); // mobStats' difficulty knobs (hardFrom, expHp...) read the live tuning
-  const mobs = createMobs({ log, send, rooms, players, rnd, now: ctx.now, knobOr: (k, d) => knobOr(k, d), after: (s, fn) => after(s, fn),
-    mobHitsPlayer: (M, P, raw, o) => mobHitsPlayer(M, P, raw, o),
+  const mobs = createMobs({ log, send, rooms, players, rnd, now: ctx.now, allocId: () => ctx.allocId(), knobOr: (k, d) => knobOr(k, d), after: (s, fn) => after(s, fn),
+    mobHitsPlayer: (M, P, raw, o) => mobHitsPlayer(M, P, raw, o), trueHit: (P, a, M, by) => trueHit(P, a, M, by), cast: (P, m) => cast(P, m), statsOf: (row) => statsOf(row), push: (P, f) => push(P, f),
     shovePlayer: (P, x, z) => shove(P, x - P.x, z - P.z, Math.hypot(x - P.x, z - P.z)),
     debuffPlayer: (P, d) => { const F = P.f; if (!F?.ready) return; addBuff(F, d.id, { dr: d.dr || 0, dmg: d.dmg || 0 }, d.secs); send(P, { t: 'deb', ...d }); }, dotMob: (M, d) => { const A = players.get(d.a); if (A?.f?.ready) hit(A, M, null, 0, { dot: d.dps }); else mobs.damage(M, { id: d.a }, Math.round(d.dps)); } });
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -61,10 +61,10 @@ export function createPvp(ctx) {
       if (!row || !row.data) throw new Error('hero not found in the cloud save');
       if (row.user_id !== P.uid) { flag(P, 'hero', 'hero belongs to another account'); throw new Error('not your hero'); }
       if (!P.f || !P.online || !ctx.wantsFighter(P)) return; // left meanwhile
-      const { st, skills, lvl, stock, cls, seq, bossTimers } = statsOf(row);
+      const { st, skills, lvl, stock, cls, seq, bossTimers, raidKilledAt } = statsOf(row);
       if (Math.abs(lvl - P.hero.lv) > 1) flag(P, 'level', `client says Lv${P.hero.lv}, save Lv${lvl}`);
       const hpPct = Math.max(1, Math.min(100, P.hp || 100)) / 100;
-      P.f = { ready: true, mode: P.kind === 'pvp' ? 'pvp' : 'pve', bossTimers, cls, lvl, st, skills, stock, seq, reloadAt: 0, maxHp: st.maxHp, maxMp: st.maxMp, hp: Math.round(st.maxHp * hpPct), mp: st.maxMp,
+      P.f = { ready: true, mode: P.kind === 'pvp' ? 'pvp' : 'pve', bossTimers, raidKilledAt, cls, lvl, st, skills, stock, seq, reloadAt: 0, maxHp: st.maxHp, maxMp: st.maxMp, hp: Math.round(st.maxHp * hpPct), mp: st.maxMp,
         cds: {}, gcd: 0, nextAtk: 0, buffs: [], deb: {}, dots: [], stun: 0, root: 0, silence: 0, dead: false, deadAt: 0, lastCombat: 0, potCd: 0,
         lastAct: nowS(), hitBy: null, match: { b: bracketOf(lvl), honor: 0, kills: 0, deaths: 0, t0: nowS() }, sent: '' };
       push(P, true);
@@ -80,7 +80,7 @@ export function createPvp(ctx) {
     const skills = new Map(skillsFor(s, st).filter((k) => k && k.id && !k.empty && !k.locked && !k.passive).map((k) => [k.id, k]));
     const stock = {}; for (const it of s.bag || []) if (it && it.type === 'cons') stock[it.key] = (stock[it.key] || 0) + (it.qty || 1);
     for (const [k, n] of Object.entries(s.pouch || {})) stock[k] = (stock[k] || 0) + (+n || 0);
-    return { st, skills, stock, lvl: s.level | 0 || row.level || 1, cls: s.cls, seq: `${s.saveSeq ?? ''}:${s.savedAt ?? ''}`, bossTimers: { ...(s.bossTimers || {}) } };
+    return { st, skills, stock, raidKilledAt: s.raid?.killedAt || 0, lvl: s.level | 0 || row.level || 1, cls: s.cls, seq: `${s.saveSeq ?? ''}:${s.savedAt ?? ''}`, bossTimers: { ...(s.bossTimers || {}) } };
   }
   // gear / skills / points changed inside the Warfront: re-read the CLOUD save (the client never sends stats) and swap
   // in the new stats, keeping HP/MP %, cooldowns, buffs and the running match. At most once per 4 s.
@@ -160,12 +160,22 @@ export function createPvp(ctx) {
   function mobHitsPlayer(M, P, raw, o = {}) {
     const F = P.f; if (!F?.ready || F.dead) return;
     const r = CB.heroMitigate(raw, { st: F.st, eva: bsum(F, 'eva'), dodge: bsum(F, 'dodge'), dr: bsum(F, 'dr') }, { aim: M.st.aim ?? mobAim(M.lvl), lvl: M.lvl, pierce: 0, weaken: mobs.deb(M, 'weaken'), pvp: false }, o, knobOr, rnd);
-    if (r.dodge) { send(P, { t: 'mh', m: M.id, v: P.id, d: 0, x: 1 }); return; }
+    if (r.dodge) { send(P, { t: 'mh', m: M.id, v: P.id, d: 0, x: 1 }); return 0; }
     const ab = CB.absorb(r.dmg, F.buffs, bsum(F, 'manaShield'), F);
     F.hp -= ab.dmg; F.lastCombat = nowS();
     const hpPct = Math.max(0, Math.round(F.hp / F.maxHp * 100)); P.hp = hpPct; P.seq++;
     for (const W of [...(rooms.get(P.room) || [])].filter((V) => V.online && dist(V, P) < 70)) send(W, { t: 'mh', m: M.id, v: P.id, d: ab.dmg, ab: ab.absorbed || undefined, b: r.block ? 1 : undefined, s: o.sure ? 1 : undefined, h: hpPct });
     if (F.hp <= 0) kill(P, null, 'pve', M.def.name); else push(P);
+    return ab.dmg;
+  }
+  // true damage (raid lava / Heart of Embers / Cataclysm: % of max HP, no mitigation)
+  function trueHit(P, amount, M, by) {
+    const F = P.f; if (!F?.ready || F.dead) return 0;
+    const d = Math.max(1, Math.round(amount)); F.hp -= d; F.lastCombat = nowS();
+    P.hp = Math.max(0, Math.round(F.hp / F.maxHp * 100)); P.seq++;
+    for (const W of [...(rooms.get(P.room) || [])].filter((V) => V.online && dist(V, P) < 70)) send(W, { t: 'mh', m: M?.id || 0, v: P.id, d, s: 1, h: P.hp, by });
+    if (F.hp <= 0) kill(P, null, 'pve', M?.def?.name || 'the lava'); else push(P);
+    return d;
   }
   function hit(A, V, sk, mult, opts = {}) {
     if (V.isMob) return hitMob(A, V, sk, mult, opts);
