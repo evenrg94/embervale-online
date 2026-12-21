@@ -172,7 +172,7 @@ function handle(m) {
     case 'pk': return G.mpPvpKill?.(m);
     case 'wf': wfN = m.n; G.mpWarfrontHumans?.(m.n); return;
     case 'kb': if (G.p && pvpActive()) { const [x, z] = m.p; G.p.pos.set(x, I.groundY(x, z), z); if (prevPos) prevPos.set(x, G.p.pos.y, z); } return; // knock-back / pull by the server
-    case 'rs': if (m.same && statTry < 2) { statTry++; statT = -4; } return; // save not in the cloud yet: ask again shortly
+    case 'rs': if (m.same && statTry < 3) { statTry++; statT = Date.now() + 4000; } return; // save not in the cloud yet: ask again shortly
     case 'nope': if (m.why === 'los') G.toast?.('No line of sight'); else if (m.why === 'range') G.toast?.('Out of range'); else if (m.why === 'no potions') G.toast?.('No potions left'); return;
     case 'hon': if (m.r?.ok) G.log?.(`🏆 Warfront: +${m.r.awarded} honor on the leaderboard (bracket ${m.b})`); return;
     case 'kick': noRetry = m.r || 'kick'; if (m.r === 'session') G.toast?.('You are playing online on another device.'); if (m.r === 'admin') G.toast?.('You were disconnected by a moderator.'); return;
@@ -312,7 +312,7 @@ export function tick(dt, t) {
   }
   updateRemotes(dt, t);
   if (pvp || G.ents.some((e) => e.kind === 'rplayer')) syncPvpEnts();
-  if (pvpActive()) statWatch(dt);
+  if (pvpActive()) statWatch();
   if (follow) followTick();
 }
 export function onZone() { // G.loadZone finished (new zone or respawn): remotes of the old zone are gone
@@ -383,11 +383,11 @@ function syncPvpEnts() {
   }
 }
 // gear, points or skills changed inside the live Warfront: once the cloud save has it, the server re-reads it ('rs')
-function statWatch(dt) {
+function statWatch() { // real time (game time can be scaled / clamped)
   const s = G.s, sig = JSON.stringify([s.level, s.promo, s.alloc, s.skills, s.hotbar, Object.values(s.equip || {}).map((it) => (it ? it.uid + ':' + (it.plus || 0) : 0))]);
   if (!statSig) statSig = sig;
-  if (sig !== statSig) { statSig = sig; statT = 0; statTry = 0; statT = 0.001; }
-  if (statT > 0 || statT < 0) { statT += dt; if (statT >= 3) { statT = 0; send({ t: 'rs' }); } }
+  if (sig !== statSig) { statSig = sig; statTry = 0; statT = Date.now() + 3000; }
+  if (statT && Date.now() >= statT) { statT = 0; send({ t: 'rs' }); stats.rs = (stats.rs || 0) + 1; }
 }
 function dropEnt(R) { const e = R.ent; if (!e) return; e.dead = true; G.ents = G.ents.filter((x) => x !== e); if (G.target === e) G.target = null; if (G.softTarget === e) G.softTarget = null; R.ent = null; R.plateDirty = true; }
 export const ents = () => { const a = []; for (const R of remotes.values()) if (R.visible && R.mesh && !R.ent) a.push(R); return a; }; // for nameplate declutter
@@ -423,7 +423,7 @@ export const api = {
   heroLook: () => I?.heroLook, snapshot: (look, mode, w, h) => I?.snapshot?.(look, mode, w, h),
   reconnectNow() { if (ws) { try { ws.close(); } catch {} } else connectSoon(0); },
   _ws: () => ws, // tests
-  get pvp() { return pvp; }, get warfrontHumans() { return wfN; }, pvpActive,
+  get pvp() { return pvp; }, statDbg: () => ({ sig: statSig.length, statT, statTry }), get warfrontHumans() { return wfN; }, pvpActive,
   bandwidth() { const s = (performance.now() - (stats.t0 || performance.now())) / 1000 || 1; return { inBps: Math.round(stats.bytesIn / s), outBps: Math.round(stats.bytesOut / s), secs: Math.round(s) }; },
 };
 if (typeof window !== 'undefined') window.__MP = api;
