@@ -15,7 +15,8 @@ import * as W from './world.js';
 import * as UI from './ui.js';
 import { Net } from './net.js';
 import * as AUTH from './auth.js';
-import * as MP from './mp.js'; // live multiplayer (off unless a server is configured: docs/multiplayer.md)
+import * as MP from './mp.js';
+import * as CB from './combat.js'; // combat formulas shared with the multiplayer server (live PvP) // live multiplayer (off unless a server is configured: docs/multiplayer.md)
 import { itemIconHtml } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1318,12 +1319,10 @@ function hurtEnemy(e, amount, o = {}) {
   else if (e.boss && !o.dot) burst(e.pos, e.def.glow || 0xffffff, 3, 3, 2);
 }
 function rollDmg(base, mult = 1, forceCrit) {
-  const st = G.st;
-  let d = base * mult * rand(0.9, 1.1) * (1 + st.dmgPct / 100 + buffSum('dmg'));
-  let crit = forceCrit || Math.random() * 100 < st.crit + buffSum('crit');
-  if (buffSum('nextCrit') > 0) { crit = true; G.buffs.forEach((b) => { if (b.nextCrit) b.nextCrit = 0; }); }
-  if (crit) d *= (st.critDmg + buffSum('critDmg')) / 100;
-  return { d, crit };
+  const nextCrit = buffSum('nextCrit');
+  const r = CB.rollDamage(G.st, base, mult, { dmg: buffSum('dmg'), crit: buffSum('crit'), critDmg: buffSum('critDmg'), nextCrit }, Math.random, forceCrit);
+  if (nextCrit > 0) G.buffs.forEach((b) => { if (b.nextCrit) b.nextCrit = 0; });
+  return r;
 }
 // Skill hit on one enemy: hit roll (skills get +10% aim), damage, then effects. Returns true if it landed.
 function skillHit(e, sk, pow, mult = sk.mult) {
@@ -1337,33 +1336,23 @@ function skillHit(e, sk, pow, mult = sk.mult) {
 }
 G.hurtEnemy = (e, amount, o) => hurtEnemy(e, amount, o); // tests/debug
 // Resist curve: res / (res + resK x attacker level), capped at resCap (admin Gear tab gt_resK / gt_resCap)
-const resistRed = (res, lv) => Math.min(D.GEAR_TUNE.resCap, res / (res + D.GEAR_TUNE.resK * Math.max(1, lv)));
+const resistRed = CB.resistRed;
 G.resistRed = resistRed;
 function hurtPlayer(raw, src, o = {}) {
   const p = G.p; if (p.dead || G.Z.safe) return;
   p.lastCombat = now();
-  if (!o.sure) {
-    const aim = src?.st?.aim ?? mobAim(src?.lvl || G.s.level);
-    if (Math.random() > hitChance(aim, G.st.eva + buffSum('eva')) || Math.random() < buffSum('dodge')) { floater(p.pos, 'Dodge', 'miss'); return; }
-  }
-  if (!o.sure && G.st.block && Math.random() * 100 < G.st.block) { raw *= 0.5; floater(p.pos, 'Block', 'miss'); }
-  const lv = src?.lvl || G.s.level;
-  if (src && src.debuffs) raw *= 1 - debuffVal(src, 'weaken');
+  if (MP.pvpHpAuthority()) { MP.pveHurt(raw, src, o); return; } // MP HOOK: live Warfront: the server owns this hero's HP (it applies the same formulas)
+  // hit/dodge/block, armor or magic+resist, damage reduction: js/combat.js (the multiplayer server uses the same code)
   // physical: armor. magic (caster monsters, monster/boss skills & telegraphs, rival skills): part of armor + Resist (accessories)
-  const pvp = src?.kind === 'rival' && !src.mirror; // PvP: armor counts less (the Mirror uses the normal PvE armor curve), damage multiplier (v0.15)
-  const pdef = G.st.def * (1 - Math.min(90, src?.st?.pierce || 0) / 100); // crossbow rivals / the Mirror pierce armor
-  const armorRed = pdef / (pdef + 40 + (pvp ? knobOr('pvpArmorK', 20) : 14) * lv);
-  if (pvp) raw *= knobOr('pvpDmgMult', 1);
-  const mit = o.magic ? (1 - armorRed * D.GEAR_TUNE.magicArmor) * (1 - resistRed(G.st.res || 0, lv)) : 1 - armorRed;
-  let dmg = raw * mit * (1 - G.st.dr / 100) * (1 - Math.min(0.7, buffSum('dr')));
-  dmg = Math.max(1, Math.round(dmg * rand(0.9, 1.1)));
-  // absorb shields (Divine Aegis, Blessed Barrier, Frost Armor, Unbreakable)
-  for (const sh of G.buffs) {
-    if (!(sh.shield > 0) || dmg <= 0) continue;
-    const a = Math.min(sh.shield, dmg); sh.shield -= a; dmg -= a; if (a) floater(p.pos, `(${a})`, 'mp'); if (sh.shield <= 0) sh.until = 0;
-  }
-  const ms = buffSum('manaShield');
-  if (ms && dmg > 0) { const toMp = Math.min(p.mp, Math.round(dmg * ms)); p.mp -= toMp; dmg -= toMp; }
+  // PvP (rivals): armor counts less (the Mirror uses the normal PvE armor curve), damage multiplier (v0.15); crossbow rivals / the Mirror pierce armor
+  const r = CB.heroMitigate(raw, { st: G.st, eva: buffSum('eva'), dodge: buffSum('dodge'), dr: buffSum('dr') },
+    { aim: src?.st?.aim ?? mobAim(src?.lvl || G.s.level), lvl: src?.lvl || G.s.level, pierce: src?.st?.pierce || 0, weaken: src && src.debuffs ? debuffVal(src, 'weaken') : 0, pvp: src?.kind === 'rival' && !src.mirror }, o, knobOr);
+  if (r.dodge) { floater(p.pos, 'Dodge', 'miss'); return; }
+  if (r.block) floater(p.pos, 'Block', 'miss');
+  // absorb shields (Divine Aegis, Blessed Barrier, Frost Armor, Unbreakable), then mana shield
+  const ab = CB.absorb(r.dmg, G.buffs, buffSum('manaShield'), p);
+  if (ab.absorbed) floater(p.pos, `(${ab.absorbed})`, 'mp');
+  let dmg = ab.dmg;
   if (dmg <= 0) return;
   p.hp -= dmg; p.hitT = now(); if (G.mount && dmg > p.maxHp * 0.08) G.dismount();
   MECH.onHurt(dmg, src, o);

@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "MP_DEV_AUTH=1 node src/index.js",
-    "test": "node --test --test-timeout=60000 test/*.test.mjs",
+    "test": "node --test --test-timeout=60000 --test-concurrency=1 test/*.test.mjs",
     "load": "node test/load.mjs"
   },
   "dependencies": {

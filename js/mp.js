@@ -314,6 +314,9 @@ export function onKill(e) {
   const b = e.boss ? 'b' : e.def?.champion ? 'c' : e.def?.elite ? 'e' : G.Z?.kind === 'dungeon' ? 'd' : 'n';
   send({ t: 'kill', k: e.key, l: e.lvl | 0, b, x: r2(e.pos.x), z: r2(e.pos.z) });
 }
+// ---- live PvP (Warfront) hooks; inactive unless connected, in the Warfront, with server-loaded stats
+export const pvpHpAuthority = () => false;
+export function pveHurt() {}
 export const ents = () => { const a = []; for (const R of remotes.values()) if (R.visible && R.mesh) a.push(R); return a; }; // for nameplate declutter
 export const pickList = () => { const a = []; for (const R of remotes.values()) if (R.visible && R.proxy) a.push(R.proxy); return a; };
 export function select(R) { UI.playerMenu(R, api); }

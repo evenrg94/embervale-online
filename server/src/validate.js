@@ -66,6 +66,6 @@ export class Bucket {
 }
 // per-connection limits (messages per second, burst)
 export const LIMITS = {
-  all: [40, 80], st: [15, 25], chat: [1, 5], world: [0.25, 2], party: [3, 8], kill: [4, 10], look: [0.5, 5], zone: [1, 4], ping: [2, 5],
+  all: [40, 80], st: [15, 25], chat: [1, 5], world: [0.25, 2], party: [3, 8], kill: [4, 10], look: [0.5, 5], zone: [1, 4], ping: [2, 5], cast: [8, 14], pot: [2, 4], pve: [12, 20], rsp: [1, 3], tk: [0.2, 3],
 };
 export const makeBuckets = () => Object.fromEntries(Object.entries(LIMITS).map(([k, [r, b]]) => [k, new Bucket(r, b)]));

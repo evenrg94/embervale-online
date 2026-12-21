@@ -1,0 +1,275 @@
+// Live PvP in the Warfront (Phase 2): one shared open-PvP room for all levels. The server is authoritative for every
+// hit between players: clients send intents (skill id + target + facing), the server checks the skill is on the hero's
+// bar (from the cloud save), cooldown / global cooldown / mana / silence / stun, range (with latency tolerance), picks the
+// victims from its own positions, rolls hit / crit / block / dodge, applies armor, resist, pierce, damage reduction,
+// shields, CC, damage-over-time and potions, decides deaths and honor. Formulas: js/items.js + js/combat.js (the very
+// same modules the game runs). Saves are read-only here; honor goes through the existing submit_honor RPC.
+import * as D from '../../js/data.js';
+import { computeStats, skillsFor } from '../../js/items.js';
+import * as CB from '../../js/combat.js';
+
+const MAGIC = (cls, sk) => (sk ? cls === 'mage' || cls === 'cleric' : cls === 'mage');
+const BUFF_KEYS = ['dmg', 'crit', 'critDmg', 'dr', 'eva', 'aim', 'dodge', 'regen', 'manaShield', 'nextCrit'];
+export const RANGE_TOL = 3;          // m: latency + interpolation slack on range checks
+export const CD_TOL = 0.15;          // s: cooldown slack (network jitter)
+const bracketOf = (lv) => (D.PVP_BRACKETS.find((b) => (+lv || 1) <= b.max) || D.PVP_BRACKETS[D.PVP_BRACKETS.length - 1]).id;
+
+export function createPvp(ctx) {
+  const { log, send, players, rooms, supa } = ctx;
+  let knobs = ctx.knobs || {};
+  const knobOr = (k, d) => { const v = knobs[k]; return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d; };
+  const rnd = ctx.rnd || Math.random;
+  const nowS = () => ctx.now() / 1000;
+  const timers = []; // {at (s), fn}
+  const after = (s, fn) => timers.push({ at: nowS() + s, fn });
+  const flags = [];  // anti-cheat log (admin)
+  const honorLog = []; // honor submissions (admin / tests)
+  function flag(P, kind, detail) {
+    const f = { t: new Date(ctx.now()).toISOString(), id: P.id, name: P.hero?.name, kind, detail: String(detail).slice(0, 120) };
+    flags.push(f); if (flags.length > 300) flags.shift();
+    P.flagN = (P.flagN || 0) + 1;
+    if (P.flagN % 20 === 1) log('flag', { id: P.id, u: P.uidh, kind, detail: f.detail });
+  }
+
+  // ---------------------------------------------------------------- fighters
+  const roomPeers = (P) => [...(rooms.get(P.room) || [])].filter((Q) => Q !== P && Q.f?.ready && Q.online);
+  const alive = (Q) => Q.f && Q.f.ready && !Q.f.dead;
+  const enemies = (P) => roomPeers(P).filter((Q) => alive(Q) && !(P.party && Q.party === P.party)); // party = friendly
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  const bsum = (F, k) => F.buffs.reduce((n, b) => n + (b.until > nowS() ? b[k] || 0 : 0), 0);
+  const deb = (F, k) => (F.deb[k] && F.deb[k].until > nowS() ? F.deb[k].pct : 0);
+
+  async function enter(P) {
+    if (P.f && P.f.loading) return;
+    P.f = { ready: false, loading: true };
+    const t0 = ctx.now();
+    try {
+      if (!P.hero?.id) throw new Error('no hero id');
+      const row = await supa.loadHero(P.hero.id, P.tk);
+      if (!row || !row.data) throw new Error('hero not found in the cloud save');
+      if (row.user_id !== P.uid) { flag(P, 'hero', 'hero belongs to another account'); throw new Error('not your hero'); }
+      if (!P.f || !P.online || ctx.roomKind(P) !== 'pvp') return; // left meanwhile
+      const s = row.data, st = computeStats(s);
+      const skills = new Map(skillsFor(s, st).filter((k) => k && k.id && !k.empty && !k.locked && !k.passive).map((k) => [k.id, k]));
+      const lvl = s.level | 0 || row.level || 1;
+      if (Math.abs(lvl - P.hero.lv) > 1) flag(P, 'level', `client says Lv${P.hero.lv}, save Lv${lvl}`);
+      const stock = {}; for (const it of s.bag || []) if (it && it.type === 'cons') stock[it.key] = (stock[it.key] || 0) + (it.qty || 1);
+      for (const [k, n] of Object.entries(s.pouch || {})) stock[k] = (stock[k] || 0) + (+n || 0);
+      const hpPct = Math.max(1, Math.min(100, P.hp || 100)) / 100;
+      P.f = { ready: true, cls: s.cls, lvl, st, skills, stock, maxHp: st.maxHp, maxMp: st.maxMp, hp: Math.round(st.maxHp * hpPct), mp: st.maxMp,
+        cds: {}, gcd: 0, nextAtk: 0, buffs: [], deb: {}, dots: [], stun: 0, root: 0, silence: 0, dead: false, deadAt: 0, lastCombat: 0, potCd: 0,
+        lastAct: nowS(), hitBy: null, match: { b: bracketOf(lvl), honor: 0, kills: 0, deaths: 0, t0: nowS() }, sent: '' };
+      push(P, true);
+      log('pvp_enter', { id: P.id, u: P.uidh, lvl, ms: ctx.now() - t0 });
+    } catch (e) {
+      if (P.f) P.f = { ready: false, err: String(e.message || e).slice(0, 80) };
+      send(P, { t: 'pvp', on: 0, why: 'Live PvP needs your hero saved to your account (online). Fighting simulated rivals only.' });
+      log('pvp_nostats', { id: P.id, u: P.uidh, why: String(e.message || e).slice(0, 60) });
+    }
+  }
+  function leave(P, why) {
+    const F = P.f; if (!F) return;
+    if (F.ready && !F.dead) {
+      // leaver rule: leaving (zone change / disconnect) within 10 s of being hit by a player counts as a death to that player
+      if (F.hitBy && nowS() - F.hitBy.t < 10) { const K = players.get(F.hitBy.id); if (K?.f?.ready && K.room === P.room) kill(P, K, 'fled'); }
+    }
+    if (P.f?.ready) endMatch(P, why);
+    P.f = null;
+    send(P, { t: 'pvp', on: 0 });
+  }
+  // own HP / MP / CC to the owner (when changed) — the client's hero shows exactly this in the Warfront
+  function push(P, first) {
+    const F = P.f; if (!F?.ready) return;
+    const t = nowS();
+    const o = { t: first ? 'pvp' : 'me', on: 1, hp: Math.max(0, Math.round(F.hp)), mhp: F.maxHp, mp: Math.round(F.mp), mmp: F.maxMp, dead: F.dead ? 1 : 0,
+      st: F.stun > t ? +(F.stun - t).toFixed(2) : 0, rt: F.root > t ? +(F.root - t).toFixed(2) : 0, si: F.silence > t ? +(F.silence - t).toFixed(2) : 0, sl: deb(F, 'slow'),
+      sh: Math.round(bsum(F, 'shield')) };
+    const sig = `${o.hp}|${o.mp}|${o.dead}|${o.st > 0}|${o.rt > 0}|${o.si > 0}|${o.sl}|${o.sh}`;
+    if (!first && sig === F.sent) return; F.sent = sig;
+    send(P, o);
+  }
+
+  // ---------------------------------------------------------------- hits
+  function viewers(P) { return [...(rooms.get(P.room) || [])].filter((V) => V.online && (V === P || dist(V, P) < 70)); }
+  function hit(A, V, sk, mult, opts = {}) {
+    const FA = A.f, FV = V.f; if (!alive(V) || !FA?.ready || FA.dead && !opts.dot) return false;
+    const t = nowS();
+    let m = mult;
+    if (sk && sk.execute && FV.hp < FV.maxHp * 0.3) m *= 1 + sk.execute;
+    let dmg = 0, crit = false, res;
+    if (opts.dot) { dmg = Math.max(1, Math.round(opts.dot)); res = { dmg }; }
+    else {
+      if (!(m > 0)) { applyFx(A, V, sk); return true; }
+      const pow = sk ? FA.st.spell : FA.st.atk;
+      const nc = bsum(FA, 'nextCrit');
+      const r = CB.rollDamage(FA.st, pow, m, { dmg: bsum(FA, 'dmg'), crit: bsum(FA, 'crit'), critDmg: bsum(FA, 'critDmg'), nextCrit: nc }, rnd);
+      if (nc > 0) FA.buffs.forEach((b) => { if (b.nextCrit) b.nextCrit = 0; });
+      crit = r.crit;
+      const aim = (sk ? FA.st.aim * 1.1 : FA.st.aim) + bsum(FA, 'aim');
+      res = CB.heroMitigate(r.d, { st: FV.st, eva: bsum(FV, 'eva'), dodge: bsum(FV, 'dodge'), dr: bsum(FV, 'dr') },
+        { aim, lvl: FA.lvl, pierce: FA.st.pierce || 0, weaken: deb(FA, 'weaken'), brk: deb(FV, 'brk'), pvp: true }, { magic: MAGIC(FA.cls, sk), sure: !!sk?.sure }, knobOr, rnd);
+      if (res.dodge) { for (const W of viewers(V)) send(W, { t: 'hit', a: A.id, v: V.id, d: 0, m: 1, sk: sk?.id || null }); FA.lastCombat = FV.lastCombat = t; return false; }
+      dmg = res.dmg;
+    }
+    const ab = CB.absorb(dmg, FV.buffs, bsum(FV, 'manaShield'), FV);
+    FV.hp -= ab.dmg; FV.lastCombat = FA.lastCombat = t; FV.hitBy = { id: A.id, t };
+    const hpPct = Math.max(0, Math.round(FV.hp / FV.maxHp * 100)); V.hp = hpPct; V.seq++;
+    for (const W of viewers(V)) send(W, { t: 'hit', a: A.id, v: V.id, d: ab.dmg, ab: ab.absorbed || undefined, c: crit ? 1 : undefined, b: res?.block ? 1 : undefined, dot: opts.dot ? 1 : undefined, sk: sk?.id || null, h: hpPct });
+    if (FV.hp <= 0) { kill(V, A, 'pvp'); return true; }
+    if (!opts.dot) applyFx(A, V, sk);
+    push(V);
+    return true;
+  }
+  function applyFx(A, V, sk) {
+    if (!sk || !alive(V)) return;
+    const FV = V.f, FA = A.f, t = nowS();
+    if (sk.stun) FV.stun = Math.max(FV.stun, t + sk.stun);
+    if (sk.root) FV.root = Math.max(FV.root, t + sk.root);
+    if (sk.silence) FV.silence = Math.max(FV.silence, t + sk.silence);
+    for (const [k, durK, def] of [['slow', 'slowDur', 4], ['weaken', 'weakDur', 8], ['brk', 'brkDur', 8]]) if (sk[k]) FV.deb[k] = { pct: sk[k], until: t + (sk[durK] || def) };
+    if (sk.dot) FV.dots.push({ a: A.id, dps: CB.dotDps(FA.st.spell, sk, FA.st, bsum(FA, 'dmg')), until: t + (sk.dotDur || 5) + 0.05, next: t + 1 });
+    push(V);
+  }
+  function kill(V, A, how) {
+    const FV = V.f, FA = A?.f; if (!FV?.ready || FV.dead) return;
+    FV.dead = true; FV.deadAt = nowS(); FV.hp = 0; FV.dots = []; FV.match.deaths++;
+    V.hp = 0; V.anim = 5; V.seq++;
+    send(V, { t: 'died', by: A ? A.hero.name : null, bi: A ? A.id : 0 });
+    push(V);
+    endMatch(V, 'death');
+    if (A && FA?.ready && A !== V) {
+      const afk = nowS() - FV.lastAct > knobOr('pvpAfkSecs', 180);
+      const honor = afk ? 0 : CB.killHonor(FA.lvl, FV.lvl, knobOr, rnd);
+      FA.match.kills++; FA.match.honor += honor;
+      send(A, { t: 'pk', v: V.id, n: V.hero.name, l: FV.lvl, c: FV.cls, honor, how, afk: afk ? 1 : undefined });
+      for (const W of rooms.get(V.room) || []) send(W, { t: 'c', ch: 's', m: `⚔️ ${A.hero.name} defeated ${V.hero.name}${how === 'fled' ? ' (fled the fight)' : ''}`, ts: ctx.now() });
+      log('pvp_kill', { a: A.id, v: V.id, honor, how });
+      if (FA.match.honor >= D.HONOR_MATCH.maxHonor || nowS() - FA.match.t0 >= D.HONOR_MATCH.maxSecs) { endMatch(A, 'full'); FA.match = { b: bracketOf(FA.lvl), honor: 0, kills: 0, deaths: 0, t0: nowS() }; }
+    } else log('pvp_death', { v: V.id, how });
+  }
+  // a Warfront "match" for the leaderboard (same rules as the game: ends on leaving, death, 10 min or 150 honor):
+  // live-kill honor is submitted by the server through the existing submit_honor RPC, as the player, into the bracket
+  // of the hero's own level.
+  function endMatch(P, why) {
+    const F = P.f; if (!F?.ready) return;
+    const M = F.match; F.match = { b: bracketOf(F.lvl), honor: 0, kills: 0, deaths: 0, t0: nowS() };
+    const amount = Math.min(D.HONOR_MATCH.maxHonor, M.honor);
+    if (amount <= 0) return;
+    const rec = { t: new Date(ctx.now()).toISOString(), id: P.id, name: P.hero.name, char: P.hero.id, bracket: M.b, amount, kills: M.kills, deaths: M.deaths, why, result: 'pending' };
+    honorLog.push(rec); if (honorLog.length > 200) honorLog.shift();
+    if (!supa.on || !P.tk) { rec.result = 'skipped (no Supabase)'; return; }
+    supa.submitHonor(P.tk, { char: P.hero.id, bracket: M.b, amount, session: P.sid, match: { live: true, kills: M.kills, deaths: M.deaths, won: M.kills > M.deaths, secs: Math.round(nowS() - M.t0) } })
+      .then((r) => { rec.result = r?.ok ? `ok +${r.awarded}` : `refused: ${r?.error || '?'}`; if (r && !r.ok && r.error === 'rate') after(61, () => { if (P.f?.ready) { P.f.match.honor += amount; } }); send(P, { t: 'hon', r: r || null, amount, b: M.b }); })
+      .catch((e) => { rec.result = 'error: ' + String(e.message || e).slice(0, 60); });
+  }
+
+  // ---------------------------------------------------------------- intents
+  const TARGETED = ['single', 'aoeTarget', 'chain'];
+  function cast(P, m) {
+    const F = P.f; if (!F?.ready) return;
+    const t = nowS();
+    if ('d' in m || 'dmg' in m || 'hp' in m) flag(P, 'forged', 'client sent damage/hp in a cast (ignored)');
+    if (F.dead) return;
+    if (F.stun > t) return reject(P, m, 'stunned');
+    F.lastAct = t;
+    const skId = typeof m.sk === 'string' ? m.sk : null;
+    const sk = skId ? F.skills.get(skId) : null;
+    if (skId && !sk) { flag(P, 'skill', `${skId} not on this hero's bar`); return reject(P, m, 'skill'); }
+    const T = m.tg ? players.get(+m.tg) : null;
+    if (T && (T === P || T.room !== P.room || !alive(T))) return reject(P, m, 'target');
+    if (T && P.party && T.party === P.party) return reject(P, m, 'friendly');
+    const yaw = typeof m.r === 'number' && Number.isFinite(m.r) ? m.r : 0;
+    if (!sk) { // basic attack
+      if (!T) return reject(P, m, 'target');
+      if (t < F.nextAtk - CD_TOL) { F.atkSpam = (F.atkSpam || 0) + 1; if (F.atkSpam % 5 === 1) flag(P, 'attack-speed', `attack ${((F.nextAtk - t) * 1000) | 0} ms early`); return reject(P, m, 'cooldown'); }
+      const range = F.st.range || 3;
+      if (dist(P, T) > range + RANGE_TOL) { flag(P, 'range', `basic at ${dist(P, T).toFixed(1)} m (max ${range})`); return reject(P, m, 'range'); }
+      F.nextAtk = t + (F.st.atkSpd || 1);
+      const travel = range > 5 ? dist(P, T) / 32 : 0.18;
+      after(travel, () => { if (alive(P) && alive(T) && T.room === P.room) hit(P, T, null, 1); });
+      return;
+    }
+    if (F.silence > t) return reject(P, m, 'silenced');
+    if ((F.cds[sk.id] || 0) > t + CD_TOL) { flag(P, 'cooldown', `${sk.id} ${((F.cds[sk.id] - t) * 1000) | 0} ms early`); return reject(P, m, 'cooldown'); }
+    if (F.gcd > t + CD_TOL) return reject(P, m, 'gcd');
+    if (F.mp + 0.5 < (sk.mp || 0)) { flag(P, 'mana', `${sk.id} needs ${sk.mp} MP, has ${F.mp | 0}`); return reject(P, m, 'mana'); }
+    const needsT = TARGETED.includes(sk.kind) || (sk.kind === 'dash' && sk.toTarget);
+    if (needsT && !T && sk.kind !== 'dash') return reject(P, m, 'target');
+    if (T && needsT && dist(P, T) > (sk.range || 3) + RANGE_TOL) { flag(P, 'range', `${sk.id} at ${dist(P, T).toFixed(1)} m (max ${sk.range})`); return reject(P, m, 'range'); }
+    F.mp -= sk.mp || 0; F.cds[sk.id] = t + (sk.cd || 0); F.gcd = t + 0.55 * (F.st.castMul || 1);
+    const fwd = { x: Math.sin(yaw), z: Math.cos(yaw) };
+    const ticks = sk.ticks || 1, pow = F.st.spell;
+    switch (sk.kind) {
+      case 'single': for (let k = 0; k < ticks; k++) after(k * 0.18 + (F.st.range > 5 ? dist(P, T) / 34 : 0.15), () => { if (alive(T) && T.room === P.room) hit(P, T, sk, sk.mult); }); break;
+      case 'cone': for (let k = 0; k < ticks; k++) after(k * 0.3 + 0.15, () => { let n = 0; for (const Q of enemies(P)) { const d = dist(P, Q); if (d > sk.range + 1 + 0.5) continue; const L = d || 1, dot = ((Q.x - P.x) * fwd.x + (Q.z - P.z) * fwd.z) / L; if ((dot > 0.45 || d < 1.5) && n++ < (sk.maxTargets || 99)) hit(P, Q, sk, sk.mult); } }); break;
+      case 'aoeSelf': for (let k = 0; k < ticks; k++) after(k * 0.35, () => { for (const Q of enemies(P)) if (dist(P, Q) < sk.radius + 0.5 + 0.5) hit(P, Q, sk, sk.mult); }); break;
+      case 'aoeTarget': { const c = { x: T.x, z: T.z }; for (let k = 0; k < ticks; k++) after((sk.delay || 0.2) + k * 0.4, () => { for (const Q of enemies(P)) if (dist(c, Q) < sk.radius + 0.5 + 0.5) hit(P, Q, sk, sk.mult); }); break; }
+      case 'line': { const a = { x: P.x, z: P.z }, b = { x: P.x + fwd.x * sk.length, z: P.z + fwd.z * sk.length }; for (const Q of enemies(P)) { if (segDist(Q, a, b) < sk.width / 2 + 0.6 + 0.5 && ((Q.x - a.x) * fwd.x + (Q.z - a.z) * fwd.z) > -0.5) after(dist(a, Q) / 40, () => hit(P, Q, sk, sk.mult)); } break; }
+      case 'chain': { let cur = T, mm = sk.mult; const seen = new Set(); for (let j = 0; j <= sk.jumps && cur; j++) { const Q = cur, mx = mm; after(j * 0.1, () => hit(P, Q, sk, mx)); seen.add(cur); mm *= 0.85; const from = cur; cur = enemies(P).filter((x) => !seen.has(x) && dist(x, from) < 9).sort((x, y) => dist(x, from) - dist(y, from))[0]; } break; }
+      case 'dash': if (sk.buff) addBuff(F, sk.id, sk.buff, sk.dur || 8); if (sk.mult) after(0.26, () => { for (const Q of enemies(P)) if (dist(P, Q) < (sk.radius || 3) + 0.5 + 1) hit(P, Q, sk, sk.mult); }); break;
+      case 'heal': { const h = CB.healAmount(sk, F.st, F.maxHp); if (h > 0) F.hp = Math.min(F.maxHp, F.hp + h); if (sk.hot) addBuff(F, sk.id, { regen: sk.hot * (1 + (F.st.pas?.healPct || 0) / 100) }, sk.hotDur || 8); if (sk.buff) addBuff(F, sk.id + '_b', sk.buff, sk.dur || 6); break; }
+      case 'shield': { addBuff(F, sk.id, { shield: CB.shieldAmount(sk, F.st, F.maxHp, F.cls) }, sk.dur || 8); const h = Math.round(F.maxHp * (sk.heal || 0)); if (h > 0) F.hp = Math.min(F.maxHp, F.hp + h); break; }
+      case 'mana': F.mp = Math.min(F.maxMp, F.mp + Math.round(F.maxMp * (sk.mpPct || 0))); if (sk.buff) addBuff(F, sk.id, sk.buff, sk.dur || 8); break;
+      case 'buff': addBuff(F, sk.id, sk.buff, sk.dur || 8); break;
+      case 'taunt': for (const Q of enemies(P)) if (dist(P, Q) < (sk.radius || 8)) applyFx(P, Q, { weaken: sk.weaken, weakDur: sk.weakDur }); break;
+      default: break; // bless: out-of-combat 15-min buff, already part of the saved stats
+    }
+    push(P);
+  }
+  function reject(P, m, why) { send(P, { t: 'nope', why, sk: typeof m.sk === 'string' ? m.sk : null }); push(P); }
+  function addBuff(F, id, vals, dur) { F.buffs = F.buffs.filter((b) => b.id !== id); F.buffs.push({ id, until: nowS() + (dur || 8), ...vals }); }
+  function segDist(p, a, b) { const dx = b.x - a.x, dz = b.z - a.z, l = dx * dx + dz * dz || 1; let t = ((p.x - a.x) * dx + (p.z - a.z) * dz) / l; t = Math.max(0, Math.min(1, t)); return Math.hypot(p.x - (a.x + t * dx), p.z - (a.z + t * dz)); }
+
+  function potion(P, m) {
+    const F = P.f; if (!F?.ready || F.dead) return;
+    const c = D.CONSUMABLES[m.k], t = nowS();
+    if (!c || !(c.hp || c.mp) || c.lvl > F.lvl) { flag(P, 'potion', `bad potion ${String(m.k).slice(0, 20)}`); return; }
+    if (F.potCd > t + CD_TOL) { flag(P, 'potion-cd', `${((F.potCd - t) * 1000) | 0} ms early`); return reject(P, m, 'potion cooldown'); }
+    if (!(F.stock[m.k] > 0)) { flag(P, 'potion-stock', `${m.k}: none left in the save`); return reject(P, m, 'no potions'); }
+    F.stock[m.k]--; F.potCd = t + knobOr('pvpPotCd', 8); F.lastAct = t;
+    if (c.hp) F.hp = Math.min(F.maxHp, F.hp + c.hp);
+    if (c.mp) F.mp = Math.min(F.maxMp, F.mp + c.mp);
+    push(P);
+  }
+  // damage from the simulated rivals / monsters (client-side PvE in the Warfront). Trusted: it can only hurt the sender.
+  function pve(P, m) {
+    const F = P.f; if (!F?.ready || F.dead) return;
+    const d = typeof m.d === 'number' && Number.isFinite(m.d) ? Math.max(0, Math.min(F.maxHp, m.d)) : 0;
+    if (!d) return;
+    F.hp -= d; F.lastCombat = nowS();
+    if (F.hp <= 0) kill(P, null, 'pve'); else push(P);
+  }
+  function respawn(P) {
+    const F = P.f; if (!F?.ready || !F.dead) return;
+    if (nowS() - F.deadAt < 1.5) return reject(P, {}, 'too soon');
+    Object.assign(F, { dead: false, hp: Math.round(F.maxHp * 0.6), mp: Math.round(F.maxMp * 0.6), buffs: [], deb: {}, dots: [], stun: 0, root: 0, silence: 0, hitBy: null, lastAct: nowS() });
+    P.hp = 60; P.anim = 0; P.seq++;
+    push(P, true);
+  }
+
+  // ---------------------------------------------------------------- tick (server 10 Hz)
+  let acc = 0;
+  function tick(dtS) {
+    const t = nowS();
+    for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= t) { const T = timers.splice(i, 1)[0]; try { T.fn(); } catch (e) { log('pvp_err', { e: String(e.message || e).slice(0, 80) }); } }
+    acc += dtS; if (acc < 0.25) return; const dt = acc; acc = 0;
+    for (const P of players.values()) {
+      const F = P.f; if (!F?.ready || F.dead || !P.online) continue;
+      const inCombat = t - F.lastCombat < 5;
+      F.hp = Math.min(F.maxHp, F.hp + (F.st.hpRegen * (inCombat ? knobOr('pvpRegenMult', 0.25) : 3) + F.maxHp * bsum(F, 'regen')) * dt);
+      F.mp = Math.min(F.maxMp, F.mp + F.st.mpRegen * (inCombat ? 1 : 2.5) * dt);
+      F.buffs = F.buffs.filter((b) => b.until > t);
+      for (const d of F.dots) if (t >= d.next && d.until > t) { d.next += 1; const A = players.get(d.a); if (A?.f?.ready) hit(A, P, null, 0, { dot: d.dps }); if (F.dead) break; }
+      F.dots = F.dots.filter((d) => d.until > t);
+      if (!F.dead) { const hp = Math.round(F.hp / F.maxHp * 100); if (hp !== P.hp) { P.hp = hp; P.seq++; } push(P); }
+    }
+  }
+  // movement limits for the server's speed check: rooted/stunned players do not move, slowed ones move slower
+  function moveLimit(P) {
+    const F = P.f; if (!F?.ready) return null; const t = nowS();
+    if (F.dead) return { frozen: false, mult: 1 };
+    if (F.stun > t || F.root > t) return { frozen: true, mult: 0 };
+    return { frozen: false, mult: 1 - deb(F, 'slow') };
+  }
+  return { enter, leave, cast, potion, pve, respawn, tick, moveLimit, flags, honorLog, flag, setKnobs(k) { knobs = k || {}; try { D.applyGearKnobs?.(knobs); } catch {} }, get knobs() { return knobs; } };
+}

@@ -8,6 +8,8 @@ import { WebSocketServer } from 'ws';
 import { makeVerifier, hashId } from './auth.js';
 import { ANIM, ZONE_KINDS, isZone, num, int, cleanName, cleanText, cleanHero, makeBuckets, Bucket } from './validate.js';
 import { filterChat } from './filter.js';
+import { createPvp } from './pvp.js';
+import { makeSupa } from './supa.js';
 
 export const PROTO = 1;
 export const VERSION = '0.1.0';
@@ -50,6 +52,11 @@ export function createMpServer(opts = {}) {
   const mutes = new Map();     // uid -> until ms
   const hist = new Map();      // channel key -> [msg]
   let nextId = 1, nextParty = 1, tickN = 0, stopping = false;
+  // Phase 2: live PvP in the Warfront (server-authoritative hits). Supabase is used read-only, as each player.
+  const supa = C.supa || makeSupa({ url: C.supabaseUrl, key: C.publishableKey });
+  const pvp = createPvp({ log, send: (P, m) => send(P, m), players, rooms, supa, now: () => Date.now(), roomKind: (P) => P.kind, knobs: C.knobs, rnd: C.rnd });
+  const loadKnobs = () => supa.on && supa.knobs().then((k) => pvp.setKnobs({ ...k, ...(C.knobs || {}) })).catch(() => {});
+  loadKnobs();
   const stats = { started: Date.now(), conns: 0, kicked: 0, msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0, dropped: 0 };
 
   // ---------------- helpers ----------------
@@ -73,6 +80,7 @@ export function createMpServer(opts = {}) {
     stats.kicked++;
     log('kick', { id: P.id, u: P.uidh, reason, detail });
     send(P, { t: 'kick', r: reason });
+    if (reason !== 'session' && P.f) pvp.leave(P, 'kick');
     const ws = P.ws; P.ws = null;
     try { ws.close(reason === 'session' ? 4001 : reason === 'admin' ? 4002 : 4003, reason); } catch {}
     if (reason === 'session') return; // the new connection takes the record over
@@ -95,10 +103,16 @@ export function createMpServer(opts = {}) {
   function setRoom(P, force) {
     const k = P.online ? roomKeyOf(P) : null;
     if (k === P.room && !force) return;
+    const old = P.room;
+    if (P.f && (k !== old || P.kind !== 'pvp')) pvp.leave(P, 'zone'); // left the Warfront
     leaveRoom(P);
     P.room = k;
     if (k) { if (!rooms.has(k)) rooms.set(k, new Set()); rooms.get(k).add(P); send(P, { t: 'hist', ch: 'z', l: hist.get('z:' + k) || [] }); }
+    if (k && P.kind === 'pvp' && !P.f) pvp.enter(P);
+    for (const r of new Set([old, k])) if (r && isPvpRoom(r)) wfCount(r);
   }
+  const isPvpRoom = (r) => [...(rooms.get(r) || [])].some((Q) => Q.kind === 'pvp');
+  function wfCount(r) { const R = rooms.get(r); if (!R) return; const n = R.size; for (const Q of R) send(Q, { t: 'wf', n }); }
   function forget(V, P) { if (V.known.delete(P.id)) send(V, { t: 'pl', id: P.id }); }
   const profile = (P) => ({ id: P.id, n: P.hero.name, c: P.hero.cls, l: P.hero.lv, pr: P.hero.promo, lk: P.hero.look, mt: P.hero.mount, g: P.hero.guild, pa: P.party || 0 });
   const q = (v, k) => Math.round(v * k);
@@ -125,7 +139,9 @@ export function createMpServer(opts = {}) {
         if (e.length) send(V, { t: 's', ts, e });
       }
     }
+    pvp.tick(1 / C.tickHz);
     if (tickN % C.tickHz === 0) partyTick();
+    if (tickN % (C.tickHz * 180) === 0) loadKnobs();
     if (tickN % (C.tickHz * 10) === 0) { const n = online().length; for (const P of players.values()) if (P.online) send(P, { t: 'on', n }); }
   }
 
@@ -190,14 +206,18 @@ export function createMpServer(opts = {}) {
     const x = num(m.p?.[0], -2000, 2000), y = num(m.p?.[1], -200, 400), z = num(m.p?.[2], -2000, 2000);
     if (x == null || y == null || z == null) return strike(P, 'st pos');
     const t = now(), dt = Math.min(2, (t - P.moveT) / 1000); P.moveT = t;
-    P.moveBudget = Math.min(C.moveBurst, P.moveBudget + dt * C.maxSpeed);
+    const lim = P.f ? pvp.moveLimit(P) : null; // Warfront: rooted/stunned players stay put, slowed ones are slower
+    P.moveBudget = Math.min(C.moveBurst, P.moveBudget + dt * C.maxSpeed * (lim ? lim.mult : 1));
     const d = Math.hypot(x - P.x, z - P.z);
     let nx = x, nz = z;
-    if (m.tp && d > 2 && P.tpBucket.take()) P.moveBudget = C.moveBurst; // portal / respawn / scroll / zone load
+    if (m.tp && d > 2 && !lim?.frozen && P.tpBucket.take()) P.moveBudget = C.moveBurst; // portal / respawn / scroll / zone load
+    else if (lim?.frozen && d > 0.6) { nx = P.x; nz = P.z; P.speedFlags++; if (P.speedFlags % 20 === 1) pvp.flag(P, 'cc-move', `moved ${d.toFixed(1)} m while rooted/stunned`); }
     else if (d > P.moveBudget) { // too fast: move toward the claim at the allowed speed (others never see a teleport)
       const k = P.moveBudget / d; nx = P.x + (x - P.x) * k; nz = P.z + (z - P.z) * k; P.moveBudget = 0; P.speedFlags++;
       if (P.speedFlags % 50 === 1) log('speed', { id: P.id, u: P.uidh, d: Math.round(d) });
+      if (P.speedFlags % 10 === 1) pvp.flag(P, m.tp ? 'teleport' : 'speed', `${d.toFixed(1)} m in ${(dt * 1000) | 0} ms`);
     } else P.moveBudget -= d;
+    if (P.f?.ready && d > 0.05) P.f.lastAct = t / 1000;
     P.x = nx; P.y = y; P.z = nz;
     const yaw = num(m.r, -10, 10); if (yaw != null) P.yaw = yaw;
     P.vx = num(m.v?.[0], -40, 40) ?? 0; P.vz = num(m.v?.[1], -40, 40) ?? 0;
@@ -290,10 +310,20 @@ export function createMpServer(opts = {}) {
       case 'chat': return chat(P, m);
       case 'pinv': case 'pacc': case 'pdec': case 'pleave': case 'pkick': case 'plead': return onParty(P, m);
       case 'kill': return onKill(P, m);
+      case 'cast': if (!P.buckets.cast.take()) return strike(P, 'cast rate'); return P.f ? pvp.cast(P, m) : undefined;
+      case 'pot': if (!P.buckets.pot.take()) return strike(P, 'pot rate'); return P.f ? pvp.potion(P, m) : undefined;
+      case 'pve': if (!P.buckets.pve.take()) return strike(P, 'pve rate'); return P.f ? pvp.pve(P, m) : undefined;
+      case 'rsp': if (!P.buckets.rsp.take()) return; return P.f ? pvp.respawn(P) : undefined;
+      case 'tk': if (!P.buckets.tk.take()) return strike(P, 'tk rate'); return refreshToken(P, m.tk);
       case 'ping': if (!P.buckets.ping.take()) return strike(P, 'ping'); return send(P, { t: 'pong', c: num(m.c, 0, 1e15), s: now() });
       case 'bye': return drop(P, true); // quit to title / sign out: leave at once (no grace)
       default: return strike(P, 'type');
     }
+  }
+
+  // a fresh Supabase access token (they expire hourly): needed for read-only save loads + honor submission as the player
+  async function refreshToken(P, tk) {
+    try { const who = await verifier.verify(tk); if (who.uid !== P.uid) { pvp.flag(P, 'token', 'token of another account'); return; } P.tk = tk; P.exp = who.exp; } catch { /* keep the old one */ }
   }
 
   // ---------------- connections ----------------
@@ -312,7 +342,7 @@ export function createMpServer(opts = {}) {
       players.set(P.id, P); byUid.set(P.uid, P);
     }
     const buckets = makeBuckets();
-    Object.assign(P, { ws, online: true, hero, anon: who.anon, exp: who.exp, buckets, tpBucket: new Bucket(C.tpRate, C.tpBurst), moveBudget: C.moveBurst, moveT: now(), strikes: 0, strikeT: now(), speedFlags: 0, lastMsg: now(), repeat: 0, lastChat: '', lastChatT: 0, alive: true });
+    Object.assign(P, { ws, online: true, hero, anon: who.anon, exp: who.exp, tk: m.tk, sid: typeof m.sid === 'string' && /^[\w-]{8,64}$/.test(m.sid) ? m.sid : null, buckets, tpBucket: new Bucket(C.tpRate, C.tpBurst), moveBudget: C.moveBurst, moveT: now(), strikes: 0, strikeT: now(), speedFlags: 0, lastMsg: now(), repeat: 0, lastChat: '', lastChatT: 0, alive: true });
     P.pv++; P.seq++;
     const x = num(m.p?.[0], -2000, 2000), y = num(m.p?.[1], -200, 400), z = num(m.p?.[2], -2000, 2000);
     if (x != null && z != null) { P.x = x; P.y = y ?? 0; P.z = z; }
@@ -329,7 +359,10 @@ export function createMpServer(opts = {}) {
   function drop(P, final) {
     if (P.ws) { const ws = P.ws; P.ws = null; try { ws.close(1000); } catch {} }
     if (P.online) {
+      if (P.f) pvp.leave(P, 'disconnect');
+      const r = P.room;
       P.online = false; leaveRoom(P);
+      if (r) wfCount(r);
       const Pa = partyOf(P); if (Pa) partySend(Pa, true);
       log('leave', { id: P.id, u: P.uidh, n: online().length, kbIn: Math.round(P.bytesIn / 1024), kbOut: Math.round(P.bytesOut / 1024) });
     }
@@ -357,6 +390,7 @@ export function createMpServer(opts = {}) {
     try {
       const a = u.pathname.slice(7);
       if (req.method === 'GET' && a === 'online') return json(res, 200, { n: online().length, players: online().map((P) => ({ id: P.id, name: P.hero.name, cls: P.hero.cls, lv: P.hero.lv, zone: P.zone, room: P.room, party: P.party || null, guest: !!P.anon, since: new Date(P.since).toISOString(), muted: (mutes.get(P.uid) || 0) > now() })) });
+      if (req.method === 'GET' && a === 'flags') return json(res, 200, { flags: pvp.flags.slice(-200).reverse(), honor: pvp.honorLog.slice(-100).reverse() });
       if (req.method === 'GET' && a === 'stats') { const mu = process.memoryUsage(), cpu = process.cpuUsage(); return json(res, 200, { ...stats, online: online().length, rooms: rooms.size, parties: parties.size, rssMB: Math.round(mu.rss / 1048576), cpuUserMs: Math.round(cpu.user / 1000), cpuSysMs: Math.round(cpu.system / 1000) }); }
       if (req.method !== 'POST') return json(res, 405, { error: 'POST' });
       const o = await readBody(req);
@@ -405,7 +439,7 @@ export function createMpServer(opts = {}) {
   }, C.pingMs);
 
   return {
-    http: httpServer, wss, players, rooms, parties, stats, config: C, mutes,
+    http: httpServer, wss, players, rooms, parties, stats, config: C, mutes, pvp,
     listen(port = C.port, host) { return new Promise((ok) => httpServer.listen(port, host, () => ok(httpServer.address().port))); },
     system,
     async close(reason = 'Server restarting, reconnecting shortly…') {
