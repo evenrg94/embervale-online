@@ -1,7 +1,9 @@
 # Embervale Online — live multiplayer
 
-Status: **Phase 1** (see players, chat, parties) and **Phase 2** (live PvP in the Warfront) built and tested locally,
-behind a switch that is **off** for live players. Server code: `server/`, client: `js/mp.js`
+Status: **Phase 1** (see players, chat, parties), **Phase 2** (live PvP in the Warfront, incl. line of sight,
+knock-back, live gear reload) and **Phase 3a–c** (shared field monsters, dungeon instances, the Vyrnax raid with bot
+fill-ins) built and tested locally, behind switches that are **off** for live players (`mpOn`, `mpMobs`). The Sunken
+Colosseum is still the client-side solo/bot version. Server code: `server/`, client: `js/mp.js`
 (network + other heroes) and `js/mpui.js` (chat, party frames, menus). Owner steps: `server/README.md`.
 
 ## 1. Carry-over guarantee (owner rule: all data and current characters carry over)

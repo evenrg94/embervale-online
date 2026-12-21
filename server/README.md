@@ -59,6 +59,10 @@ Live PvP knobs: `warfrontRivals` (rivals when you are alone), `warfrontRivalsPer
 live player, default 1), `pvpHonorGap` (0 = off: no level-gap honor rule, today's behaviour), `pvpAfkSecs` (180),
 plus the existing `pvpDmgMult`, `pvpArmorK`, `pvpPotCd`, `pvpRegenMult`.
 
+Shared world (Phase 3): **`mpMobs` = 1** (or Fly env `MP_MOBS=1`) moves field monsters, dungeon instances and the
+Vyrnax raid onto the server; `mpRaidBots` / `mpRaidSize` (bot fill-ins, default on / 4), `mpMobIdleSecs`,
+`mpDungeonIdleSecs`. Off by default: turn on after testing on your own phone.
+
 Other knobs: `mpMaxHeroes` (other players fully drawn per screen, default 20), `mpPartyXp` (shared party XP,
 default 0.5 = half the kill's XP), `baneHire` (0 = take Bane off the hire list once enough real players are online).
 
