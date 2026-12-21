@@ -115,6 +115,7 @@ function checkResetGen() {
 }
 let warnedSlot = null, spawnToastSlot = null;
 function scheduleTick() {
+  if (G.mpServerRaid?.()) return; // MP HOOK: with live multiplayer the party's Vyrnax instance runs on the server
   const S = schedule(), t = Date.now();
   if (t >= S.warnAt && warnedSlot !== S.nextAt) { warnedSlot = S.nextAt; if (G.s && G.s.level >= 25) G.toast(`🔥 <b>The sky burns…</b><br><span style="font-size:14px">Emberwyrm Vyrnax wakes in the Cinder Caldera in ${Math.ceil((S.nextAt - t) / 60000)} min</span>`, true); }
   if (S.up && S.slot && spawnToastSlot !== S.slot && t - S.slot < 60000) { spawnToastSlot = S.slot; if (G.s?.level >= 25) G.toast('🐉 <b>Emberwyrm Vyrnax has awoken</b> in the Cinder Caldera!', true); }
@@ -553,6 +554,19 @@ export function onKill(e) { // RAID HOOK from killEnemy (instead of the dungeon-
   showLoot(R.lastLoot);
   G.saveNow?.();
   G.after(25, () => { if (R.boss === e) { removeEnt(e); R.boss = null; } });
+}
+// MP HOOK: the server's Vyrnax instance died and credited this hero (its own lockout allowed it); m.ok = 3 % contribution.
+// The game's own raid rewards: kill count + lockout in the save, Re-roll Stones, the raid loot table, the loot window.
+export function serverKill(m) {
+  const X = ensureRaid(), secs = m.secs || 0;
+  X.kills++; X.killedAt = Date.now(); if (!X.first) X.first = Date.now(); X.best = Math.min(X.best || 1e9, secs || 1e9);
+  G.toast(`🐉 <b>Emberwyrm Vyrnax is slain!</b><br><span style="font-size:14px">${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} · your share ${m.pct ?? 0}%</span>`, true);
+  let loot = [];
+  if (m.ok) loot = rollRaidLoot(); // (Re-roll Stones: game.js G.mpMobKill, like killEnemy)
+  else G.toast('You did not contribute enough to claim the hoard (3% needed).');
+  R.lastLoot = { at: Date.now(), secs, eligible: { ok: !!m.ok, pct: m.pct }, loot };
+  I.track?.('raid_kill', { secs, lvl: G.s.level, cls: G.s.cls, srv: 1, eligible: !!m.ok });
+  showLoot(R.lastLoot); G.saveNow?.();
 }
 export function onHit(e, dmg, o) { // RAID HOOK from hurtEnemy (every damage tick on a monster)
   if (o.src === 'raid' || o.proc) return;

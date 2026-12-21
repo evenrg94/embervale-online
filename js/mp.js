@@ -10,6 +10,7 @@ import { state as G } from './items.js';
 import * as D from './data.js';
 import { Net, MP_URL } from './net.js';
 import * as UI from './mpui.js';
+import * as CMP from './companions.js'; // raid hazard list (dodge logic of the raid bot / companions)
 
 export const PROTO = 1;
 const ANIM = { idle: 0, walk: 1, run: 2, attack: 3, cast: 4, dead: 5, mounted: 6 }; // same codes as server/src/validate.js
@@ -150,33 +151,37 @@ function sendState(dt) {
 function handle(m) {
   switch (m.t) {
     case 'welcome':
-      pvp = null; statSig = ''; mobsOn = !!m.mobs; mobsHere = mobsOn && MOB_KINDS.includes(G.Z?.kind);
+      pvp = null; statSig = ''; mobsOn = !!m.mobs; mobsHere = mobsOn && isMobZone(G.s?.zone);
       if (mobsHere) { for (const e of G.ents.filter((x) => x.kind === 'mob' && !x.srv)) dropMob(e); } // (re)connected in a field zone: the server's monsters replace the local ones
-      else if (MOB_KINDS.includes(G.Z?.kind) && !G.ents.some((e) => e.kind === 'mob')) G.mpSpawnLocalMobs?.(); // e.g. server without monsters
+      else if (isMobZone(G.s?.zone) && !G.ents.some((e) => e.kind === 'mob')) G.mpSpawnLocalMobs?.(); // e.g. server without monsters
       myId = m.id; retry = 0; onlineN = m.n || 1; zoneWait = false; last = null; stats.t0 = stats.t0 || performance.now();
       setStatus('online'); lastLookSig = lookSig();
       if (m.motd) UI.onChat({ ch: 's', m: m.motd, ts: Date.now() });
       return;
     case 'hist': return UI.onHist(m.ch, m.l || []);
-    case 'zr': zoneWait = false; mobsHere = !!m.mobs && MOB_KINDS.includes(G.Z?.kind); if (!m.mobs) localMobsFallback(); return;
+    case 'zr': zoneWait = false; mobsHere = !!m.mobs && isMobZone(G.s?.zone); if (!m.mobs) localMobsFallback(); return;
     case 'deb': if (G.p) { G.buffs = G.buffs.filter((b) => b.id !== m.id); G.buffs.push({ id: m.id, name: m.name, icon: m.icon, until: I.now() + (m.secs || 8), debuff: true, mpShow: true }); G.toast?.(`${m.icon || ''} ${m.name}!`); } return; // display only: the server applies it
     case 'mj': return mobProfile(m.m);
     case 'ml': return mobGone(m.id);
     case 'ms': if (!zoneWait) mobSnap(m); return;
     case 'mh': if (m.v === myId && G.p) { if (m.x) I.floater(G.p.pos, 'Dodge', 'miss'); else { I.floater(G.p.pos, '-' + m.d + (m.b ? ' (block)' : ''), 'hurt'); G.p.hitT = I.now(); G.p.lastCombat = I.now(); I.mechHurt?.(m.d, smobs.get(m.m)?.e, { sure: !!m.s }); } } return; // the dodge planner learns what landed
-    case 'tel': { const S = smobs.get(m.m); I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, m.inv ? 0xffd86a : undefined, S ? { src: S.e, ab: m.ab, inv: !!m.inv, follow: m.follow ? S.e : undefined } : undefined); return; }
+    case 'tel': { const S = smobs.get(m.m); raidHazard(m, S?.e);
+      if (m.shape?.kind === 'cone') coneDecal(m); else if (!m.soak) I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, m.inv ? 0xffd86a : m.color, S ? { src: S.e, ab: m.ab, inv: !!m.inv, follow: m.follow ? S.e : undefined } : undefined);
+      else I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, 0xffc23a); // Heart of Embers: stand IN it (no dodge registration)
+      return; }
+    case 'raid': if (m.phase != null) G.world?.setRaidPhase?.(Math.max(1, m.phase)); if (m.arena) G.world?.setArenaRadius?.(m.arena); if (m.reset) G.world?.setArenaRadius?.(null, true); return;
     case 'mk': return G.mpMobKill?.(m, smobs.get(m.id)?.e);
     case 'pj': if (!zoneWait) upsertRemote(m.p); return;
     case 'pl': if (!zoneWait) removeRemote(m.id); return;
     case 's': if (!zoneWait) snapshot(m); return;
-    case 'c': return UI.onChat(m);
+    case 'c': if (m.raid) G.toast?.(m.m, true); return UI.onChat(m);
     case 'party': setParty(m.p, m.why); return;
     case 'pinv': return UI.onInvite(m);
     case 'kill': return G.mpKillCredit?.(m);
     case 'err': return UI.onError(m);
     case 'on': onlineN = m.n; UI.onStatus(status, '', onlineN); return;
     case 'pong': if (m.c) rtt = Date.now() - m.c; return;
-    case 'pvp': if (!m.on && MOB_KINDS.includes(G.Z?.kind) && mobsHere) { pvp = null; localMobsFallback(); if (m.why) G.toast?.(m.why.replace('Live PvP', 'Shared monsters').replace('Fighting simulated rivals only.', 'Playing with your own monsters.')); return; }
+    case 'pvp': if (!m.on && isMobZone(G.s?.zone) && mobsHere) { pvp = null; localMobsFallback(); if (m.why) G.toast?.(m.why.replace('Live PvP', 'Shared monsters').replace('Fighting simulated rivals only.', 'Playing with your own monsters.')); return; }
       if (m.on && m.mode === 'pve') { pvp = { ...(pvp || {}), mode: 'pve' }; applyMe(m); return; }
       if (m.on) { if (!pvp?.on) G.toast?.('⚔️ <b>Live Warfront</b><br><span style="font-size:13px">Other players can attack you here, and you them.</span>', true); applyMe(m); } else { const was = pvp?.on; pvp = null; G.p && (G.p.rootT = 0, G.p.silT = 0, G.p.slowPct = 0); for (const R of remotes.values()) dropEnt(R); if (m.why && G.Z?.pvp && !was) G.toast?.(m.why); } return;
     case 'me': if (pvp?.on) applyMe(m); return;
@@ -357,7 +362,8 @@ export const pvpHpAuthority = fighterOn;
 export function pveHurt(d) { if (fighterOn()) send({ t: 'pve', d: Math.round(d) }); }
 // field monsters come from the server when live multiplayer runs them (server option / knob mpMobs) and we are online
 const MOB_KINDS = ['field', 'dungeon'];
-export const serverMobsZone = (key) => status === 'online' && mobsOn && MOB_KINDS.includes(D.ZONES[key]?.kind) && !zoneWait;
+const isMobZone = (key) => MOB_KINDS.includes(D.ZONES[key]?.kind) || key === 'caldera'; // + the Vyrnax raid (the Colosseum stays local)
+export const serverMobsZone = (key) => status === 'online' && mobsOn && isMobZone(key) && !zoneWait;
 const TARGETED = ['single', 'aoeTarget', 'chain'];
 const MOB_BASE = 100000; // server monster ids (server/src/mobs.js)
 // ---- server monsters: drawn with the game's own monster entities (kind 'mob', e.srv = id) so targeting, plates,
@@ -369,6 +375,8 @@ function mobProfile(p) {
   let e; try { e = I.spawnMob(p.k, p.l, { x: p.hx, z: p.hz, r: p.hr }); } catch (err) { console.warn('[mp] mob', err); return; }
   e.srv = p.id; e.respawnAt = 0; e.respawn = undefined; if (p.s) e.summoned = true;
   if (p.b) { e.home.r = p.hr; e.leash = p.hr + 6; }
+  if (p.mh) { e.maxHp = e.st.maxHp = p.mh; e.hp = p.mh; } // raid units: the server's HP (party-scaled)
+  if (p.r) { e.boss = true; e.srvRaidBoss = true; }
   smobs.set(p.id, { e, buf: [], placed: false, lastAc: null });
 }
 function revive(e) { e.dead = false; e.hp = e.maxHp; e.deadT = 0; e.mesh.visible = true; const b = e.mesh.userData.body; if (b) { b.rotation.z = 0; b.position.y = 0; } }
@@ -395,7 +403,7 @@ function updateMobs(dt, t) {
     if (dead && !e.dead) { e.dead = true; e.deadT = 0; e.hp = 0; e.target = null; if (G.target === e) G.target = null; }
     else if (!dead && e.dead) revive(e);
     if (!dead) e.hp = s.hp / 100 * e.maxHp;
-    e.enraged = !!(s.fl & 4);
+    e.enraged = !!(s.fl & 4); e.flying = !!(s.fl & 8); e.immune = !!(s.fl & 16);
     e.target = !dead && s.tg === myId ? 'player' : null;
     if (S.lastAc != null && s.ac !== S.lastAc && !dead) e.anim.atk = 0.001;
     S.lastAc = s.ac;
@@ -407,11 +415,27 @@ function updateMobs(dt, t) {
     if (!e.mesh.visible) continue;
     I.applyLod?.(e.mesh);
     const moving = !dead && !!(s.fl & 1) && sp > 0.2;
-    (I.MON?.animateMonster || I.animate)(e.mesh, { t: t + e.anim.t, moving, speed: moving ? sp : 0, atk: e.anim.atk, dead: e.dead, deadT: e.deadT || 0, hit: e.hitT ? Math.max(0, 1 - (I.now() - e.hitT) / 0.3) : 0 });
+    (I.MON?.animateMonster || I.animate)(e.mesh, { t: t + e.anim.t, flying: e.flying, action: e.anim.atk > 0 && e.srvRaidBoss ? 'claw' : null, enraged: e.enraged, moving, speed: moving ? sp : 0, atk: e.anim.atk, dead: e.dead, deadT: e.deadT || 0, hit: e.hitT ? Math.max(0, 1 - (I.now() - e.hitT) / 0.3) : 0 });
   }
 }
+// raid telegraphs also go into the game's raid hazard list (companions.js), which the raid autopilot dodges
+const angD = (a, b) => { let d = Math.abs(a - b) % (Math.PI * 2); return d > Math.PI ? Math.PI * 2 - d : d; };
+function raidHazard(m, src) {
+  if (G.s?.zone !== 'caldera' || !m.shape) return;
+  const sh = m.shape, inside = (x, z) => { const dx = x - sh.x, dz = z - sh.z, d = Math.hypot(dx, dz); if (sh.kind === 'circle') return d < sh.r + 0.4; return d < sh.r + 0.4 && (d < 1.6 || angD(Math.atan2(dx, dz), sh.yaw) < sh.arc / 2 + 0.08); };
+  if (m.soak) return;
+  CMP.hazards.push({ id: 'srv' + Math.random().toString(36).slice(2, 7), kind: sh.kind, inside, until: CMP.gameTime() + m.dur, shape: sh, src });
+}
+function coneDecal(m) { // a filling cone on the ground (the game's telegraph() only draws circles)
+  const sh = m.shape, geo = new THREE.CircleGeometry(sh.r, 32, 0, sh.arc), mat = new THREE.MeshBasicMaterial({ color: 0xff4a1a, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
+  const mesh = new THREE.Mesh(geo, mat); mesh.rotation.x = -Math.PI / 2; const g = new THREE.Group(); g.add(mesh);
+  g.position.set(sh.x, I.groundY(sh.x, sh.z) + 0.12, sh.z); g.rotation.y = sh.yaw - sh.arc / 2 - Math.PI / 2;
+  I.scene.add(g); const t0 = performance.now();
+  const tick = () => { const k = Math.min(1, (performance.now() - t0) / (m.dur * 1000)); mesh.scale.setScalar(0.2 + 0.8 * k); if (k < 1 && g.parent) requestAnimationFrame(tick); else { I.scene.remove(g); geo.dispose(); mat.dispose(); } };
+  requestAnimationFrame(tick);
+}
 function localMobsFallback() { // server monsters unavailable here: the zone's own monsters, exactly as solo
-  if (!G.Z || !MOB_KINDS.includes(G.Z.kind)) return;
+  if (!G.Z || !isMobZone(G.s.zone)) return;
   clearMobs(true); mobsHere = false;
   G.mpSpawnLocalMobs?.();
 }

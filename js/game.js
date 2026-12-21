@@ -1073,6 +1073,7 @@ function spawnFieldMobs(Z) {
   if (Z.elites) Z.elites.forEach(([k, lv, x, z, rs, rs2]) => { const e = spawnMob(k, lv, { x, z, r: 10 }, { respawn: rs }); e.respawnMax = rs2 || rs; if (e.def.champion) champWait(e); });
 }
 // MP HOOK: the server's monsters are not available (offline, no cloud save...): the zone's own monsters, as always
+G.mpServerRaid = () => G.s?.zone === 'caldera' && MP.serverMobsZone('caldera'); // MP HOOK: the Vyrnax raid runs on the server
 G.mpSpawnLocalMobs = () => { if (!G.Z || G.ents.some((e) => e.kind === 'mob' && !e.srv)) return; if (G.Z.kind === 'dungeon') { spawnDungeonMobs(G.Z); trySpawnBoss(); } else spawnFieldMobs(G.Z); };
 // admin portal "Respawn dungeon bosses": game_knobs dungeonResetGen (any new number) clears every dungeon boss timer once
 function checkDungeonReset() {
@@ -1444,6 +1445,7 @@ G.mpWarfrontHumans = (n) => {
 // hit it: the party share). Rewards are the game's own: XP, gold, loot rolled here, quest credit.
 G.mpMobKill = (m, ent) => {
   const s = G.s; if (!s || !(m.share > 0) || !D.MONSTERS[m.k]) return;
+  if (m.b === 'r') { RAID.serverKill(m); if (m.ok) giveLoot(mkCons('reroll', 1 + (Math.random() < knobOr('rerollRaid', D.REROLL.raid2) ? 1 : 0))); return; } // live Vyrnax instance
   const e = ent || { key: m.k, lvl: m.l, def: D.MONSTERS[m.k], pos: new THREE.Vector3(m.x, groundY(m.x, m.z), m.z), boss: false };
   const full = m.share >= 1, lvl = clamp(m.l | 0, 1, 99);
   if (m.b === 'b') e.boss = true;

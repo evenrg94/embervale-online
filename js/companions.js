@@ -203,6 +203,7 @@ export function onZone() { // after G.loadZone: (re)spawn hired companions near 
   const t = Date.now();
   for (const m of [...mercs()]) if (m.until <= t) dismiss(m.role, 'contract ended');
   if (G.Z?.pvp) { if (mercs().length) G.toast('Your companions wait outside the Warfront.'); return; }
+  if (G.mpServerRaid?.()) { if (mercs().length) G.toast('Your companions wait at the camp: the party fights with the live raid.'); return; } // MP HOOK: server raid instance (server bots fill empty slots)
   mercs().forEach((m) => spawn(m));
   G.onCompanions?.();
 }
