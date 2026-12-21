@@ -35,7 +35,7 @@ export function createVyrnax(X) { // X: {rnd, knobOr, nowS, send, units(S), hitU
     const red0 = base.def / (base.def + 50 + 10 * lv), red = 1 - (1 - red0) * ldHeroDmg(S);
     e.st = { ...e.st, def: Math.round(red * (50 + 10 * lv) / (1 - red) * K.defMult()), eva: Math.round(mobEva(BOSS_LVL) * 1.1 * (1 + 0.04 * Math.min(5, levelDiff(S)))), aim: Math.round(mobAim(BOSS_LVL) * 1.15), dmg: K.baseRaw(), speed: 4.4, range: 5.5, atkCd: 2.4 };
   }
-  function setBossHp(e, n) { const pct = e.maxHp ? e.hp / e.maxHp : 1; e.maxHp = Math.round(K.baseHp() * K.hpMult() * (1 + K.perMember() * Math.max(0, n - 1))); e.hp = Math.max(1, Math.round(e.maxHp * pct)); e.seq++; }
+  function setBossHp(e, n) { const pct = e.maxHp ? e.hp / e.maxHp : 1; e.maxHp = Math.round(K.baseHp() * K.hpMult() * (1 + K.perMember() * Math.max(0, n - 1))); e.hp = Math.max(1, Math.round(e.maxHp * pct)); e.seq++; e.pv++; } // pv: clients get the new max HP
   function setup(S) {
     const sp = ARENA.bossSpawn;
     const e = X.spawn(S, 'vyrnax', BOSS_LVL, { x: sp.x, z: sp.z, r: ARENA.radius }, { at: { x: sp.x, z: sp.z }, leash: 999 });

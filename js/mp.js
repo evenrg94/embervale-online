@@ -363,7 +363,7 @@ export function pveHurt(d) { if (fighterOn()) send({ t: 'pve', d: Math.round(d) 
 // field monsters come from the server when live multiplayer runs them (server option / knob mpMobs) and we are online
 const MOB_KINDS = ['field', 'dungeon'];
 const isMobZone = (key) => MOB_KINDS.includes(D.ZONES[key]?.kind) || key === 'caldera'; // + the Vyrnax raid (the Colosseum stays local)
-export const serverMobsZone = (key) => status === 'online' && mobsOn && isMobZone(key) && !zoneWait;
+export const serverMobsZone = (key) => status === 'online' && mobsOn && isMobZone(key);
 const TARGETED = ['single', 'aoeTarget', 'chain'];
 const MOB_BASE = 100000; // server monster ids (server/src/mobs.js)
 // ---- server monsters: drawn with the game's own monster entities (kind 'mob', e.srv = id) so targeting, plates,
@@ -371,7 +371,7 @@ const MOB_BASE = 100000; // server monster ids (server/src/mobs.js)
 function mobProfile(p) {
   if (!mobsHere || zoneWait) return;
   let S = smobs.get(p.id);
-  if (S) { if (S.e.dead) revive(S.e); return; }
+  if (S) { if (S.e.dead) revive(S.e); if (p.mh) S.e.maxHp = S.e.st.maxHp = p.mh; return; }
   let e; try { e = I.spawnMob(p.k, p.l, { x: p.hx, z: p.hz, r: p.hr }); } catch (err) { console.warn('[mp] mob', err); return; }
   e.srv = p.id; e.respawnAt = 0; e.respawn = undefined; if (p.s) e.summoned = true;
   if (p.b) { e.home.r = p.hr; e.leash = p.hr + 6; }
