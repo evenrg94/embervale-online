@@ -343,6 +343,7 @@ export function onLook() { lookT = 2; } // gear / level / mount changed: send so
 export function onKill(e) {
   if (!party || status !== 'online' || !e || e.kind !== 'mob') return;
   const b = e.boss ? 'b' : e.def?.champion ? 'c' : e.def?.elite ? 'e' : G.Z?.kind === 'dungeon' ? 'd' : 'n';
+  sendAcc = SEND_MS; sendState(0); // our latest position first: the server checks the kill happened next to us
   send({ t: 'kill', k: e.key, l: e.lvl | 0, b, x: r2(e.pos.x), z: r2(e.pos.z) });
 }
 // ---- live PvP (Warfront) hooks; inactive unless connected, in the Warfront, with server-loaded stats
