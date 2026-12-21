@@ -1,5 +1,13 @@
-# keep the build context small: only the server is needed (the game's assets are large)
+# keep the build context small: only the server and the shared rules modules are needed (the game's assets are large)
 *
 !server/package.json
 !server/package-lock.json
 !server/src/**
+!js/items.js
+!js/combat.js
+!js/data.js
+!js/data60.js
+!js/data_c6.js
+!js/data_c7.js
+!js/data_enc.js
+!js/data_promo2.js
