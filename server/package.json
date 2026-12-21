@@ -1,0 +1,19 @@
+{
+  "name": "embervale-mp-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Embervale Online live multiplayer server (presence, chat, parties)",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "MP_DEV_AUTH=1 node src/index.js",
+    "test": "node --test --test-timeout=60000 test/*.test.mjs",
+    "load": "node test/load.mjs"
+  },
+  "dependencies": {
+    "jose": "^6.1.0",
+    "ws": "^8.18.0"
+  }
+}
