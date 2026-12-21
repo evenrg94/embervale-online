@@ -417,6 +417,11 @@ export function createMpServer(opts = {}) {
       if (req.method !== 'POST') return json(res, 405, { error: 'POST' });
       const o = await readBody(req);
       if (a === 'broadcast') { const msg = cleanText(o.msg, 300); if (!msg) return json(res, 400, { error: 'msg' }); system(msg); log('admin', { act: 'broadcast' }); return json(res, 200, { ok: true, to: online().length }); }
+      if (a === 'debug') { // test hook: only with MP_DEV_AUTH=1 (never in production)
+        if (!C.devAuth) return json(res, 403, { error: 'dev only' });
+        let n = 0; for (const S of pvp.mobs.sims.values()) for (const M of S.mobs) if (!M.dead && (!o.key || M.key === o.key)) { if (o.pct != null) { M.hp = Math.max(1, M.maxHp * +o.pct); M.seq++; } if (o.abil != null) M.abilT = +o.abil; n++; }
+        return json(res, 200, { ok: true, n });
+      }
       const T = findTarget(o);
       if (!T || !T.online) return json(res, 404, { error: 'player not online' });
       if (a === 'kick') { kick(T, 'admin'); log('admin', { act: 'kick', id: T.id }); return json(res, 200, { ok: true }); }

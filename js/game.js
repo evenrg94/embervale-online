@@ -3527,7 +3527,7 @@ const RAID_INT = { scene, camera, world: () => world, knobs: () => Net.knobs || 
   floater, addFx, ring, telegraph, burst, hitFlash, slash, beam, pillar, projectile, after: (t, fn) => G.after(t, fn) };
 RAID.init(RAID_INT);
 COLO.init(RAID_INT); // COLO HOOK: same internals (after RAID.init: wraps loadZone/respawn/companion callbacks on top of raid.js)
-MP.init({ scene, camera, buildHero, buildHumanoid, animate, nameplate, heroPlateY, disposeTree, groundY, MODELS, applyLod, isTouch, heroLook: UI.heroLook, snapshot: UI.snapshot, floater, burst, now, spawnMob, telegraph, MON, entH: (e) => entH(e) }); // MP HOOK
+MP.init({ scene, camera, buildHero, buildHumanoid, animate, nameplate, heroPlateY, disposeTree, groundY, MODELS, applyLod, isTouch, heroLook: UI.heroLook, snapshot: UI.snapshot, floater, burst, now, spawnMob, telegraph, MON, entH: (e) => entH(e), mechHurt: (d, src, o) => MECH.onHurt(d, src, o) }); // MP HOOK
 
 // ================= MAIN LOOP =================
 const clock = new THREE.Clock();

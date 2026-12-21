@@ -163,7 +163,7 @@ function handle(m) {
     case 'mj': return mobProfile(m.m);
     case 'ml': return mobGone(m.id);
     case 'ms': if (!zoneWait) mobSnap(m); return;
-    case 'mh': if (m.v === myId && G.p) { if (m.x) I.floater(G.p.pos, 'Dodge', 'miss'); else { I.floater(G.p.pos, '-' + m.d + (m.b ? ' (block)' : ''), 'hurt'); G.p.hitT = I.now(); G.p.lastCombat = I.now(); } } return;
+    case 'mh': if (m.v === myId && G.p) { if (m.x) I.floater(G.p.pos, 'Dodge', 'miss'); else { I.floater(G.p.pos, '-' + m.d + (m.b ? ' (block)' : ''), 'hurt'); G.p.hitT = I.now(); G.p.lastCombat = I.now(); I.mechHurt?.(m.d, smobs.get(m.m)?.e, { sure: !!m.s }); } } return; // the dodge planner learns what landed
     case 'tel': { const S = smobs.get(m.m); I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, m.inv ? 0xffd86a : undefined, S ? { src: S.e, ab: m.ab, inv: !!m.inv, follow: m.follow ? S.e : undefined } : undefined); return; }
     case 'mk': return G.mpMobKill?.(m, smobs.get(m.id)?.e);
     case 'pj': if (!zoneWait) upsertRemote(m.p); return;
@@ -462,7 +462,7 @@ function syncPvpEnts() {
 }
 // gear, points or skills changed inside the live Warfront: once the cloud save has it, the server re-reads it ('rs')
 function statWatch() { // real time (game time can be scaled / clamped)
-  const s = G.s, sig = JSON.stringify([s.level, s.promo, s.alloc, s.skills, s.hotbar, Object.values(s.equip || {}).map((it) => (it ? it.uid + ':' + (it.plus || 0) : 0))]);
+  const s = G.s, sig = JSON.stringify([s.level, s.promo, s.alloc, s.skills, s.hotbar, Object.values(s.equip || {}).map((it) => (it ? it.uid + ':' + (it.plus || 0) : 0)), ['hp1', 'hp2', 'hp3', 'hp4', 'mp1', 'mp2', 'mp3', 'mp4'].map((k) => (G.count ? G.count('cons', k) > 0 : 0))]); // potions: only running out / getting new ones matters
   if (!statSig) statSig = sig;
   if (sig !== statSig) { statSig = sig; statTry = 0; statT = Date.now() + 3000; }
   if (statT && Date.now() >= statT) { statT = 0; send({ t: 'rs' }); stats.rs = (stats.rs || 0) + 1; }

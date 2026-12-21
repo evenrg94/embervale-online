@@ -94,7 +94,7 @@ export function createPvp(ctx) {
       if (n.seq === F.seq) { send(P, { t: 'rs', same: 1 }); return; }
       const hp = F.hp / F.maxHp, mp = F.mp / F.maxMp;
       Object.assign(F, { st: n.st, skills: n.skills, lvl: n.lvl, seq: n.seq, maxHp: n.st.maxHp, maxMp: n.st.maxMp, hp: Math.round(n.st.maxHp * hp), mp: Math.round(n.st.maxMp * mp) });
-      for (const [k, v] of Object.entries(n.stock)) F.stock[k] = Math.min(v, F.stock[k] ?? v); // potions drunk here stay drunk
+      F.stock = n.stock; // the cloud save is the truth (the client saves after every potion / loot / purchase)
       log('pvp_reload', { id: P.id }); push(P, true); send(P, { t: 'rs', ok: 1 });
     } catch (e) { log('pvp_reload_fail', { id: P.id, why: String(e.message || e).slice(0, 60) }); }
     finally { F.loading2 = false; }
@@ -164,7 +164,7 @@ export function createPvp(ctx) {
     const ab = CB.absorb(r.dmg, F.buffs, bsum(F, 'manaShield'), F);
     F.hp -= ab.dmg; F.lastCombat = nowS();
     const hpPct = Math.max(0, Math.round(F.hp / F.maxHp * 100)); P.hp = hpPct; P.seq++;
-    for (const W of [...(rooms.get(P.room) || [])].filter((V) => V.online && dist(V, P) < 70)) send(W, { t: 'mh', m: M.id, v: P.id, d: ab.dmg, ab: ab.absorbed || undefined, b: r.block ? 1 : undefined, h: hpPct });
+    for (const W of [...(rooms.get(P.room) || [])].filter((V) => V.online && dist(V, P) < 70)) send(W, { t: 'mh', m: M.id, v: P.id, d: ab.dmg, ab: ab.absorbed || undefined, b: r.block ? 1 : undefined, s: o.sure ? 1 : undefined, h: hpPct });
     if (F.hp <= 0) kill(P, null, 'pve', M.def.name); else push(P);
   }
   function hit(A, V, sk, mult, opts = {}) {
