@@ -1,7 +1,7 @@
 # Embervale Online — live multiplayer
 
-Status: **Phase 1 built and tested locally** (see players, chat, parties), behind a switch that is **off** for live
-players. **Phase 2** (live PvP in the Warfront) — see the Phase 2 section. Server code: `server/`, client: `js/mp.js`
+Status: **Phase 1** (see players, chat, parties) and **Phase 2** (live PvP in the Warfront) built and tested locally,
+behind a switch that is **off** for live players. Server code: `server/`, client: `js/mp.js`
 (network + other heroes) and `js/mpui.js` (chat, party frames, menus). Owner steps: `server/README.md`.
 
 ## 1. Carry-over guarantee (owner rule: all data and current characters carry over)
@@ -14,8 +14,8 @@ players. **Phase 2** (live PvP in the Warfront) — see the Phase 2 section. Ser
   channel), parties, mutes. A server restart loses nothing a player owns.
 - The client sends the server a **display copy** of the hero (name, class, level, promotion, the look used to draw
   the model). It never writes it back anywhere; `js/mp.js` / `js/mpui.js` do not call any save function.
-- **No SQL changes** in Phase 1. Phase 2 also needs none (it uses the existing `submit_honor` RPC and reads saves with
-  the player's own sign-in, read-only). Any future SQL goes into a new additive, idempotent `supabase/schema_v11.sql`
+- **No SQL changes.** Phase 2 also needs none: it reads saves read-only with the player's own sign-in and sends honor
+  through the existing `submit_honor` RPC (no schema_v11 was needed). Any future SQL goes into a new additive, idempotent `supabase/schema_v11.sql`
   (new tables/functions only — never altering or dropping existing ones).
 - **Switch off = today's game.** With `MP_URL` empty (as shipped) or knob `mpOn` ≠ 1, `mp.js` never opens a
   connection, never mounts UI, never touches the scene; the hooks in `game.js` are no-ops.
@@ -145,23 +145,80 @@ Realistic play (players spread over 20 zones, many idle) is a fraction of that.
   is used.
 - Bane: unchanged. Knob `baneHire` = 0 removes him from the hire list once enough real players are online.
 
-## 8. Phase 2 — live PvP in the Warfront (owner: no matchmaking)
+## 8. Phase 2 — live PvP in the Warfront (built, behind the same switch)
 
-**The Warfront becomes one shared open-PvP room for all levels.** Everyone who enters the Warfront is in the same
-room and can attack and be attacked by any other player there; outside the Warfront players cannot hurt each other.
-Simulated rivals stay as filler only when few humans are present (admin knob). Details, implementation and test
-results: section 9 (filled in when Phase 2 lands).
+Owner decision: **no matchmaking — the Warfront is one shared battle zone for all levels.** Everyone in the Warfront
+is in the same room and can attack and be attacked by any other player there (party members excepted); outside the
+Warfront players cannot hurt each other (the server ignores PvP intents in every other room).
 
-Design:
-- **Server-authoritative hits.** Clients send *intents* (`skill id + target id`), never damage. The server loads each
-  fighter's save **read-only** from Supabase with the player's own sign-in token (RLS: own row only; no service-role
-  key needed), computes stats with the **same formulas module the client uses** (shared ES module), validates skill
-  id ownership, cooldowns, GCD, mana, range and line of sight (with latency tolerance), rolls hit/crit/block/pierce,
-  applies damage, CC, potions (server cooldowns) and death; clients only display results.
-- **Honor** through the existing `submit_honor` RPC, called by the server **as the player** (their token + claim
-  session id), into the bracket of the player's own level (`honor_bracket_of`, schema_v9), with the game's existing
-  level-difference rules. Respawn at the Warfront camp. Leavers/AFK rules, anti-cheat logging (speed, teleport,
-  impossible damage/cooldowns) visible in the admin Multiplayer tab.
+**Server-authoritative combat** (`server/src/pvp.js`):
+- On entering the Warfront the server loads the hero's **cloud save read-only, with the player's own sign-in token**
+  (Supabase RLS: own rows only; the row's `user_id` must match the token) and computes stats and the skill bar with the
+  game's own `js/items.js` (`computeStats`, `skillsFor`). No service-role key is needed (least privilege); the token
+  is refreshed by the client every 30 s if Supabase rotated it, kept in memory only, never logged.
+- Clients send **intents** only: `cast {sk: skillId|null(basic), tg: playerId, r: facing}`, `pot {k}`, `pve {d}`
+  (damage from the local simulated rivals — it can only hurt the sender), `rsp` (respawn). Anything like `d`/`dmg`/`hp`
+  in a cast is ignored and logged as **forged**.
+- Checks: skill must be on the hero's bar (from the save), not passive/locked; cooldown and global cooldown
+  (±150 ms jitter), mana (server MP with the game's regen), stun/silence, basic-attack speed (`atkSpd`), target alive in
+  the same room and not a party member, **range** (+3 m latency tolerance). Line of sight is **not** checked yet: the
+  server has no zone geometry (the Warfront is mostly open) — Phase 3 brings the zone map server-side.
+- Victims are chosen by the server from its own positions: single / cone (facing, 0.45 dot) / aoeSelf / aoeTarget (at
+  the target's position, with the skill's delay) / line / chain (jumps ≤ 9 m, ×0.85) / dash; heal, shield, mana and
+  buff skills apply to the caster's server copy.
+- Damage: `js/combat.js` — the **same module the game now uses** for its own hurtPlayer/rollDmg (a unit test proves the
+  refactor is identical on 300 seeded cases): damage roll (atk or spell × skill mult × ±10 % × dmg buffs, crit chance
+  and crit damage, next-crit buffs), hit/evasion (+10 % aim for skills, dodge buffs), **block** (×0.5), **PvP armor
+  curve** with **crossbow pierce**, magic (mage/cleric skills, mage basics) = part armor + **resist**, damage
+  reduction, armor break, weaken, absorb shields, mana shield, execute; **CC**: stun, root, slow, silence, weaken,
+  armor break, damage over time (ticks every second). Knock-back/pull are not applied to players yet.
+- Movement: rooted/stunned players' moves are refused by the server (logged as `cc-move`), slowed ones get a slower
+  speed budget; the client applies the same root/slow/silence locally.
+- **Potions**: server cooldown (knob `pvpPotCd`, 8 s), stock counted from the save at entry, level requirement.
+- **HP ownership**: in the live Warfront the server owns the hero's HP/MP and pushes changes (`me`); the client shows
+  them. Simulated rivals are still client-side PvE: their hits are mitigated locally and reported as `pve`.
+- **Death / respawn**: the server decides deaths (kill feed line in zone chat); respawn at the Warfront camp with
+  60 % HP/MP (same as today).
+- **Leaver rule**: leaving the Warfront or disconnecting within 10 s of being hit by a player counts as a death to that
+  player ("fled"). **AFK**: a player who has not moved or acted for `pvpAfkSecs` (180 s) gives no honor when killed.
+- **Honor** (current rules kept, see "flags" below): 6–10 honor per player kill, decided by the server and shown to
+  the killer's client, which adds it to the hero (spendable honor + rank) exactly like a rival kill, plus the rival-kill
+  XP/gold/5 % green drop and "defeat rivals" quest credit. For the **leaderboard** the server keeps a per-player
+  "match" (same rules as the game: ends on leaving, death, 10 min or 150 honor) and submits it through the existing
+  **`submit_honor` RPC as the player** (their token + the account-claim session id the game already uses) into the
+  bracket of the hero's own level (`honor_bracket_of`, schema_v9). The client's own match only carries rival honor,
+  so nothing is counted twice. The RPC's caps (150/match, 4/min, 2500/h) still apply.
+- **Simulated rivals as filler**: alone in the Warfront you meet `warfrontRivals` rivals as today; each other live
+  player present removes `warfrontRivalsPerHuman` (default 1) of them, and they come back when players leave.
+- **Anti-cheat log**: speed, teleport, cc-move, forged, skill, cooldown, attack-speed, mana, range, potion
+  (cooldown/stock/level), hero-ownership and token mismatches are rejected and logged (`GET /admin/flags`, admin portal
+  → Multiplayer → "suspicious actions"), together with every honor submission and its result.
+
+**Flags for the owner (current rules kept, nothing invented):**
+1. *Level differences:* today's honor rule has no level-difference factor (rivals were always your bracket ±2). In the
+   all-levels Warfront a Lv60 can farm Lv10s for the same 6–10 honor. A knob `pvpHonorGap` exists, **default 0 = off**
+   (today's behaviour); e.g. 10 = no honor for victims more than 10 levels below the killer. Your call.
+2. *Repeat kills / spawn camping:* no rule today. Possible later: diminishing honor for the same victim, a few seconds
+   of spawn protection.
+3. *Time to kill is short* (class-pair matrix below: 3–6 s at Lv30 with blue +5 gear, ~1 s for Lv44 vs Lv20) — the
+   existing PvP formulas and knobs (`pvpDmgMult`, `pvpArmorK`) apply unchanged; tune them in the Tuning tab.
+4. *Rewards per player kill* are the rival-kill rewards (XP 2× the victim's level, gold, 5 % green drop) granted by the
+   killer's client after the server's kill message — same trust as today's rivals.
+
+**Tested**: `server/test/pvp.test.mjs` (formula equivalence, stats from the save, hits, range, cooldown/skill/attack
+speed spam, forged damage, speed hack, root, kill → honor → `submit_honor` in the right bracket, party = friendly,
+outside the Warfront = no PvP, potions, leaver rule, no-save fallback, cone geometry); `server/test/pvp_matrix.mjs`
+(full fights for all 10 class pairs + a Lv44-vs-Lv20 fight on the real server code); `tools/t_mp_pvp.py` (two browser
+heroes, one in iPhone portrait: rivals filler, targeting a player, server damage to death, kill credit + honor, respawn
+at 60 %, cheats from a modified client rejected and logged, honor submitted to bracket 5 as the player).
+
+## 9. Phase 2 follow-ups (rough effort)
+
+- Line of sight + knock-back/pull on players (needs the Warfront collision map on the server): 2–3 days.
+- Honor rules for level gaps / repeat kills / spawn protection once the owner decides: ~1 day.
+- Spectator-friendly kill feed / scoreboard UI in the Warfront: 1–2 days.
+- Server-side gear changes in the Warfront are picked up on the next entry (stats are loaded once per entry): a live
+  reload on equip is ~½ day.
 
 ## 10. Phase 3 — shared world (rough effort)
 

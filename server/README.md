@@ -1,7 +1,7 @@
 # Embervale live multiplayer server
 
-A small Node.js program that lets players see each other, chat and party up (and, from Phase 2, fight each other in
-the Warfront). It never stores heroes: logins stay Supabase, saves stay the Supabase cloud save + the device. If the
+A small Node.js program that lets players see each other, chat, party up and fight each other in the
+Warfront (live PvP). It never stores heroes: logins stay Supabase, saves stay the Supabase cloud save + the device. If the
 server is down the game simply plays solo as before.
 
 Design, protocol, trust model and costs: [`docs/multiplayer.md`](../docs/multiplayer.md).
@@ -31,8 +31,8 @@ You already have a Fly.io account linked to GitHub. Everything Fly needs is in t
      the server checks sign-ins against Supabase's public keys.
    - *Optional:* `SUPABASE_JWT_SECRET` — only if your Supabase project still uses the legacy "JWT secret"
      (Supabase → Project Settings → JWT Keys). With the newer asymmetric keys it is not needed.
-   - *Phase 2 (live PvP) only, later:* `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Project Settings → API keys → secret
-     key). The server uses it **read-only** to load fighters' stats from their saves. Not needed now.
+   - Live PvP needs **no extra secret**: the server reads a fighter's save read-only with that player's own sign-in
+     and sends honor through the existing honor function. (No service-role key anywhere.)
 6. **Check it is up:** open `https://embervale-mp.fly.dev/health` in a browser. You should see something like
    `{"ok":true,"online":0,...}`.
 
@@ -54,6 +54,10 @@ player — including you — can connect; deploying the server first is fine, it
 1. In `js/net.js` set `export const MP_URL = 'wss://embervale-mp.fly.dev';` and release the game as usual.
 2. Admin portal → *Tuning* → knob **`mpOn` = 1**. Players connect within ~3 minutes (or on their next start).
    **`mpOn` = 0** turns it off again for everyone, no update needed.
+
+Live PvP knobs: `warfrontRivals` (rivals when you are alone), `warfrontRivalsPerHuman` (rivals removed per other
+live player, default 1), `pvpHonorGap` (0 = off: no level-gap honor rule, today's behaviour), `pvpAfkSecs` (180),
+plus the existing `pvpDmgMult`, `pvpArmorK`, `pvpPotCd`, `pvpRegenMult`.
 
 Other knobs: `mpMaxHeroes` (other players fully drawn per screen, default 20), `mpPartyXp` (shared party XP,
 default 0.5 = half the kill's XP), `baneHire` (0 = take Bane off the hire list once enough real players are online).
@@ -85,6 +89,7 @@ All admin calls need `Authorization: Bearer <MP_ADMIN_TOKEN>`. The admin portal'
 | `GET /health` (no token) | `{ok, online, rooms, parties, version}` |
 | `GET /admin/online` | who is online: name, class, level, zone, party (no emails, no user ids) |
 | `GET /admin/stats` | traffic, CPU, memory, kicks |
+| `GET /admin/flags` | live PvP anti-cheat log (rejected speed/cooldown/range/forged… actions) + honor submissions |
 | `POST /admin/broadcast {"msg":"..."}` | system message to everyone |
 | `POST /admin/kick {"name":"Hero"}` | disconnect a player (they can come back) |
 | `POST /admin/mute {"name":"Hero","minutes":60}` / `POST /admin/unmute {"name":"Hero"}` | chat mute (in memory: a restart clears it) |
@@ -97,6 +102,7 @@ npm test                          # unit tests (auth modes, validation, rooms, c
 MP_DEV_AUTH=1 PORT=8787 npm start # accepts unsigned "dev:<id>" tokens: NEVER in production (refused with NODE_ENV=production)
 # game: http://localhost:8000/index.html?mp=ws://localhost:8787&mpdev=1
 node test/load.mjs 50 60          # 50 bots, 60 s: server CPU + bandwidth
+node test/pvp_matrix.mjs 30       # full live-PvP fights for every class pair (real server code)
 ```
 
 Environment: `PORT`, `SUPABASE_URL`, `SUPABASE_JWT_SECRET` (optional), `SUPABASE_PUBLISHABLE_KEY` (defaults to the

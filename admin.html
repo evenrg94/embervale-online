@@ -257,6 +257,9 @@ const KNOWN_KNOBS = {
   statResetMult: ['Respec: stat reset price', 'Stat reset costs this × level² gold (free up to Lv 5).', 0, 1000, 10, 800],
   skillResetMult: ['Respec: skill reset price', 'Skill reset costs this × level² gold (free up to Lv 5).', 0, 1000, 10, 800],
   baneCostMult: ['Legend mercenary Bane: cost multiplier', 'Bane costs this many times a normal mercenary (hired at the caldera camp, raid only).', 0, 100, 0.5, 10],
+  warfrontRivalsPerHuman: ['Warfront: rivals replaced per live player', 'Live Warfront: each other live player present removes this many simulated rivals (warfrontRivals = the count when you are alone). 0 = rivals always at full strength.', 0, 5, 0.5, 1],
+  pvpHonorGap: ['Live PvP: no honor for much lower victims', 'Levels: no honor for killing a live player more than this many levels below you. 0 = off (honor 6-10 per kill at any level, today\'s rule).', 0, 60, 1, 0],
+  pvpAfkSecs: ['Live PvP: away after (seconds)', 'A live player who has not moved or acted for this long gives no honor when killed.', 30, 3600, 10, 180],
   mpOn: ['Live multiplayer: on', '1 = players connect to the multiplayer server (js/net.js MP_URL) and see each other, chat and party. 0 = off for everyone (solo game, nothing else changes).', 0, 1, 1, 0],
   mpMaxHeroes: ['Live multiplayer: other heroes drawn', 'How many other players are fully drawn on each screen (closest first). Lower it if phones slow down in crowded towns.', 4, 40, 1, 20],
   mpPartyXp: ['Live multiplayer: shared party XP', 'Party members within 50 m get this share of a kill\'s XP (plus quest kill credit). 0.5 = half, 1 = full, 0 = none.', 0, 1, 0.05, 0.5],
@@ -580,7 +583,7 @@ function body() { return ({ live: liveH, players: playersH, stats: statsH, drops
 function bind() { ({ live: liveB, players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB, mail: mailB, diag: diagB })[S.tab]?.(); }
 // ---- Multiplayer tab: talks to the multiplayer server's admin API (server/README.md). The admin token stays in this
 // browser tab only (sessionStorage); the server address is remembered on this device.
-const MPS = { url: (() => { try { return localStorage.getItem('ev_admin_mp') || ''; } catch { return ''; } })(), health: null, list: null, stats: null, msg: null, busy: false };
+const MPS = { url: (() => { try { return localStorage.getItem('ev_admin_mp') || ''; } catch { return ''; } })(), health: null, list: null, stats: null, flags: null, msg: null, busy: false };
 const mpTok = () => { try { return sessionStorage.getItem('ev_admin_mp_tok') || ''; } catch { return ''; } };
 const mpHttp = () => MPS.url.replace(/^ws(s?):/, 'http$1:').replace(/\/+$/, '');
 async function mpCall(path, body) {
@@ -590,7 +593,7 @@ async function mpCall(path, body) {
 async function mpLoad() {
   if (!MPS.url) return; MPS.busy = true;
   try { MPS.health = await (await fetch(mpHttp() + '/health')).json(); } catch (e) { MPS.health = { error: 'Server not reachable: ' + (e.message || e) }; }
-  if (mpTok()) { try { MPS.list = await mpCall('/admin/online'); MPS.stats = await mpCall('/admin/stats'); } catch (e) { MPS.msg = { ok: false, text: e.message }; } }
+  if (mpTok()) { try { MPS.list = await mpCall('/admin/online'); MPS.stats = await mpCall('/admin/stats'); MPS.flags = await mpCall('/admin/flags'); } catch (e) { MPS.msg = { ok: false, text: e.message }; } }
   MPS.busy = false; if (S.tab === 'live') render();
 }
 function liveH() {
@@ -604,6 +607,8 @@ function liveH() {
    ${H ? (H.error ? `<div class="msg err">${esc(H.error)}</div>` : `<div class="kpis" style="margin-top:8px"><div class="kpi"><b>${H.online}</b><span>online now</span></div><div class="kpi"><b>${H.parties}</b><span>parties</span></div><div class="kpi"><b>${Math.round((H.uptime || 0) / 3600 * 10) / 10} h</b><span>uptime</span></div>${MPS.stats ? `<div class="kpi"><b>${MPS.stats.rssMB} MB</b><span>memory</span></div><div class="kpi"><b>${MPS.stats.kicked}</b><span>kicks</span></div>` : ''}</div>`) : ''}
    </div>
    <div class="card"><h3>Online players</h3>${!mpTok() ? '<p class="soft small">Enter the admin token to see who is online.</p>' : !L ? '<p class="soft small">Loading…</p>' : !L.players.length ? '<p class="soft small">Nobody online.</p>' : `<div class="tw"><table><thead><tr><th>Hero</th><th>Lv</th><th>Zone</th><th>Party</th><th>Online since</th><th></th></tr></thead><tbody>${L.players.map((p) => `<tr><td>${esc(p.name)} <span class="soft tiny">${esc(p.cls)}${p.guest ? ' · guest' : ''}${p.muted ? ' · muted' : ''}</span></td><td>${p.lv}</td><td>${esc(p.zone || '')}</td><td>${p.party || ''}</td><td class="tiny">${esc(when(p.since))}</td><td class="row" style="gap:4px"><button class="sm" data-mpm="${p.id}">${p.muted ? 'Unmute' : 'Mute 1 h'}</button><button class="sm bad" data-mpk="${p.id}">Kick</button></td></tr>`).join('')}</tbody></table></div>`}
+   ${MPS.flags ? `<h3>Live PvP: suspicious actions <span class="soft tiny">(server rejected them; repeated entries = a modified client)</span></h3>${MPS.flags.flags.length ? `<div class="tw"><table><thead><tr><th>When</th><th>Hero</th><th>What</th><th>Detail</th></tr></thead><tbody>${MPS.flags.flags.slice(0, 40).map((f) => `<tr><td class="tiny">${esc(when(f.t))}</td><td>${esc(f.name || '#' + f.id)}</td><td>${esc(f.kind)}</td><td class="tiny">${esc(f.detail)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="soft small">Nothing suspicious.</p>'}
+   <h3>Live PvP honor sent to the leaderboard</h3>${MPS.flags.honor.length ? `<div class="tw"><table><thead><tr><th>When</th><th>Hero</th><th>Bracket</th><th>Honor</th><th>K/D</th><th>Result</th></tr></thead><tbody>${MPS.flags.honor.slice(0, 30).map((h) => `<tr><td class="tiny">${esc(when(h.t))}</td><td>${esc(h.name)}</td><td>${h.bracket}</td><td>${h.amount}</td><td>${h.kills}/${h.deaths}</td><td class="tiny">${esc(h.result)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="soft small">None yet.</p>'}` : ''}
    <h3>Message to everyone online</h3><div class="row" style="gap:6px"><input id="mpb" maxlength="300" placeholder="e.g. Server restart in 5 minutes" style="flex:1"><button id="mpbs" class="sm">Send</button></div></div>
    <div class="card"><h3>This device</h3><p class="soft small" style="margin-top:0">Test the server on this device only (before switching it on for everyone): the game on this browser connects to the address below. Others are not affected.</p>
    <div class="row" style="gap:6px"><span class="small">Now: <b>${esc(dev || 'default (MP_URL + mpOn)')}</b></span><button class="sm" id="mpdev">Use the server above here</button><button class="sm" id="mpdoff">Off on this device</button><button class="sm" id="mpdclr">Default</button></div></div>`;
