@@ -1075,6 +1075,7 @@ function spawnFieldMobs(Z) {
 // MP HOOK: the server's monsters are not available (offline, no cloud save...): the zone's own monsters, as always
 G.mpServerRaid = () => G.s?.zone === 'caldera' && MP.serverMobsZone('caldera'); // MP HOOK: the Vyrnax raid runs on the server
 G.mpServerColo = () => G.s?.zone === 'colosseum' && MP.serverMobsZone('colosseum'); // MP HOOK: the Sunken Colosseum runs on the server (party instance)
+G.mpZoneRefused = (m) => { if (D.ZONES[m.back]) G.loadZone(m.back, Array.isArray(m.at) ? m.at : undefined); }; // MP HOOK: server entry gate refused -> back out
 G.mpColoStart = () => MP.coloStart(); G.mpRespawn = () => MP.onRespawn(); // MP HOOK
 G.mpSpawnLocalMobs = () => { if (!G.Z || G.ents.some((e) => e.kind === 'mob' && !e.srv)) return; if (G.Z.kind === 'dungeon') { spawnDungeonMobs(G.Z); trySpawnBoss(); } else spawnFieldMobs(G.Z); };
 // admin portal "Respawn dungeon bosses": game_knobs dungeonResetGen (any new number) clears every dungeon boss timer once

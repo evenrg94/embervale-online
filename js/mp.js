@@ -169,8 +169,9 @@ function handle(m) {
       if (m.shape?.kind === 'cone') coneDecal(m); else if (!m.soak) I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, m.inv ? 0xffd86a : m.color, S ? { src: S.e, ab: m.ab, inv: !!m.inv, follow: m.follow ? S.e : undefined } : undefined);
       else I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, 0xffc23a); // Heart of Embers: stand IN it (no dodge registration)
       return; }
-    case 'raid': if (m.phase != null) G.world?.setRaidPhase?.(Math.max(1, m.phase)); if (m.arena) G.world?.setArenaRadius?.(m.arena); if (m.reset) G.world?.setArenaRadius?.(null, true); return;
+    case 'raid': G.raid?.serverEvent?.(m); if (m.meter) return; if (m.phase != null) G.world?.setRaidPhase?.(Math.max(1, m.phase)); if (m.arena) G.world?.setArenaRadius?.(m.arena); if (m.reset) G.world?.setArenaRadius?.(null, true); return;
     case 'mk': return G.mpMobKill?.(m, smobs.get(m.id)?.e);
+    case 'zrej': if (G.s?.zone !== m.z) return; zoneWait = false; G.toast?.(`🔒 ${m.why}`, true); G.mpZoneRefused?.(m); return; // the server's entry gate (level / story quest, from the cloud save)
     case 'colo': return G.colo?.serverMsg?.(m, (id) => smobs.get(id)?.e); // the Sunken Colosseum's run state / rewards
     case 'pj': if (!zoneWait) upsertRemote(m.p); return;
     case 'pl': if (!zoneWait) removeRemote(m.id); return;
@@ -182,7 +183,7 @@ function handle(m) {
     case 'err': return UI.onError(m);
     case 'on': onlineN = m.n; UI.onStatus(status, '', onlineN); return;
     case 'pong': if (m.c) rtt = Date.now() - m.c; return;
-    case 'pvp': if (!m.on && isMobZone(G.s?.zone) && mobsHere) { pvp = null; localMobsFallback(); if (m.why) G.toast?.(m.why.replace('Live PvP', 'Shared monsters').replace('Fighting simulated rivals only.', 'Playing with your own monsters.')); return; }
+    case 'pvp': if (!m.on && m.why && isMobZone(G.s?.zone) && mobsHere) { /* only a failed fighter load (why) means no server monsters; a plain off = we left the previous fighter zone */ pvp = null; localMobsFallback(); if (m.why) G.toast?.(m.why.replace('Live PvP', 'Shared monsters').replace('Fighting simulated rivals only.', 'Playing with your own monsters.')); return; }
       if (m.on && m.mode === 'pve') { pvp = { ...(pvp || {}), mode: 'pve' }; applyMe(m); return; }
       if (m.on) { if (!pvp?.on) G.toast?.('⚔️ <b>Live Warfront</b><br><span style="font-size:13px">Other players can attack you here, and you them.</span>', true); applyMe(m); } else { const was = pvp?.on; pvp = null; G.p && (G.p.rootT = 0, G.p.silT = 0, G.p.slowPct = 0); for (const R of remotes.values()) dropEnt(R); if (m.why && G.Z?.pvp && !was) G.toast?.(m.why); } return;
     case 'me': if (pvp?.on) applyMe(m); return;

@@ -1816,7 +1816,7 @@ function raidHud() {
   const b = st && st.zone && st.up ? G.raid.boss?.() : null;
   const show = !!b && (st.engaged || Math.hypot(b.pos.x - G.p.pos.x, b.pos.z - G.p.pos.z) < 45);
   let rb = $('raidFrame');
-  if (show && !rb) { $('tracker').insertAdjacentHTML('beforebegin', '<div id="raidFrame" class="frame"><div class="rbn"><b id="rbName"></b><span id="rbPhase"></span></div><div class="rbbar"><u id="rbHp"></u><i style="left:70%"></i><i style="left:40%"></i><span id="rbPct"></span></div><div class="rbn sm"><span id="rbInfo"></span><span id="rbGs"></span></div><div id="rbCast" class="hidden"><div class="rbn sm"><span id="rbCastN"></span><span id="rbCastT"></span></div><div class="rbcb"><u id="rbCastU"></u></div></div></div>'); rb = $('raidFrame'); raidSig = ''; }
+  if (show && !rb) { $('tracker').insertAdjacentHTML('beforebegin', '<div id="raidFrame" class="frame"><div class="rbn"><b id="rbName"></b><span id="rbPhase"></span></div><div class="rbbar"><u id="rbHp"></u><i style="left:70%"></i><i style="left:40%"></i><span id="rbPct"></span></div><div class="rbn sm"><span id="rbInfo"></span><span id="rbGs"></span></div><div id="rbCast" class="hidden"><div class="rbn sm"><span id="rbCastN"></span><span id="rbCastT"></span></div><div class="rbcb"><u id="rbCastU"></u></div></div><div id="rbMeter" class="rbn sm hidden"></div></div>'); rb = $('raidFrame'); raidSig = ''; }
   if (rb) rb.classList.toggle('hidden', !show);
   hud.classList.toggle('raidon', show); hud.classList.toggle('raidtg', show && G.target === b);
   if (show) {
@@ -1832,6 +1832,9 @@ function raidHud() {
     $('rbPhase').textContent = st.phaseName + (st.engaged ? ` · ${st.hardEnrage ? 'ENRAGED' : 'enrage ' + mmss(st.enrageIn)}` : '');
     $('rbHp').style.width = (st.pct * 100).toFixed(1) + '%'; $('rbPct').textContent = `${(st.pct * 100).toFixed(1)}%  ·  ${fmt(st.hp)}`;
     const c = st.cast; $('rbCast').classList.toggle('hidden', !c);
+    const kfmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n | 0));
+    const mt = st.meter || [], ms = mt.map((p) => p.n + p.d).join('|'); // MP HOOK: live raid damage meter (server numbers)
+    if ($('rbMeter') && ms !== $('rbMeter').dataset.s) { const el = $('rbMeter'); el.dataset.s = ms; el.classList.toggle('hidden', !mt.length); el.innerHTML = `<span>⚔️ ${mt.slice(0, 4).map((p) => `${esc(p.n)} <b>${kfmt(p.d)}</b>${p.h ? ` <small class="up">+${kfmt(p.h)}</small>` : ''}`).join(' · ')}</span>`; }
     if (c) { $('rbCastN').textContent = `${c.icon || ''} ${c.name}`; $('rbCastT').textContent = Math.max(0, c.dur - c.t).toFixed(1) + 's'; $('rbCastU').style.width = Math.min(100, 100 * c.t / c.dur).toFixed(0) + '%'; }
   }
   // party frames

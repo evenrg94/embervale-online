@@ -557,6 +557,28 @@ export function onKill(e) { // RAID HOOK from killEnemy (instead of the dungeon-
 }
 // MP HOOK: the server's Vyrnax instance died and credited this hero (its own lockout allowed it); m.ok = 3 % contribution.
 // The game's own raid rewards: kill count + lockout in the save, Re-roll Stones, the raid loot table, the loot window.
+// ---- MP HOOK: live raid mirror (server/src/raid_vyrnax.js runs the fight; the raid HUD reads this) ----
+const SV = { phase: 0, engaged: false, sky: false, cast: null, radius: null, meter: [], t0: 0 };
+const srvRaid = () => !!G.mpServerRaid?.();
+const srvBoss = () => G.ents.find((e) => e.srv && e.key === 'vyrnax') || null;
+export function serverEvent(m) { // 'raid' messages: phase / engage / sky / crash / arena radius / reset / cast / damage meter
+  if (m.engaged) { SV.engaged = true; SV.t0 = GT(); SV.meter = []; }
+  if (m.phase != null) SV.phase = m.phase;
+  if (m.sky != null) SV.sky = !!m.sky;
+  if (m.arena) SV.radius = m.arena;
+  if (m.reset) Object.assign(SV, { phase: 0, engaged: false, sky: false, cast: null, radius: null, t0: 0 });
+  if (m.cast) SV.cast = { name: m.cast, dur: m.dur || 1.5, t0: GT(), icon: '🔥' };
+  if (m.meter) SV.meter = m.meter;
+}
+function srvState() {
+  const b = srvBoss(), enr = K.enrageMin() * 60, t = SV.engaged ? GT() - SV.t0 : 0;
+  const live = (k) => G.ents.filter((e) => e.srv && e.key === k && !e.dead).length, pyl = live('ember_pylon');
+  const c = SV.cast && GT() - SV.cast.t0 < SV.cast.dur ? { name: SV.cast.name, icon: SV.cast.icon, dur: SV.cast.dur, t: GT() - SV.cast.t0 } : null;
+  return { zone: G.s?.zone === ZONE, srv: true, up: !!b && !b.dead, engaged: SV.engaged, phase: SV.phase, phaseName: ['Asleep', 'Phase 1 · Ground', SV.sky ? 'Phase 2 · Sky' : 'Phase 2 · Grounded', 'Phase 3 · Enraged'][SV.phase] || '',
+    hp: b ? Math.round(b.hp) : 0, maxHp: b?.maxHp || 0, pct: b ? b.hp / b.maxHp : 0, t: Math.round(t * 10) / 10, enrageIn: Math.max(0, enr - t), hardEnrage: SV.engaged && t > enr,
+    cast: c, flying: !!b?.flying, shielded: !!b?.immune, pylons: pyl, adds: live('ember_spawn'), soak: null, arenaRadius: SV.radius || arena().radius, hazards: [],
+    gearScore: G.gearScore(), recommendedGS: recommendedGS(), participants: SV.meter.map((p) => ({ name: p.n, role: p.b ? 'bot' : 'hero', dmg: p.d, heal: p.h, tank: p.t })), meter: SV.meter, deaths: [], last: R.last || null, lastLoot: R.lastLoot || null };
+}
 export function serverKill(m) {
   const X = ensureRaid(), secs = m.secs || 0;
   X.kills++; X.killedAt = Date.now(); if (!X.first) X.first = Date.now(); X.best = Math.min(X.best || 1e9, secs || 1e9);
@@ -565,6 +587,7 @@ export function serverKill(m) {
   if (m.ok) loot = rollRaidLoot(); // (Re-roll Stones: game.js G.mpMobKill, like killEnemy)
   else G.toast('You did not contribute enough to claim the hoard (3% needed).');
   R.lastLoot = { at: Date.now(), secs, eligible: { ok: !!m.ok, pct: m.pct }, loot };
+  if (m.party) R.last = { why: 'kill', secs, phase: 3, deaths: [], party: m.party.map((p) => ({ name: p.n, role: p.b ? 'bot' : 'hero', dmg: p.d, heal: p.h, tank: p.t })), maxHp: m.mh || 0 }; // the loot window's damage meter (server numbers)
   I.track?.('raid_kill', { secs, lvl: G.s.level, cls: G.s.cls, srv: 1, eligible: !!m.ok });
   showLoot(R.lastLoot); G.saveNow?.();
 }
@@ -687,7 +710,7 @@ export function tick(dt, t) { // RAID HOOK in the main loop (after entities)
   if (p.burn) { if (p.dead || p.burn.until <= GT()) p.burn = null; else if (GT() >= p.burn.next) { p.burn.next += 1; const d = C.trueDamage(p, p.burn.dps, p.burn.src, 'burn'); part(p).tank += d; } }
   if (inRaid) {
     // lava rivers / rising ring: % max HP per second
-    lavaT -= dt; if (lavaT <= 0) { lavaT = 0.5; const W = I.world(); if (W?.lavaAt) for (const u of aliveUnits()) if (W.lavaAt(u.pos.x, u.pos.z)) { pctHit(u, (R.phase >= 3 ? 0.08 : 0.05) * 0.5, 'lava', 'lava'); if (u === p && !p._lavaWarn) { p._lavaWarn = 1; G.toast('🔥 You are standing in lava!'); } } }
+    lavaT -= dt; if (lavaT <= 0 && !srvRaid()) { lavaT = 0.5; const W = I.world(); if (W?.lavaAt) for (const u of aliveUnits()) if (W.lavaAt(u.pos.x, u.pos.z)) { pctHit(u, (R.phase >= 3 ? 0.08 : 0.05) * 0.5, 'lava', 'lava'); if (u === p && !p._lavaWarn) { p._lavaWarn = 1; G.toast('🔥 You are standing in lava!'); } } }
     // "Ember haze": potion cooldown in the caldera
     if (G.potCd > potSeen + 0.5 && G.potCd - now() < 1.5) G.potCd = now() + K.potCd();
     potSeen = G.potCd;
@@ -836,9 +859,10 @@ const API = {
   schedule, recommendedGS, shop, buy, eligibility, BOT, K, ROLES: C.ROLES, BOSS_LVL,
   forceSpawn() { R.forced = true; if (G.s.zone === ZONE && !R.boss) spawnBoss(); return !!R.boss || G.s.zone !== ZONE; },
   reset() { if (R.engaged) endFight('reset'); despawnBoss(); R.forced = false; },
-  boss: () => R.boss,
+  boss: () => (srvRaid() ? srvBoss() : R.boss),
   debugPhase(n) { const b = R.boss; if (!b || !R.engaged) return false; if (n === 2) { b.hp = b.maxHp * 0.7; R.lockHp = b.hp; } if (n === 3) { R.phase = 2; R.sky = { up: false, landT: GT() }; R.pylons.forEach(removeEnt); R.pylons = []; b.hp = b.maxHp * 0.4; R.lockHp = b.hp; R.cast = null; } return true; },
   state() {
+    if (srvRaid()) return srvState(); // MP HOOK: the party's live raid (server mirror)
     const b = R.boss, enr = K.enrageMin() * 60;
     return { zone: G.s?.zone === ZONE, up: !!b && !b.dead, engaged: R.engaged, phase: R.phase, phaseName: ['Asleep', 'Phase 1 · Ground', R.sky?.up ? 'Phase 2 · Sky' : 'Phase 2 · Grounded', 'Phase 3 · Enrage'][R.phase] + (R.hard ? ' · CATACLYSM' : ''),
       hp: b ? Math.round(b.hp) : 0, maxHp: b?.maxHp || 0, pct: b ? b.hp / b.maxHp : 0, t: Math.round(R.t * 10) / 10, enrageIn: Math.max(0, enr - R.t), hardEnrage: !!R.hard,
@@ -847,7 +871,7 @@ const API = {
       gearScore: G.gearScore(), recommendedGS: recommendedGS(), participants: [...R.part.values()].map((p) => ({ ...p, dmg: Math.round(p.dmg), heal: Math.round(p.heal), tank: Math.round(p.tank) })), deaths: [...R.deaths], last: R.last || null, lastLoot: R.lastLoot || null };
   },
   telemetry: () => ({ hazardsSeen: decalN }),
-  openPanel, rollRaidLoot, genWyrmforged, genHoard, genSignature,
+  openPanel, rollRaidLoot, serverEvent, genWyrmforged, genHoard, genSignature,
   embers: () => ensureRaid().embers, RAID_TABLE, rollRaidPiece,
   mounts: () => [...ensureRaid().mounts],
 };
