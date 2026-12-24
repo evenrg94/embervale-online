@@ -10,7 +10,7 @@ const srv = http.createServer((req, res) => {
     if (u.pathname === '/__seed') { const r = JSON.parse(body); rows.set(r.id, r); return j(200, { ok: true }); }
     if (u.pathname === '/__calls') return j(200, calls);
     if (u.pathname === '/rest/v1/characters') { const id = (u.searchParams.get('id') || '').replace(/^eq\./, ''); const r = rows.get(id); return j(200, r ? [r] : []); }
-    if (u.pathname === '/rest/v1/game_knobs') return j(200, []);
+    if (u.pathname === '/rest/v1/game_knobs') return j(200, Object.entries(JSON.parse(process.env.MOCK_KNOBS || '{}')).map(([key, value]) => ({ key, value }))); // MOCK_KNOBS='{"k":1}' (tests)
     if (u.pathname === '/rest/v1/rpc/submit_honor') { const a = JSON.parse(body); const auth = req.headers.authorization || ''; calls.push({ ...a, as: auth.replace(/^Bearer dev:/, 'dev:').slice(0, 40) }); return j(200, { ok: true, awarded: Math.min(150, a.p_amount), total: a.p_amount, bracket: a.p_bracket }); }
     j(404, { message: 'not found' });
   });

@@ -165,12 +165,13 @@ function handle(m) {
     case 'ml': return mobGone(m.id);
     case 'ms': if (!zoneWait) mobSnap(m); return;
     case 'mh': if (m.v === myId && G.p) { if (m.x) I.floater(G.p.pos, 'Dodge', 'miss'); else { I.floater(G.p.pos, '-' + m.d + (m.b ? ' (block)' : ''), 'hurt'); G.p.hitT = I.now(); G.p.lastCombat = I.now(); I.mechHurt?.(m.d, smobs.get(m.m)?.e, { sure: !!m.s }); } } return; // the dodge planner learns what landed
-    case 'tel': { const S = smobs.get(m.m); raidHazard(m, S?.e);
+    case 'tel': { const S = smobs.get(m.m); if (m.colo && G.colo?.serverTel) { G.colo.serverTel(m, S?.e); return; } raidHazard(m, S?.e);
       if (m.shape?.kind === 'cone') coneDecal(m); else if (!m.soak) I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, m.inv ? 0xffd86a : m.color, S ? { src: S.e, ab: m.ab, inv: !!m.inv, follow: m.follow ? S.e : undefined } : undefined);
       else I.telegraph({ x: m.x, y: I.groundY(m.x, m.z), z: m.z }, m.r, m.dur, 0xffc23a); // Heart of Embers: stand IN it (no dodge registration)
       return; }
     case 'raid': if (m.phase != null) G.world?.setRaidPhase?.(Math.max(1, m.phase)); if (m.arena) G.world?.setArenaRadius?.(m.arena); if (m.reset) G.world?.setArenaRadius?.(null, true); return;
     case 'mk': return G.mpMobKill?.(m, smobs.get(m.id)?.e);
+    case 'colo': return G.colo?.serverMsg?.(m, (id) => smobs.get(id)?.e); // the Sunken Colosseum's run state / rewards
     case 'pj': if (!zoneWait) upsertRemote(m.p); return;
     case 'pl': if (!zoneWait) removeRemote(m.id); return;
     case 's': if (!zoneWait) snapshot(m); return;
@@ -362,7 +363,7 @@ export const pvpHpAuthority = fighterOn;
 export function pveHurt(d) { if (fighterOn()) send({ t: 'pve', d: Math.round(d) }); }
 // field monsters come from the server when live multiplayer runs them (server option / knob mpMobs) and we are online
 const MOB_KINDS = ['field', 'dungeon'];
-const isMobZone = (key) => MOB_KINDS.includes(D.ZONES[key]?.kind) || key === 'caldera'; // + the Vyrnax raid (the Colosseum stays local)
+const isMobZone = (key) => MOB_KINDS.includes(D.ZONES[key]?.kind) || key === 'caldera' || key === 'colosseum'; // + the two raids (party instances)
 export const serverMobsZone = (key) => status === 'online' && mobsOn && isMobZone(key);
 const TARGETED = ['single', 'aoeTarget', 'chain'];
 const MOB_BASE = 100000; // server monster ids (server/src/mobs.js)
@@ -377,6 +378,7 @@ function mobProfile(p) {
   if (p.b) { e.home.r = p.hr; e.leash = p.hr + 6; }
   if (p.mh) { e.maxHp = e.st.maxHp = p.mh; e.hp = p.mh; } // raid units: the server's HP (party-scaled)
   if (p.r) { e.boss = true; e.srvRaidBoss = true; }
+  if (p.c) e.srvColo = true; // a Colosseum champion (driven by the server's gauntlet)
   smobs.set(p.id, { e, buf: [], placed: false, lastAc: null });
 }
 function revive(e) { e.dead = false; e.hp = e.maxHp; e.deadT = 0; e.mesh.visible = true; const b = e.mesh.userData.body; if (b) { b.rotation.z = 0; b.position.y = 0; } }
@@ -447,6 +449,7 @@ export function pvpCast(sk, target) {
   if (sk && (TARGETED.includes(sk.kind) || (sk.kind === 'dash' && sk.toTarget)) && !tg && ['single', 'chain'].includes(sk.kind)) return; // single-target skill at a rival
   send({ t: 'cast', sk: sk ? sk.id : null, tg, r: r2(G.p.yaw) });
 }
+export function coloStart() { return status === 'online' && send({ t: 'colo', a: 'start' }); }
 export function pvpPot(key) { if (fighterOn()) send({ t: 'pot', k: key }); }
 export function onRespawn() { if (fighterOn() || pvp?.dead) send({ t: 'rsp' }); }
 function applyMe(m) {

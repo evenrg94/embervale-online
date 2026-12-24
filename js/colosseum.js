@@ -45,13 +45,13 @@ const inZone = () => G.s?.zone === ZONE;
 export function init(int) {
   I = int;
   const load0 = G.loadZone;
-  G.loadZone = (key, at) => { const prev = G.s?.zone; if (prev === ZONE && key !== ZONE && S.active) endRun('fled'); const r = load0(key, at); try { onZone(key, prev); } catch (e) { console.error('colo onZone', e); } return r; };
+  G.loadZone = (key, at) => { const prev = G.s?.zone; if (prev === ZONE && key !== ZONE && S.srv) srvReset(); else if (prev === ZONE && key !== ZONE && S.active) endRun('fled'); const r = load0(key, at); try { onZone(key, prev); } catch (e) { console.error('colo onZone', e); } return r; };
   const resp0 = G.respawn;
   G.respawn = () => {
     if (inZone()) { // back to the antechamber; the run goes on while a companion still stands
       document.getElementById('death')?.classList.add('hidden');
       const p = G.p; p.dead = false; G.buffs = []; p.hp = Math.round(p.maxHp * 0.6); p.mp = Math.round(p.maxMp * 0.6); p.stun = 0;
-      const [x, z] = D.ZONES[ZONE].spawn; p.pos.set(x, I.groundY(x, z), z); return;
+      const [x, z] = D.ZONES[ZONE].spawn; p.pos.set(x, I.groundY(x, z), z); G.mpRespawn?.(); return; // MP HOOK: the live gauntlet revives the hero on the server too
     }
     return resp0();
   };
@@ -65,7 +65,7 @@ export function init(int) {
 }
 
 function onZone(key) {
-  if (key !== ZONE) { if (S.active) endRun('fled'); return; }
+  if (key !== ZONE) { if (S.srv) srvReset(); else if (S.active) endRun('fled'); return; }
   C.extra.inRaid = true;
   C.extra.safeAt = (x, z) => !(I.world()?.tideAt?.(x, z));
   C.extra.priority = coloPriority; C.extra.posHint = coloPosHint;
@@ -166,6 +166,7 @@ const ensure = () => (G.s.colo ||= { marks: 0, clears: 0, runs: 0, best: null, c
 export function chestReady(t = Date.now()) { return ensure().chestWeek !== isoWeek(t).key; }
 function startRun(why = 'steward') {
   if (S.active) return { ok: false, reason: 'The gauntlet is already running' };
+  if (srvMode()) { if (!inZone()) return { ok: false, reason: 'Enter the Sunken Colosseum first' }; if (G.p.dead) return { ok: false, reason: 'You are dead' }; G.mpColoStart?.(); return { ok: true, srv: true }; } // MP HOOK: the party's live gauntlet
   if (!inZone()) return { ok: false, reason: 'Enter the Sunken Colosseum first' };
   if (G.p.dead) return { ok: false, reason: 'You are dead' };
   clearRun();
@@ -467,7 +468,8 @@ export function openNpc(id) { // COLO HOOK in openNpc
 let heroWasDead = false, uiT = 0;
 export function tick(dt, t) { // COLO HOOK in the main loop (after RAID.tick)
   if (!I || !G.s || !G.p) return;
-  if (!inZone()) { if (S.active) endRun('fled'); hideUi(); return; }
+  if (!inZone()) { if (S.srv) srvReset(); else if (S.active) endRun('fled'); hideUi(); return; }
+  if (S.srv || srvMode()) { srvTick(dt); return; } // MP HOOK: the server runs the gauntlet; this client mirrors it
   runPending();
   noMercyTick();
   const p = G.p;
@@ -687,7 +689,7 @@ function renderUi() {
   const mods = S.active ? S.mods : weeklyMods();
   if (!S.active) { h.innerHTML = `<div class="ln"><span>🏛️ The Sunken Colosseum · week ${isoWeek().week}</span><span>${chestReady() ? '🎁 chest ready' : '🔒 chest claimed'} · 🎖️ ${ensure().marks}</span></div>${modChips(mods, null, null)}<div class="ln"><span style="opacity:.8">Talk to the Arena Steward or step into the glowing ring to begin</span></div>`; return; }
   const st = STAGES[S.stage + (S.phase === 'breather' ? 1 : 0)] || STAGES[0];
-  let html = `<div class="ln"><span>${st.icon} ${S.stage + (S.phase === 'breather' ? 1 : 0) >= 4 ? 'Final' : `Wave ${S.stage + (S.phase === 'breather' ? 2 : 1)}/4`} · ${st.name}</span><span>⏱ ${fmtT(S.t)}${S.favor ? ` · 📣 Favor ${S.favor}` : ''}</span></div>${modChips(mods, S.mod, S.copied || (S.phase === 'breather' && S.stage >= 3 ? strongestMod() : null))}`;
+  let html = `<div class="ln"><span>${st.icon} ${S.stage + (S.phase === 'breather' ? 1 : 0) >= 4 ? 'Final' : `Wave ${S.stage + (S.phase === 'breather' ? 2 : 1)}/4`} · ${st.name}</span><span>⏱ ${fmtT(S.t)}${S.favor ? ` · 📣 Favor ${S.favor}` : ''}</span></div>${modChips(mods, S.mod, S.copied || (S.phase === 'breather' && S.stage >= 3 ? (S.srv ? S.nextCopy : strongestMod()) : null))}`;
   if (S.phase === 'breather') html += `<div class="ln"><span>⏳ Next ${S.stage >= 3 ? 'the Lanista' : 'wave'} in ${Math.ceil(S.breatherT)} s</span><span>${S.stage >= 0 ? `Wave ${S.stage + 1} cleared` : 'The gates open'}</span></div>`;
   else for (const e of S.mobs) { if (e.dead) continue; html += `<div class="ln"><span>${e.name}${e.enraged ? ' 😡' : ''}</span><span>${(100 * e.hp / e.maxHp).toFixed(1)}%${S.soak && S.soak.e === e ? ` · 🛡️ ${Math.max(0, Math.round(S.soak.left / 1000))}k` : ''}</span></div><div class="bar ${e === S.boss ? 'bb' : ''}"><div class="hp" style="width:${(100 * e.hp / e.maxHp).toFixed(1)}%"></div></div>`; }
   const c = S.cast; if (c && S.phase === 'fight') html += `<div class="ln"><span>${c.icon} ${c.name}</span><span>${Math.max(0, c.dur - c.t).toFixed(1)}s</span></div><div class="cb"><div class="cf" style="width:${(100 * c.t / c.dur).toFixed(0)}%"></div></div>`;
@@ -731,10 +733,96 @@ export function openPanel(kind) {
 }
 
 // =====================================================================================================
+// LIVE MULTIPLAYER (MP HOOK): the party's gauntlet runs on the server (server/src/raid_colosseum.js, same rules from
+// colo_data.js). This client mirrors its state for the HUD / autopilot, draws its telegraphs in the same decal style,
+// and pays the rewards from the hero's own save exactly like solo: wave rewards, and the chest (weekly lockout = the
+// saved colo.chestWeek, also checked by the server) or the locked reward. Offline / no server: everything above, unchanged.
+let srvGet = () => null;
+const srvMode = () => !!G.mpServerColo?.() && !(S.active && !S.srv); // a local run in progress finishes locally
+function srvReset() {
+  S.decals.forEach((d) => d.kill()); S.decals.clear(); C.hazards.length = 0;
+  Object.assign(S, { active: false, phase: 'idle', stage: -1, mobs: [], boss: null, cast: null, volley: null, soak: null, tide: null, srv: false, srvIds: [], srvBoss: 0, hard: false, favor: 0 });
+  I.world()?.setTide?.(null, true); if (inZone()) { I.world()?.setStartRing?.(true); I.world()?.setCrowd?.(0.2); }
+}
+function srvMobs() { S.mobs = (S.srvIds || []).map((id) => srvGet(id)).filter(Boolean); S.boss = S.srvBoss ? srvGet(S.srvBoss) || null : null; if (S.soak) S.soak.e = S.boss; }
+function applySrv(s) {
+  const was = S.active;
+  Object.assign(S, { active: !!s.a, stage: s.st, phase: s.ph, t: s.t, breatherT: s.bt, mods: s.mods || [], mod: s.mod, copied: s.cp, nextCopy: s.nx, favor: s.fv || 0, hard: !!s.hd, n: s.n || 1, srvIds: s.ids || [], srvBoss: s.b || 0 });
+  S.cast = s.c ? { name: s.c.n, t: Math.max(0, s.c.d - s.c.l), dur: s.c.d, icon: s.c.i || '⚔️' } : null;
+  S.volley = s.v ? { safe: s.v.s.map(([x, z, r]) => ({ x, z, r })), until: GT() + s.v.l } : null;
+  srvMobs();
+  S.soak = s.sk ? { left: s.sk.l, shield: s.sk.s, e: S.boss } : null;
+  const td = s.td ?? null; if (td !== (S.tide?.r ?? null)) { S.tide = td != null ? { r: td } : null; I.world()?.setTide?.(td, td == null); }
+  if (was !== S.active) { I.world()?.setStartRing?.(!S.active); if (!S.active) { C.hazards.length = 0; S.decals.forEach((d) => d.kill()); } }
+  I.world()?.setCrowd?.(!S.active ? 0.2 : S.stage >= 4 ? Math.min(1, 0.5 + S.favor * 0.05 + (S.hard ? 0.5 : 0)) : 0.6);
+}
+export function serverMsg(m, get) {
+  if (!inZone() || !G.mpServerColo?.()) return;
+  if (get) srvGet = get; S.srv = true;
+  if (m.s) return applySrv(m.s);
+  const X = ensure();
+  switch (m.ev) {
+    case 'start': X.runs++; S.part = new Map(); S.deaths = []; S.startT = Date.now(); S.ringArmed = false;
+      I.track?.('colo_start', { lvl: G.s.level, gs: G.gearScore?.(), party: m.n, cls: G.s.cls, mods: (m.mods || []).join(','), week: isoWeek().key, how: 'server', by: m.by === G.s.name ? 'me' : 'party' });
+      G.toast(`🏛️ <b>The gauntlet begins!</b><br><span style="font-size:14px">Four champions, then the Lanista. ${m.n > 1 ? `Your party of ${m.n} — ` : ''}the gates open…</span>`, true); return;
+    case 'stage': { const st = STAGES[m.stage], md = MODS[m.mod]; S.srvIds = m.ids || []; srvMobs();
+      G.toast(`${st.icon} <b>${m.boss ? 'Final' : `Wave ${m.stage + 1}/4`}: ${st.name}</b><br><span style="font-size:14px">${md ? `${md.icon} ${md.name} — ${md.desc}${m.boss ? ' (copied: it hurt you most)' : ''}` : ''}</span>`, true); return; }
+    case 'wave': waveLoot(); I.track?.('colo_wave', { stage: m.stage + 1, key: STAGES[m.stage]?.key, secs: m.secs, lvl: G.s.level, srv: 1 });
+      G.toast(m.stage >= 3 ? `🏆 <b>Wave ${m.stage + 1} cleared!</b><br><span style="font-size:14px">The Lanista descends in ${Math.round(K.breather())} s — he copies <b>${MODS[m.next]?.icon || ''} ${MODS[m.next]?.name || ''}</b></span>` : `🏆 <b>Wave ${m.stage + 1} cleared!</b><br><span style="font-size:14px">Next: ${STAGES[m.stage + 1].name} in ${Math.round(K.breather())} s</span>`, true); return;
+    case 'kill': return srvKill(m);
+    case 'end': S.last = { why: m.why, secs: m.secs, stage: m.stage };
+      if (m.why === 'wipe') G.toast('🌊 <b>The crowd jeers…</b> The gauntlet is lost. Regroup in the antechamber and try again.', true);
+      else if (m.why === 'fled') G.toast('The gauntlet is over.');
+      return;
+    case 'nope': G.toast(m.why || 'The gauntlet cannot start'); return;
+  }
+}
+function srvKill(m) {
+  const X = ensure(), secs = m.secs | 0, wk = isoWeek(), e = S.boss;
+  X.clears++; X.best = Math.min(X.best || 1e9, secs); if (!X.first) X.first = Date.now();
+  if (e) I.burst(e.pos, 0xffd84a, 60, 12, 2); I.world()?.setCrowd?.(1);
+  G.toast(`👑 <b>Lanista Varok has fallen!</b><br><span style="font-size:14px">${fmtT(secs)} · ${m.deaths | 0} fallen · the crowd chants your name</span>`, true);
+  const el = { ok: !!m.ok, pct: m.pct || 0, dmg: m.dmg | 0, heal: m.heal | 0, tank: m.tank | 0 };
+  let loot = [], chest = false;
+  if (!el.ok) G.toast('You did not contribute enough to claim the chest (3% needed).');
+  else if (m.chest && X.chestWeek !== wk.key) { loot = rollChest(); X.chestWeek = wk.key; chest = true; } // both the server and this save agree: not claimed this week
+  else { loot = lockedReward(); G.toast(`🔒 The Champion's Chest is claimed for this week — it reopens ${new Date(wk.resetsAt).toUTCString().slice(0, 16)}.`); }
+  S.lastLoot = { at: Date.now(), secs, eligible: el, loot, chest, copied: m.copied, srv: true };
+  I.track?.('colo_kill', { secs, lvl: G.s.level, cls: G.s.cls, gs: G.gearScore?.(), party: S.n, deaths: m.deaths | 0, eligible: el.ok, chest, copied: m.copied, srv: 1, loot: loot.filter((l) => l.item).map((l) => l.item.name) });
+  G.saveNow?.();
+  if (!BOT.on) openPanel('loot');
+}
+// a server telegraph: the same decal (incl. golden safe circles, rotating cannon arcs) + a hazard the autopilot dodges
+export function serverTel(m, src) {
+  if (!inZone()) return;
+  const sh = { ...m.shape }, dur = Math.max(0.3, m.dur || 1.2), t0 = GT(), follow = m.follow && src ? src : null;
+  const yawFn = m.spin ? () => sh.yaw + m.spin * (GT() - t0) : null;
+  const shape = { ...sh, yawFn: m.spin ? () => yawFn() + Math.sign(m.spin) * 0.25 : null }, inside = shapeInside(shape); // the hazard leads a rotating beam a little
+  C.hazards.push({ id: 'cs' + ++decalN, kind: sh.kind, inside: follow ? (x, z) => { shape.x = follow.pos.x; shape.z = follow.pos.z; return inside(x, z); } : inside, until: t0 + dur, tank: !!m.tank, shape, colo: true });
+  decal(sh.kind, { ...sh, dur, color: m.color, follow, yawFn });
+  if (m.n) S.cast = { name: m.n, t: 0, dur, icon: m.icon || '⚔️', by: src?.name || '' };
+  if (m.ab === 'volley' && sh.safe) S.volley = { safe: sh.safe, until: t0 + dur };
+}
+function srvTick(dt) {
+  const p = G.p;
+  if (!G.mpServerColo?.()) { const was = S.active; srvReset(); if (was) G.toast('📡 Lost the live gauntlet — reconnecting… (your party fights on)'); return; }
+  if (S.active) {
+    S.t += dt; if (S.phase === 'breather') S.breatherT = Math.max(0, S.breatherT - dt);
+    if (S.cast) { S.cast.t += dt; if (S.cast.t >= S.cast.dur) S.cast = null; }
+  }
+  if (S.volley && S.volley.until < GT()) S.volley = null;
+  for (let i = C.hazards.length - 1; i >= 0; i--) if (C.hazards[i].colo && C.hazards[i].until < GT() - 0.5) C.hazards.splice(i, 1);
+  srvMobs();
+  heroWasDead = p.dead;
+  bot(dt);
+  uiT -= dt; if (uiT <= 0) { uiT = 0.15; renderUi(); }
+}
+
+// =====================================================================================================
 // PUBLIC API (G.colo)
 // =====================================================================================================
 const API = {
-  ZONE, STAGES, MODS, K, BOT, isoWeek, weeklyMods, chestReady, shop, buy, eligibility, rollChest, rollChestPiece, genColoWeapon, genColoShield, genRegalia, openPanel,
+  ZONE, STAGES, MODS, K, BOT, serverMsg, serverTel, srv: () => !!S.srv, isoWeek, weeklyMods, chestReady, shop, buy, eligibility, rollChest, rollChestPiece, genColoWeapon, genColoShield, genRegalia, openPanel,
   start: (why) => startRun(why || 'api'),
   reset() { if (S.active) endRun('reset'); clearRun(); },
   forceMods(list) { forcedMods = list && list.length ? list.slice(0, 4) : null; return weeklyMods(); },
@@ -749,7 +837,7 @@ const API = {
       enemies: S.mobs.map((e) => ({ key: e.key, name: e.name, hp: Math.round(e.hp), maxHp: e.maxHp, dead: !!e.dead, enraged: !!e.enraged })),
       hazards: C.hazards.filter((h) => h.colo && h.until > GT()).map((h) => ({ id: h.id, kind: h.kind, left: +(h.until - GT()).toFixed(2) })), party: S.n,
       participants: [...S.part.values()].map((p) => ({ ...p, dmg: Math.round(p.dmg), heal: Math.round(p.heal), tank: Math.round(p.tank) })), deaths: [...S.deaths], last: S.last || null, lastLoot: S.lastLoot || null, lastWaveLoot: S.lastWaveLoot || null,
-      chestReady: chestReady(), week: isoWeek().key, save: { ...ensure() } };
+      chestReady: chestReady(), week: isoWeek().key, save: { ...ensure() }, srv: !!S.srv };
   },
   telemetry: () => ({ hazardsSeen: decalN }),
 };

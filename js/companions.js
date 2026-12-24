@@ -131,6 +131,7 @@ export function hire(role) {
   if (!nearMerc()) return { ok: false, reason: 'Talk to a Mercenary Captain (Thornwick or the Cinder Caldera camp)' };
   if (R.raidOnly && !legendZone(s.zone)) return { ok: false, reason: `${R.names[0]} can only be hired at a raid camp (Cinder Caldera, Sunken Colosseum)` };
   if (legendOff(role)) return { ok: false, reason: `${R.names[0]} is not for hire right now` };
+  if (G.mpServerRaid?.() || G.mpServerColo?.()) return { ok: false, reason: 'In the live raid the server\'s champions fill your party — no hire needed' }; // MP HOOK: server bot fill-ins
   if (mercs().some((m) => m.role === role)) return { ok: false, reason: `${R.name} already hired` };
   if (mercs().length >= MAX_HIRES) return { ok: false, reason: `Up to ${MAX_HIRES} companions` };
   const cost = hireCost(role);
@@ -203,7 +204,7 @@ export function onZone() { // after G.loadZone: (re)spawn hired companions near 
   const t = Date.now();
   for (const m of [...mercs()]) if (m.until <= t) dismiss(m.role, 'contract ended');
   if (G.Z?.pvp) { if (mercs().length) G.toast('Your companions wait outside the Warfront.'); return; }
-  if (G.mpServerRaid?.()) { if (mercs().length) G.toast('Your companions wait at the camp: the party fights with the live raid.'); return; } // MP HOOK: server raid instance (server bots fill empty slots)
+  if (G.mpServerRaid?.() || G.mpServerColo?.()) { if (mercs().length) G.toast('Your companions wait at the camp: the party fights with the live raid.'); return; } // MP HOOK: server raid instance (server bots fill empty slots)
   mercs().forEach((m) => spawn(m));
   G.onCompanions?.();
 }
