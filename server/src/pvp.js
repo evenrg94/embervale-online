@@ -61,10 +61,10 @@ export function createPvp(ctx) {
       if (!row || !row.data) throw new Error('hero not found in the cloud save');
       if (row.user_id !== P.uid) { flag(P, 'hero', 'hero belongs to another account'); throw new Error('not your hero'); }
       if (!P.f || !P.online || !ctx.wantsFighter(P)) return; // left meanwhile
-      const { st, skills, lvl, stock, cls, seq, bossTimers, raidKilledAt, coloWeek } = statsOf(row);
+      const { st, skills, lvl, stock, cls, seq, bossTimers, raidKilledAt, raidResetGen, coloWeek } = statsOf(row);
       if (Math.abs(lvl - P.hero.lv) > 1) flag(P, 'level', `client says Lv${P.hero.lv}, save Lv${lvl}`);
       const hpPct = Math.max(1, Math.min(100, P.hp || 100)) / 100;
-      P.f = { ready: true, mode: P.kind === 'pvp' ? 'pvp' : 'pve', bossTimers, raidKilledAt, coloWeek, cls, lvl, st, skills, stock, seq, reloadAt: 0, maxHp: st.maxHp, maxMp: st.maxMp, hp: Math.round(st.maxHp * hpPct), mp: st.maxMp,
+      P.f = { ready: true, mode: P.kind === 'pvp' ? 'pvp' : 'pve', bossTimers, raidKilledAt, raidResetGen, coloWeek, cls, lvl, st, skills, stock, seq, reloadAt: 0, maxHp: st.maxHp, maxMp: st.maxMp, hp: Math.round(st.maxHp * hpPct), mp: st.maxMp,
         cds: {}, gcd: 0, nextAtk: 0, buffs: [], deb: {}, dots: [], stun: 0, root: 0, silence: 0, dead: false, deadAt: 0, lastCombat: 0, potCd: 0,
         lastAct: nowS(), hitBy: null, match: { b: bracketOf(lvl), honor: 0, kills: 0, deaths: 0, t0: nowS() }, sent: '' };
       push(P, true);
@@ -80,7 +80,7 @@ export function createPvp(ctx) {
     const skills = new Map(skillsFor(s, st).filter((k) => k && k.id && !k.empty && !k.locked && !k.passive).map((k) => [k.id, k]));
     const stock = {}; for (const it of s.bag || []) if (it && it.type === 'cons') stock[it.key] = (stock[it.key] || 0) + (it.qty || 1);
     for (const [k, n] of Object.entries(s.pouch || {})) stock[k] = (stock[k] || 0) + (+n || 0);
-    return { st, skills, stock, raidKilledAt: s.raid?.killedAt || 0, coloWeek: s.colo?.chestWeek || null, lvl: s.level | 0 || row.level || 1, cls: s.cls, seq: `${s.saveSeq ?? ''}:${s.savedAt ?? ''}`, bossTimers: { ...(s.bossTimers || {}) } };
+    return { st, skills, stock, raidKilledAt: s.raid?.killedAt || 0, raidResetGen: s.raid?.resetGen ?? 0, coloWeek: s.colo?.chestWeek || null, lvl: s.level | 0 || row.level || 1, cls: s.cls, seq: `${s.saveSeq ?? ''}:${s.savedAt ?? ''}`, bossTimers: { ...(s.bossTimers || {}) } };
   }
   // gear / skills / points changed inside the Warfront: re-read the CLOUD save (the client never sends stats) and swap
   // in the new stats, keeping HP/MP %, cooldowns, buffs and the running match. At most once per 4 s.
@@ -330,7 +330,7 @@ export function createPvp(ctx) {
     if (!c || !(c.hp || c.mp) || c.lvl > F.lvl) { flag(P, 'potion', `bad potion ${String(m.k).slice(0, 20)}`); return; }
     if (F.potCd > t + CD_TOL) { flag(P, 'potion-cd', `${((F.potCd - t) * 1000) | 0} ms early`); return reject(P, m, 'potion cooldown'); }
     if (!(F.stock[m.k] > 0)) { flag(P, 'potion-stock', `${m.k}: none left in the save`); return reject(P, m, 'no potions'); }
-    F.stock[m.k]--; F.potCd = t + (F.mode === 'pvp' ? knobOr('pvpPotCd', 8) : 1); F.lastAct = t;
+    F.stock[m.k]--; F.potCd = t + (F.mode === 'pvp' ? knobOr('pvpPotCd', 8) : P.zone === 'caldera' ? knobOr('raidPotCd', 6) : 1); // caldera: the game's "Ember haze" F.lastAct = t;
     if (c.hp) F.hp = Math.min(F.maxHp, F.hp + c.hp);
     if (c.mp) F.mp = Math.min(F.maxMp, F.mp + c.mp);
     push(P);

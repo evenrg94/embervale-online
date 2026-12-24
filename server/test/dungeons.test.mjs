@@ -5,8 +5,9 @@ import { startServer, connect, sleep, closeAll } from './helpers.mjs';
 import { save, mockSupa } from './fixtures.mjs';
 after(closeAll);
 
+const STORY = { m3b: 1, m5c: 1, m7b: 1, c5_6: 1, c6_5: 1, c7_7: 1 }; // the story quests that open the dungeons (M6 entry gates)
 async function dungeon(zone, specs, opts = {}) {
-  const rows = {}; specs.forEach((s) => { rows['h_' + s.name] = { user: 'u_' + s.name, data: save(s.cls, s.lv, { id: 'h_' + s.name, name: s.name, ...s.o }) }; });
+  const rows = {}; specs.forEach((s) => { rows['h_' + s.name] = { user: 'u_' + s.name, data: save(s.cls, s.lv, { id: 'h_' + s.name, name: s.name, ...s.o, extra: { quests: { done: STORY } , ...(s.o?.extra || {}) } }) }; });
   const srv = await startServer({ supa: mockSupa(rows), mobs: true, ...opts });
   const cs = [];
   for (const s of specs) { const c = await connect(srv, s.name, { zone: s.zone || zone, kind: s.zone && s.zone !== zone ? 'town' : 'dungeon', p: s.p || [0, 0, 0], hero: { cls: s.cls, lv: s.lv } }); if (!s.zone || s.zone === zone) await c.wait((m) => m.t === 'pvp', 3000); cs.push(c); }

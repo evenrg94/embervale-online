@@ -71,7 +71,10 @@ export function createMobs(ctx) {
     if (M) { M.respawn = 0; log('boss_spawn', { room: S.room, k: B.key }); }
   }
   const eligible = (P, key) => !((P.f?.bossTimers?.[key] || 0) > ctx.now());
-  const raidEligible = (P) => !P.isBot && !((P.f?.raidKilledAt || 0) + knobOr('raidRespawnH', 24) * 3600e3 > ctx.now());
+  // the hero's own raid lockout (saved raid.killedAt + raidRespawnH); the admin's raidResetGen knob clears it, as in raid.js
+  const raidKilled = (P) => { const g = knobOr('raidResetGen', 0); return g && (P.f?.raidResetGen ?? 0) !== g ? 0 : P.f?.raidKilledAt || 0; };
+  const raidEligibleAt = (P) => { const k = raidKilled(P); return k ? k + knobOr('raidRespawnH', 24) * 3600e3 : 0; };
+  const raidEligible = (P) => !P.isBot && !(raidEligibleAt(P) > ctx.now());
   function place(S, M) { // random open spot in the home circle (the game's placeInHome)
     const h = M.home; let bx = h.x, bz = h.z;
     for (let k = 0; k < 24; k++) { const a = rand(rnd, 0, 6.28), d = Math.sqrt(rnd()) * h.r, x = h.x + Math.cos(a) * d, z = h.z + Math.sin(a) * d; if (!S.N || S.N.free(x, z)) { bx = x; bz = z; break; } }
@@ -177,10 +180,10 @@ export function createMobs(ctx) {
   // a player's hit (already computed by the combat engine): threat, tagging, death -> credit
   function damage(M, A, dmg) {
     if (M.dead) return;
-    if (M.immune) return; // Vyrnax while the Ember Pylons shield it
+    if (M.immune || M.hidden) return; // Vyrnax while the Ember Pylons shield it / while it sleeps
     if (M.colo) { const S = sims.get(M.zone); if (S?.colo) dmg = co.onDamage(S, M, A, dmg); }
     M.hp -= dmg; M.seq++; M.tags.add(A.id); aggro(M, A, dmg);
-    if (M.raidBoss) M.contrib.set(A.id, (M.contrib.get(A.id) || 0) + dmg);
+    if (M.raidBoss || M.raidAdd || M.raidPylon) { const S = sims.get(M.zone); if (S?.raid) vy.onDamage(S, A, dmg); } // the raid's contribution / damage meter
     if (M.hp <= 0) die(M, A);
   }
   // Credit (MMO tagging rule): every player who damaged the monster, plus their party members within 50 m in the zone.
@@ -196,7 +199,8 @@ export function createMobs(ctx) {
     for (const id of M.tags) { const P = players.get(id); if (P?.online && P.room === M.zone) credit.set(P.id, 1); }
     const elig = new Set([...(rooms.get(M.zone) || [])].filter((P) => !M.boss || (M.raidBoss ? raidEligible(P) : eligible(P, M.key))).map((P) => P.id));
     if (M.raidBoss) { // raid: heroes not locked out (their own raid.killedAt) who were in the fight; loot needs 3 % contribution
-      for (const P of rooms.get(M.zone) || []) if (P.ws && P.f?.ready && elig.has(P.id) && dist(P, M) < 60) { const c = M.contrib.get(P.id) || 0; send(P, { t: 'mk', id: M.id, k: M.key, l: M.lvl, b: 'r', x: +M.x.toFixed(2), z: +M.z.toFixed(2), share: 1, ok: c >= M.maxHp * 0.03 ? 1 : 0, pct: +(100 * c / M.maxHp).toFixed(1), secs: Math.round(sims.get(M.zone)?.R?.t || 0) }); P.f.raidKilledAt = ctx.now(); }
+      const party = S?.raid ? vy.meter(S) : [];
+      for (const P of rooms.get(M.zone) || []) if (P.ws && P.f?.ready && elig.has(P.id) && dist(P, M) < 60) { const sh = vy.share(S, P.id); send(P, { t: 'mk', id: M.id, k: M.key, l: M.lvl, b: 'r', x: +M.x.toFixed(2), z: +M.z.toFixed(2), share: 1, ok: sh.ok ? 1 : 0, pct: sh.pct, secs: Math.round(S?.R?.t || 0), party, mh: M.maxHp }); P.f.raidKilledAt = ctx.now(); P.f.raidResetGen = knobOr('raidResetGen', 0); }
       M.tags.clear(); M.threat.clear(); log('raid_kill', { room: M.zone }); return;
     }
     if (M.boss) { // the boss rewards only heroes whose own boss timer allowed it; their timer starts now (server copy + their save via the client)
@@ -214,7 +218,7 @@ export function createMobs(ctx) {
   const entry = (M) => { const e = [M.id, Math.round(M.x * 10), Math.round(M.z * 10), Math.round(M.yaw * 100), Math.max(0, Math.round(M.hp / M.maxHp * 1000) / 10), (M.moving ? 1 : 0) | (M.dead ? 2 : 0) | (M.enraged ? 4 : 0) | (M.flying ? 8 : 0) | (M.immune ? 16 : 0), M.ac, M.target || 0]; return e; };
   const profile = (M) => ({ id: M.id, k: M.key, l: M.lvl, hx: M.home.x, hz: M.home.z, hr: M.home.r, b: M.boss ? 1 : undefined, s: M.summoned ? 1 : undefined, mh: M.raidBoss || M.raidAdd || M.raidPylon || M.colo ? M.maxHp : undefined, r: M.raidBoss ? 1 : undefined, c: M.colo ? 1 : undefined });
   // what boss mechanics (bosses.js) need from here
-  const vy = createVyrnax({ rnd, nowS, log, knobOr, send, after: (s, fn) => ctx.after(s, fn), units: (S) => [...(rooms.get(S.room) || [])].filter((P) => P.online && P.f?.ready && P.f.mode === 'pve'),
+  const vy = createVyrnax({ rnd, nowS, log, knobOr, send, lava: () => zoneNav('caldera')?.lava, eligible: (P) => raidEligible(P), eligibleAt: (P) => raidEligibleAt(P), after: (s, fn) => ctx.after(s, fn), units: (S) => [...(rooms.get(S.room) || [])].filter((P) => P.online && P.f?.ready && P.f.mode === 'pve'),
     hitUnit: (M, u, raw, o) => ctx.mobHitsPlayer(M, u, raw, o) || 0, pctHit: (u, pct, M, by) => ctx.trueHit(u, u.f.maxHp * pct, M, by), knock: (u, from, d) => { ctx.shovePlayer(u, u.x + (u.x - from.x) / (Math.hypot(u.x - from.x, u.z - from.z) || 1) * d, u.z + (u.z - from.z) / (Math.hypot(u.x - from.x, u.z - from.z) || 1) * d); u.f.stun = Math.max(u.f.stun, nowS() + 0.4); },
     debuff: (u, d) => ctx.debuffPlayer(u, d), spawn: (S, k, lvl, home, o) => S.add(k, lvl, home, o), aggro: (M, u, v) => aggro(M, u, v), killMob: (M) => { M.tags.clear(); die(M, null); } });
   function removeMob(S, M) { byId.delete(M.id); S.mobs = S.mobs.filter((x) => x !== M); for (const P of rooms.get(S.room) || []) if (P.knownM?.delete(M.id)) send(P, { t: 'ml', id: M.id }); }
@@ -224,7 +228,7 @@ export function createMobs(ctx) {
     shove: (u, x, z) => (u.isBot ? (u.x = x, u.z = z, u.seq++) : ctx.shovePlayer(u, x, z)), stun: (u, s) => { u.f.stun = Math.max(u.f.stun, nowS() + s); ctx.push(u); }, push: (u) => ctx.push(u),
     spawn: (S, k, lvl, home, o) => S.add(k, lvl, home, o), aggro: (M, u, v) => aggro(M, u, v), killMob: (M) => { M.tags.clear(); M.hp = 0; die(M, null); }, removeMob, walkable: (S, x, z) => !S.N || S.N.walkable(x, z), deb }); // champions: the arena shape only (the game's moveTo)
   // what the bot fill-ins need from each raid controller (arena, telegraphs to dodge, who to hit, where to stand)
-  const vyCtl = { arena: VY_ARENA, busy: (S) => !!S.R?.engaged, hz: (S) => S.R?.hz || [],
+  const vyCtl = { arena: VY_ARENA, busy: (S) => !!S.R?.engaged, hz: (S) => S.R?.hz || [], lavaAt: (S, x, z) => vy.lavaAt(S, x, z),
     foes: (S) => S.mobs.filter((M) => !M.dead && !(M.raidBoss && M.immune) && (M.raidBoss || M.raidAdd || M.raidPylon)),
     pick: (S, B, F) => (B.botRole === 'guardian' && F.find((M) => M.raidBoss)) || F.find((M) => M.raidPylon) || F.find((M) => M.raidAdd && M.target === B.id) || F.find((M) => M.raidBoss) || F[0] };
   const coloCtl = { arena: { ...CO_ARENA, botSpawn: { x: 0, z: CO_ARENA.startRing.z + 5 }, botRespawn: CO_ARENA.spawn }, busy: (S) => !!S.C?.active, hz: (S) => S.C?.hz || [], walkable: (S, x, z) => !S.N || S.N.free(x, z),

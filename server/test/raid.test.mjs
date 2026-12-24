@@ -59,11 +59,38 @@ describe('Vyrnax raid instance', () => {
     a.send({ t: 'pinv', n: 'Eon' }); const i = await b.wait((m) => m.t === 'pinv'); b.send({ t: 'pacc', fi: i.fi }); await a.wait((m) => m.t === 'party' && m.p?.m.length === 2); await sleep(300);
     const e = boss(); for (const c of [a, b]) { P(c).x = e.x + 5; P(c).z = e.z; }
     await sleep(300);
-    e.contrib.set(P(a).id, e.maxHp * 0.05);
+    srv.pvp.mobs.vy.onDamage(S(), P(a), e.maxHp * 0.05);
     e.hp = 1; S().R.phase = 3; S().R.cast = null; e.immune = false;
     srv.pvp.mobs.damage(e, P(a), 10);
     const k = await a.wait((m) => m.t === 'mk' && m.b === 'r', 2000); assert.equal(k.ok, 1); assert.ok(k.pct >= 3);
     await sleep(200); assert.ok(!b.msgs.some((m) => m.t === 'mk' && m.b === 'r'), 'locked out (killed 1 h ago)');
     await srv.close();
   });
+  test('M6: lava rivers hurt on the server (width by phase); the Ember haze potion cooldown; the damage meter', async () => {
+    const { srv, cs: [a], P, S, boss } = await raid([{ name: 'Lav', cls: 'fighter', lv: 50 }], { knobs: undefined });
+    srv.pvp.setKnobs({ mpRaidBots: 0 });
+    const L = (await import('../src/nav.js')).zoneNav('caldera').lava, pt = L.rivers[0][30];
+    assert.ok(srv.pvp.mobs.vy.lavaAt(S(), pt[0], pt[1]), 'a river point is lava'); assert.ok(!srv.pvp.mobs.vy.lavaAt(S(), 0, 40), 'the entrance is not');
+    P(a).x = pt[0]; P(a).z = pt[1];
+    const h = await a.wait((m) => m.t === 'mh' && m.by === 'lava', 3000); assert.ok(h.d > 0);
+    await a.wait((m) => m.t === 'c' && /standing in lava/.test(m.m), 1000);
+    P(a).x = 0; P(a).z = 40;
+    a.send({ t: 'pot', k: 'hp4' }); await sleep(150); a.send({ t: 'pot', k: 'hp4' });
+    const no = await a.wait((m) => m.t === 'nope' && /potion/.test(m.why), 2000); assert.ok(no, 'caldera potion cooldown (raidPotCd 6 s)');
+    const e = boss(); P(a).x = e.x + 3; P(a).z = e.z; await sleep(300);
+    srv.pvp.mobs.vy.onDamage(S(), P(a), 12345);
+    const mt = await a.wait((m) => m.t === 'raid' && m.meter?.some((r) => r.n === 'Lav' && r.d >= 12345), 4000); assert.ok(mt);
+    await srv.close();
+  });
+  test('M6: the wyrm sleeps while every hero here is locked out (solo schedule); the admin raidResetGen wakes it', async () => {
+    const { srv, cs: [a], S, boss, P } = await raid([{ name: 'Zz', cls: 'mage', lv: 50, o: { extra: { raid: { killedAt: Date.now() - 3600e3, resetGen: 0 } } } }]);
+    await sleep(300);
+    assert.ok(boss().hidden, 'asleep'); await a.wait((m) => m.t === 'c' && /sleeps/.test(m.m), 2000);
+    P(a).x = boss().x + 2; P(a).z = boss().z; await sleep(300); assert.ok(!S().R.engaged, 'cannot be pulled');
+    assert.ok(!a.msgs.some((m) => m.t === 'mj' && m.m.k === 'vyrnax'), 'not drawn');
+    srv.pvp.setKnobs({ raidResetGen: 7 }); await sleep(300);
+    assert.ok(!boss().hidden, 'awake after the admin respawn'); await a.wait((m) => m.t === 'mj' && m.m.k === 'vyrnax', 2000);
+    await srv.close();
+  });
 });
+

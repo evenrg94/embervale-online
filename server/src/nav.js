@@ -50,7 +50,7 @@ export function zoneNav(zone) {
       for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) for (const c of near(grid, x + ox * CELL, z + oz * CELL)) if (Math.hypot(x - c.x, z - c.z) < c.r + 0.45 && c.kind !== 'water') return false;
       return true;
     }
-    N = { zone, kind: d.kind, circles: d.circles.length, bounds: d.bounds, spawn: d.spawn, walkable, heightAt, losBlocker, los: (ax, az, bx, bz) => !losBlocker(ax, az, bx, bz), free };
+    N = { zone, kind: d.kind, circles: d.circles.length, bounds: d.bounds, spawn: d.spawn, walkable, heightAt, losBlocker, los: (ax, az, bx, bz) => !losBlocker(ax, az, bx, bz), free, lava: d.lava || null }; // lava: the caldera's rivers (raid_vyrnax.js)
   }
   cache.set(zone, N);
   return N;

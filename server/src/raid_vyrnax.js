@@ -5,8 +5,11 @@
 // flight at 55 % → P3 at 40 %: enrage, the lava rises every 35 s, Heart of Embers soaks; hard enrage after 18 min),
 // same abilities (Rending Claw → Scorched Armor, Fire Breath cone → burn + Ash-Blind, Tail Sweep rear cone → knock-back
 // + Cinder Weakness, Ember Spawn adds, Meteor Rain, Dive Bomb) and level-difference rules.
-// Not ported (stay client-side, solo only): the world-boss lockout schedule (the server uses each hero's saved
-// raid.killedAt for credit), raid loot tables (rolled by the hero's client after the server's credit), raid UI art.
+// M6: the caldera's lava rivers (width per phase, the game's 5 % / 8 % max HP per second) and the rising ring, the
+// "Ember haze" potion cooldown (pvp.js), the party damage meter (damage on the wyrm / adds / pylons + damage taken +
+// healing received, the game's 3 % contribution rule) and the lockout: the wyrm sleeps while every hero in the instance
+// is locked out (each hero's own saved raid.killedAt + raidRespawnH, cleared by the admin raidResetGen knob) — the
+// solo game's per-hero schedule. Raid loot tables stay with the hero's client (rolled after the server's credit).
 import * as D from '../../js/data.js';
 import { mobStats, mobAim, mobEva } from '../../js/items.js';
 
@@ -39,8 +42,8 @@ export function createVyrnax(X) { // X: {rnd, knobOr, nowS, send, units(S), hitU
   function setup(S) {
     const sp = ARENA.bossSpawn;
     const e = X.spawn(S, 'vyrnax', BOSS_LVL, { x: sp.x, z: sp.z, r: ARENA.radius }, { at: { x: sp.x, z: sp.z }, leash: 999 });
-    e.raidBoss = true; e.boss = true; e.respawn = 0; bossStats(S, e); setBossHp(e, 1);
-    S.R = { boss: e, engaged: false, phase: 0, t: 0, pylons: [], adds: [], cast: null, cd: {}, pending: [], radius: ARENA.radius, deaths: 0 };
+    e.raidBoss = true; e.boss = true; e.respawn = 0; bossStats(S, e); setBossHp(e, 1); e.hidden = !!X.knobOr('mpRaidSleepLocked', 1); // shown once an eligible hero is here (tick)
+    S.R = { boss: e, engaged: false, phase: 0, t: 0, pylons: [], adds: [], cast: null, cd: {}, pending: [], radius: ARENA.radius, deaths: 0, part: new Map(), prevHp: new Map(), halfW: null, lavaT: 0, meterT: 0 };
     return e;
   }
   // a telegraphed hit: clients draw it (circle / cone), the server resolves it after dur on whoever stands inside
@@ -51,11 +54,31 @@ export function createVyrnax(X) { // X: {rnd, knobOr, nowS, send, units(S), hitU
     R.pending.push({ at: X.nowS() + dur, run: () => { if (!R.boss || R.boss.dead) return; if (o.follow) { shape.x = R.boss.x; shape.z = R.boss.z; } fn(alive(S).filter((u) => inside(u.x, u.z))); } });
     if (o.cast !== false && name) { R.cast = { name, t: 0, dur }; ev(S, { cast: name, dur }); }
   }
+  // ---- contribution (the game's part(): damage on raid units + damage taken + healing received) + the damage meter
+  const part = (S, u) => { let P = S.R.part.get(u.id); if (!P) { P = { name: u.hero?.name || 'hero', bot: u.isBot ? 1 : 0, dmg: 0, heal: 0, tank: 0 }; S.R.part.set(u.id, P); } return P; };
+  const pct = (S, u, p, M, by) => { const d = X.pctHit(u, p, M, by) || 0; part(S, u).tank += d; return d; };
+  function onDamage(S, A, dmg) { if (S.R && A?.id && dmg > 0) part(S, A).dmg += dmg; }
+  function share(S, id) { const P = S.R?.part.get(id), ref = S.R?.boss?.maxHp || 1; const score = P ? P.dmg + P.heal + P.tank : 0; return { ok: score >= ref * 0.03, pct: +(100 * score / ref).toFixed(1) }; }
+  const meter = (S) => [...S.R.part.values()].filter((p) => p.dmg + p.heal + p.tank > 0).sort((a, b) => b.dmg - a.dmg).slice(0, 8).map((p) => ({ n: p.name, d: Math.round(p.dmg), h: Math.round(p.heal), t: Math.round(p.tank), b: p.bot || undefined }));
+  function healTick(S) { const R = S.R; for (const u of X.units(S)) { const F = u.f, pv = R.prevHp.get(u.id); if (R.engaged && pv && !pv.dead && !F.dead && F.hp > pv.hp) part(S, u).heal += F.hp - pv.hp; R.prevHp.set(u.id, { hp: F.hp, dead: F.dead }); } }
+  // ---- the caldera's lava: rivers (half width by phase, eased like world.js) + the rising ring in P3
+  function lavaAt(S, x, z) {
+    const R = S.R, L = X.lava?.(); const dc = d2({ x, z }, ARENA.center);
+    if (R.phase >= 3 && R.radius < ARENA.radius && dc <= ARENA.radius + 4 && dc > R.radius) return true;
+    if (!L) return false; const w = R.halfW ?? 0.9;
+    for (const pts of L.rivers) for (let i = 1; i < pts.length; i++) { const [ax, az] = pts[i - 1], [bx, bz] = pts[i], dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz || 1; let t = ((x - ax) * dx + (z - az) * dz) / l; t = Math.max(0, Math.min(1, t)); if (Math.hypot(x - (ax + t * dx), z - (az + t * dz)) < w) return true; }
+    return false;
+  }
+  function lavaTick(S, dt) {
+    const R = S.R, L = X.lava?.(); if (L) { const tw = L.halfW[R.phase] ?? L.halfW[1]; R.halfW = R.halfW == null ? tw : R.halfW + (tw - R.halfW) * Math.min(1, dt * 0.8); }
+    R.lavaT -= dt; if (R.lavaT > 0) return; R.lavaT = 0.5;
+    for (const u of alive(S)) if (lavaAt(S, u.x, u.z)) { pct(S, u, (R.phase >= 3 ? 0.08 : 0.05) * 0.5, R.boss, 'lava'); if (u.ws && !u.lavaWarn) { u.lavaWarn = 1; X.send(u, { t: 'c', ch: 's', m: '🔥 You are standing in lava!', ts: Date.now(), raid: 1 }); } }
+  }
   function bossHit(S, u, mult, o = {}) {
     const R = S.R, e = R.boss; if (u.f.dead) return 0;
     const raw = K.baseRaw() * mult * K.dmgMult() * ldBossDmg(S) * (R.phase >= 3 ? 1.3 : 1);
     const magic = MAGIC.includes(o.by);
-    const done = X.hitUnit(e, u, raw * (magic ? K.magicMult() : 1), { sure: !!o.sure, magic });
+    const done = X.hitUnit(e, u, raw * (magic ? K.magicMult() : 1), { sure: !!o.sure, magic }); part(S, u).tank += done || 0;
     if (o.debuff && done > 0) debuff(u, o.debuff);
     if (o.burn && !u.f.dead) { u.f.dots.push({ a: 0, dps: u.f.maxHp * 0.022, until: X.nowS() + 6, next: X.nowS() + 1, raw: true }); }
     if (o.knock && !u.f.dead) X.knock(u, o.from || e, o.knock);
@@ -102,8 +125,8 @@ export function createVyrnax(X) { // X: {rnd, knobOr, nowS, send, units(S), hitU
     say(S, '💛 Heart of Embers — stand in the golden circle together!', true);
     tele(S, { kind: 'circle', x: p.x, z: p.z, r: 4.5 }, 6, 'Heart of Embers', (hit) => {
       const n = hit.length;
-      if (!n) { say(S, '💥 Nobody shared the Heart of Embers!', true); alive(S).forEach((u) => X.pctHit(u, 3, e, 'heart-unsoaked')); }
-      else hit.forEach((u) => X.pctHit(u, 0.6 * Math.pow(n, -0.7), e, 'heart'));
+      if (!n) { say(S, '💥 Nobody shared the Heart of Embers!', true); alive(S).forEach((u) => pct(S, u, 3, e, 'heart-unsoaked')); }
+      else hit.forEach((u) => pct(S, u, 0.6 * Math.pow(n, -0.7), e, 'heart'));
     }, { color: 0xffc23a, soak: true, ab: 'heart' });
   }
   function pylons(S, hpPct = 1) {
@@ -126,6 +149,7 @@ export function createVyrnax(X) { // X: {rnd, knobOr, nowS, send, units(S), hitU
     bossStats(S, e); setBossHp(e, R.startN); R.lockHp = e.hp;
     R.cd = { claw: X.nowS() + 12, breath: X.nowS() + 7, tail: X.nowS() + 4, adds: X.nowS() + 20, meteor: X.nowS() + 99, dive: X.nowS() + 99, heart: 0, shrink: 0 };
     for (const u of alive(S)) if (u.botRole === 'guardian') X.aggro(e, u, 8000);
+    R.part = new Map(); for (const u of alive(S)) part(S, u);
     ev(S, { phase: 1, engaged: 1, hp: e.maxHp, party: R.startN }); say(S, '🐉 Emberwyrm Vyrnax awakens!', true);
   }
   function enrage(S, e) {
@@ -138,7 +162,7 @@ export function createVyrnax(X) { // X: {rnd, knobOr, nowS, send, units(S), hitU
     say(S, why === 'wipe' ? '🔥 Vyrnax stands victorious… The wyrm settles back into the magma.' : 'Vyrnax loses interest and returns to its nest.', true);
     for (const m of [...R.adds, ...R.pylons]) if (!m.dead) X.killMob(m, true);
     Object.assign(e, { hp: e.maxHp, stun: 0, deb: {}, dots: [], target: 0, flying: false, x: ARENA.bossSpawn.x, z: ARENA.bossSpawn.z }); e.threat.clear(); e.seq++;
-    Object.assign(R, { engaged: false, phase: 0, t: 0, adds: [], pylons: [], cast: null, sky: null, pending: [], wipeT: 0 }); setBossHp(e, 1);
+    Object.assign(R, { engaged: false, phase: 0, t: 0, adds: [], pylons: [], cast: null, sky: null, pending: [], wipeT: 0, part: new Map() }); setBossHp(e, 1);
     ev(S, { phase: 0, reset: why });
   }
   // the controller: replaces the generic monster step for the boss (adds/pylons keep the generic AI)
@@ -147,9 +171,18 @@ export function createVyrnax(X) { // X: {rnd, knobOr, nowS, send, units(S), hitU
     const t = X.nowS(); if (e.moving) { e.moving = false; e.seq++; }
     for (let i = R.pending.length - 1; i >= 0; i--) if (R.pending[i].at <= t) { const p = R.pending.splice(i, 1)[0]; try { p.run(); } catch (err) { X.log('raid_err', { e: String(err.message || err).slice(0, 80) }); } }
     for (const p of R.pylons) if (R.engaged && !p.dead && t >= p.pulseT) { p.pulseT = t + rand(8, 10); tele(S, { kind: 'circle', x: p.x, z: p.z, r: 5 }, 1.5, null, (hit) => hit.forEach((u) => bossHit(S, u, 1.1, { sure: true, by: 'pylon' })), { cast: false, ab: 'pylon' }); }
+    lavaTick(S, dt); healTick(S);
+    R.meterT -= dt; if (R.meterT <= 0 && R.engaged) { R.meterT = 2; ev(S, { meter: meter(S) }); }
     if (e.dead) return;
     const units = alive(S);
-    if (!R.engaged) { e.hp = Math.max(e.hp, 1); if (units.some((u) => d2(u, e) < 18) || e.hp < e.maxHp) engage(S, e); else return; }
+    if (!R.engaged) {
+      // the solo game's schedule, per hero: the wyrm sleeps while every hero here is still locked out (knob mpRaidSleepLocked)
+      const awake = !X.knobOr('mpRaidSleepLocked', 1) || X.units(S).some((u) => !u.isBot && X.eligible(u));
+      if (!!e.hidden === awake) { e.hidden = !awake; e.seq++; e.pv++; }
+      if (!awake) { R.told ||= new Set(); for (const u of X.units(S)) if (u.ws && !u.isBot && !R.told.has(u.id)) { R.told.add(u.id); const at = X.eligibleAt(u); X.send(u, { t: 'c', ch: 's', m: `🐉 Vyrnax sleeps in the magma — it wakes for you ${at ? 'at ' + new Date(at).toUTCString().slice(17, 22) + ' UTC' : 'soon'} (your own 24 h lockout).`, ts: Date.now(), raid: 1 }); } }
+      if (!awake) return;
+      e.hp = Math.max(e.hp, 1); if (units.some((u) => d2(u, e) < 18) || e.hp < e.maxHp) engage(S, e); else return;
+    }
     R.t += dt;
     const shielded = R.sky?.up && R.pylons.some((p) => !p.dead);
     e.immune = shielded; if (shielded) e.hp = Math.max(e.hp, R.lockHp || e.hp); else R.lockHp = e.hp;
@@ -162,9 +195,8 @@ export function createVyrnax(X) { // X: {rnd, knobOr, nowS, send, units(S), hitU
       else if (R.phase === 2 && R.sky?.up && !R.pylons.some((p) => !p.dead)) crash(S, e);
       else if (R.phase === 2 && !R.sky?.up && !R.sky?.again && pct <= 0.55 && pct > 0.45) { takeOff(S, e, true); R.sky.again = true; }
     }
-    if (R.t > K.enrageMin() * 60) { if (!R.hard) { R.hard = true; say(S, '☠️ Cataclysm — Vyrnax\'s fury consumes the caldera!', true); } R.hardT = (R.hardT || 0) - dt; if (R.hardT <= 0) { R.hardT = 2; units.forEach((u) => X.pctHit(u, 0.25, e, 'cataclysm')); } }
+    if (R.t > K.enrageMin() * 60) { if (!R.hard) { R.hard = true; say(S, '☠️ Cataclysm — Vyrnax\'s fury consumes the caldera!', true); } R.hardT = (R.hardT || 0) - dt; if (R.hardT <= 0) { R.hardT = 2; units.forEach((u) => pct(S, u, 0.25, e, 'cataclysm')); } }
     if (R.phase >= 3 && t >= R.cd.shrink) { R.cd.shrink = t + 35; R.radius = Math.max(14, R.radius - 4); ev(S, { arena: R.radius }); say(S, `🌋 The lava rises! (safe radius ${R.radius} m)`); }
-    if (R.phase >= 3) for (const u of units) if (d2(u, ARENA.center) > R.radius + 0.5) { u.lavaT = (u.lavaT || 0) - dt; if (u.lavaT <= 0) { u.lavaT = 1; X.pctHit(u, 0.08, e, 'lava'); } }
     if (e.stun > t) { R.cast = null; return; }
     if (R.cast) { R.cast.t += dt; if (R.cast.t >= R.cast.dur) R.cast = null; return; }
     let tgt = e.target ? units.find((u) => u.id === e.target) : null;
@@ -191,5 +223,5 @@ export function createVyrnax(X) { // X: {rnd, knobOr, nowS, send, units(S), hitU
     }
   }
   function move(e, x, z, spd, dt, stop) { const dx = x - e.x, dz = z - e.z, L = Math.hypot(dx, dz); if (L <= stop) return false; const st = Math.min(L - stop, spd * dt); e.x += dx / L * st; e.z += dz / L * st; e.yaw = Math.atan2(dx, dz); e.moving = true; e.seq++; return true; }
-  return { setup, tick, reset, state: (S) => S.R && { engaged: S.R.engaged, phase: S.R.phase, sky: !!S.R.sky?.up, pylons: S.R.pylons.filter((p) => !p.dead).length, adds: S.R.adds.filter((a) => !a.dead).length, radius: S.R.radius, pct: S.R.boss.hp / S.R.boss.maxHp, cast: S.R.cast?.name || null, t: Math.round(S.R.t) } };
+  return { setup, tick, reset, onDamage, share, meter, lavaAt, state: (S) => S.R && { engaged: S.R.engaged, phase: S.R.phase, sky: !!S.R.sky?.up, pylons: S.R.pylons.filter((p) => !p.dead).length, adds: S.R.adds.filter((a) => !a.dead).length, radius: S.R.radius, pct: S.R.boss.hp / S.R.boss.maxHp, cast: S.R.cast?.name || null, t: Math.round(S.R.t) } };
 }

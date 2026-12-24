@@ -10,6 +10,7 @@ import { ANIM, ZONE_KINDS, isZone, num, int, cleanName, cleanText, cleanHero, ma
 import { filterChat } from './filter.js';
 import { createPvp } from './pvp.js';
 import { makeSupa } from './supa.js';
+import { createGates, gated } from './gates.js';
 
 export const PROTO = 1;
 export const VERSION = '0.1.0';
@@ -60,6 +61,7 @@ export function createMpServer(opts = {}) {
   // server monsters: shared field zones + per-party dungeon instances + the Vyrnax raid + the Sunken Colosseum
   const mobZone = (P) => P.kind === 'field' || P.kind === 'dungeon' || (P.kind === 'raid' && (P.zone === 'caldera' || P.zone === 'colosseum'));
   const wantsFighter = (P) => P.kind === 'pvp' || (mobZone(P) && mobsOn() && !!P.room && P.room.split('#')[0] === P.zone);
+  const gates = createGates({ supa, log, now: () => now() });
   const pvp = createPvp({ log, send: (P, m) => send(P, m), players, rooms, supa, now: () => Date.now(), allocId: () => nextId++, roomKind: (P) => P.kind, wantsFighter, knobs: C.knobs, rnd: C.rnd });
   const loadKnobs = () => supa.on && supa.knobs().then((k) => pvp.setKnobs({ ...k, ...(C.knobs || {}) })).catch(() => {});
   loadKnobs();
@@ -149,7 +151,7 @@ export function createMpServer(opts = {}) {
           V.knownM ||= new Map(); const me = [];
           for (const M of S.mobs) {
             const d = Math.hypot(M.x - V.x, M.z - V.z); let k = V.knownM.get(M.id);
-            if (d > C.farR + (k ? 10 : 0)) { if (k) { V.knownM.delete(M.id); send(V, { t: 'ml', id: M.id }); } continue; }
+            if (M.hidden || d > C.farR + (k ? 10 : 0)) { if (k) { V.knownM.delete(M.id); send(V, { t: 'ml', id: M.id }); } continue; } // hidden: the sleeping wyrm
             if (!k || k.pv !== M.pv) { send(V, { t: 'mj', m: pvp.mobs.profile(M) }); if (!k) { k = { pv: M.pv, seq: -1, at: -99 }; V.knownM.set(M.id, k); } else k.pv = M.pv; }
             if (k.seq === M.seq) continue;
             if (d > C.nearR && tickN - k.at < C.farEvery) continue;
@@ -256,6 +258,15 @@ export function createMpServer(opts = {}) {
   function onZone(P, m) {
     if (!P.buckets.zone.take()) return strike(P, 'zone rate');
     if (!isZone(m.z)) return strike(P, 'zone key');
+    const seq = P.zoneSeq = (P.zoneSeq || 0) + 1;
+    if (gated(m.z) && m.z !== P.zone) { // level / story-quest gate from the cloud save (M6); the old room is kept meanwhile
+      gates.check(P, m.z).then((g) => { if (P.zoneSeq !== seq || !P.online) return; if (g.ok) enterZone(P, m); else refuse(P, m.z, g); });
+      return;
+    }
+    enterZone(P, m);
+  }
+  function refuse(P, zone, g) { const b = gates.backOf(zone); send(P, { t: 'zrej', z: zone, why: g.reason, back: b.z, at: b.at }); pvp.flag(P, 'gate', `${zone}: ${g.reason}`.slice(0, 110)); }
+  function enterZone(P, m) {
     P.zone = m.z; P.kind = ZONE_KINDS.has(m.k) ? m.k : 'field';
     const x = num(m.p?.[0], -2000, 2000), y = num(m.p?.[1], -200, 400), z = num(m.p?.[2], -2000, 2000);
     if (x != null && z != null) { P.x = x; P.y = y ?? 0; P.z = z; }
@@ -379,6 +390,7 @@ export function createMpServer(opts = {}) {
     send(P, { t: 'welcome', id: P.id, v: PROTO, hz: C.tickHz, s: now(), resumed, n: online().length, motd: C.motd || '', partyMax: C.partyMax, mobs: mobsOn() ? 1 : 0 });
     send(P, { t: 'hist', ch: 'w', l: hist.get('w') || [] });
     setRoom(P, true);
+    if (gated(P.zone)) { const z = P.zone; gates.check(P, z).then((g) => { if (!g.ok && P.zone === z && P.online) { P.zone = null; setRoom(P, true); refuse(P, z, g); } }); } // joined (or resumed) inside a gated zone
     const Pa = partyOf(P);
     if (Pa) { send(P, { t: 'hist', ch: 'p', l: hist.get('p:' + Pa.id) || [] }); partySend(Pa, true); }
     log(resumed ? 'resume' : 'join', { id: P.id, u: P.uidh, via: who.via, zone: P.zone, n: online().length });

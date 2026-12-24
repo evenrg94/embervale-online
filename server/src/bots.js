@@ -56,6 +56,7 @@ export function createBots(ctx) {
       if (safe && dist(safe, B) > safe.r * 0.5) moved = step(S, B, safe.x, safe.z, 7, dt); // golden circle (Spear Volley)
       else if (safe) moved = false;
       else if (soak && !soak.inside(B.x, B.z)) moved = step(S, B, soak.shape.x, soak.shape.z, 7, dt);
+      else if (ctl.lavaAt?.(S, B.x, B.z)) { for (let k = 0; k < 8 && !moved; k++) { const a = k * Math.PI / 4, tx = B.x + Math.sin(a) * 4, tz = B.z + Math.cos(a) * 4; if (!ctl.lavaAt(S, tx, tz)) moved = step(S, B, tx, tz, 7, dt); } } // out of the lava river
       else if (bad) { const dx = B.x - bad.shape.x, dz = B.z - bad.shape.z, L = Math.hypot(dx, dz) || 1; moved = step(S, B, B.x + dx / L * 6, B.z + dz / L * 6, 7, dt) || step(S, B, B.x - dz / L * 6, B.z + dx / L * 6, 7, dt) || step(S, B, B.x + dz / L * 6, B.z - dx / L * 6, 7, dt); }
       // 2) the Lightbinder keeps the party up
       if (B.botRole === 'lightbinder' && t >= (B.healT || 0)) {
