@@ -402,3 +402,21 @@ at 60 %, cheats from a modified client rejected and logged, honor submitted to b
 - **Tests**: `server/test/gates.test.mjs` (4), `raid.test.mjs` +2 (lava + Ember haze + meter; sleep + raidResetGen);
   `tools/t_mp_gates.py` (5, iPhone portrait), `tools/t_mp_raid.py` +3 (lava, HUD meter, loot-window meter).
 
+## 15. M7 — hardening for launch (done)
+
+- **Mobile reconnects** (`js/mp.js`): silent-link watchdog (no message for 8 s, pings every 5 s), page resume
+  (> 25 s in the background → reconnect at once; shorter → ping probe, 4 s), `online` / network-change / bfcache probes,
+  1–2 s jittered retries for 45 s after a server restart (close code 1012), "party reset" notice from a fresh server.
+- **Server**: resume within the 60 s grace keeps id / party / instance; live raids and the gauntlet freeze for
+  `mpRunGraceSecs` (20 s) when every hero dropped (bots kept, champions wait) instead of ending; per-IP connection
+  limiter (2/s, burst 30); no grace timers left behind at shutdown; zone chat of finished instances is cleaned up.
+- **Admin → Multiplayer**: *Instances* (every room / server-monster instance: heroes with HP, bots, monsters alive,
+  boss, Vyrnax phase / gauntlet stage) and a per-player **anomaly log** (anti-cheat flags, rate-limit drops, gate
+  refusals, kicks; bursts folded). Bots are no longer counted as online players.
+- **Rate limits**: unchanged numbers, now measured (`/admin/stats` `peak` + `dropWhy`): ≥ 1.5–2× headroom.
+- **Soak**: `server/test/soak.mjs` — 50 bots, 30 virtual minutes, heap flat, ~2 ms CPU per tick.
+- **Launch checklist**: `server/README.md`.
+- **Tests**: `server/test/hardening.test.mjs` (blip mid-gauntlet → frozen + resumed; Vyrnax grace then reset; admin
+  instances + anomaly log; restart 1012 + fresh server); `tools/t_mp_resilience.py` (half-open link through a TCP
+  black-hole proxy, iOS background 30 s, server restart — one iPhone-portrait context); `tools/t_mp_admin.py`.
+

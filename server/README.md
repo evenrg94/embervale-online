@@ -95,6 +95,8 @@ All admin calls need `Authorization: Bearer <MP_ADMIN_TOKEN>`. The admin portal'
 | `GET /admin/online` | who is online: name, class, level, zone, party (no emails, no user ids) |
 | `GET /admin/stats` | traffic, CPU, memory, kicks |
 | `GET /admin/flags` | live PvP anti-cheat log (rejected speed/cooldown/range/forged… actions) + honor submissions |
+| `GET /admin/instances` | every room and server-monster instance: heroes (HP), bots, monsters alive, boss, Vyrnax phase / gauntlet stage |
+| `GET /admin/player?id=N` | one player's session: traffic, speed flags, fighter HP and the anomaly log (anti-cheat flags, rate-limit drops, gate refusals, kicks) |
 | `POST /admin/broadcast {"msg":"..."}` | system message to everyone |
 | `POST /admin/kick {"name":"Hero"}` | disconnect a player (they can come back) |
 | `POST /admin/mute {"name":"Hero","minutes":60}` / `POST /admin/unmute {"name":"Hero"}` | chat mute (in memory: a restart clears it) |
@@ -108,8 +110,56 @@ MP_DEV_AUTH=1 PORT=8787 npm start # accepts unsigned "dev:<id>" tokens: NEVER in
 # game: http://localhost:8000/index.html?mp=ws://localhost:8787&mpdev=1
 node test/load.mjs 50 60          # 50 bots, 60 s: server CPU + bandwidth
 node test/pvp_matrix.mjs 30       # full live-PvP fights for every class pair (real server code)
+node --expose-gc test/soak.mjs 50 30  # soak: 50 bots, 30 virtual minutes (~70 s real), memory growth check
 ```
 
 Environment: `PORT`, `SUPABASE_URL`, `SUPABASE_JWT_SECRET` (optional), `SUPABASE_PUBLISHABLE_KEY` (defaults to the
 game's public key), `MP_ADMIN_TOKEN`, `MP_CORS_ORIGIN` (admin API origin, default `*`), `MP_MOTD` (message of the day),
 `MP_FILTER_WORDS` (comma list for the chat filter), `MP_DEV_AUTH=1` (local tests only).
+
+## Reconnects, restarts and limits (M7)
+
+- **Phones**: the game reconnects by itself when the link dies silently (no message for 8 s; it pings every 5 s),
+  when the player comes back to the page (more than 25 s in the background → a fresh connection at once, iOS drops
+  sockets of backgrounded Safari), when the network changes (`online` / connection change) and after a back-forward
+  cache restore. Within the **60 s grace** the player gets the same session back: same id, party and dungeon / raid
+  instance. A live raid or gauntlet with nobody left **freezes for 20 s** (`mpRunGraceSecs`) instead of resetting.
+  While offline the zone falls back to its own monsters (solo rules), exactly like a server outage.
+- **Server restart / deploy**: Fly sends SIGTERM → the server tells everyone "Server restarting, reconnecting shortly…",
+  closes with code 1012, and clients retry every 1–2 s (jittered) for 45 s, then back off. Measured in the browser test: back
+  online ~3 s after the new server is up. A restart loses only session state (positions, parties, running instances, mutes); the
+  game shows "your party was reset". Saves are never involved.
+- **Rate limits** (messages per second / burst, per connection): state 15/25, cast 8/14, potion 2/4, client-side PvE
+  damage 12/20, chat 1/5, party 3/8, zone 1/4, ping 2/5, all together 40/80; 60 dropped messages in 10 s = kick. New
+  connections per IP: 2/s, burst 30 (`Fly-Client-IP`). Measured peaks in tests and the soak: state 10/s (the client's
+  cap), cast ≤ 4/s, everything else ≤ 3/s, no drops — at least 1.5–2× headroom everywhere. `/admin/stats` shows `peak`
+  (msgs/s per type) and `dropWhy` so they can be re-checked with real players.
+- **Soak** (`test/soak.mjs`, 50 bots for 30 virtual minutes: fields, dungeons, Vyrnax, the Colosseum, chat, parties,
+  zone hops, 72 drop + resume): heap flat (19.0 → 18.2 MB after warm-up), ~2 ms CPU per 100 ms tick, no kicks, no
+  drops, maps bounded (players, rooms, instances, monsters, timers).
+
+## Launch checklist
+
+Before switching anything on for players:
+
+1. **Deploy** the server (path 1 or 2 above). `https://embervale-mp.fly.dev/health` answers `{"ok":true,…}`.
+2. **Secrets on Fly only** (dashboard → app → *Secrets*): `MP_ADMIN_TOKEN` (long random string). Never `MP_DEV_AUTH`.
+   No Supabase service-role key is needed — the server reads saves with each player's own token.
+3. `fly.toml`: `SUPABASE_URL` set; `auto_stop_machines = "off"`, one machine (in-memory state lives on it).
+4. **Admin portal → Multiplayer**: enter the server address + admin token → health, online list, instances load.
+5. **Your phone first**: "Use the server above here" (this device only) → play: see yourself in the online list, chat,
+   a party with a second device, a Warfront kill, a dungeon. Switch Wi-Fi ↔ mobile data mid-fight: back within ~10 s.
+6. **Release the game** with `MP_URL` set (`js/net.js`), switches still off (`mpOn` 0, `mpMobs` 0) — nobody connects.
+7. **Turn on presence**: `mpOn` = 1. Watch *Multiplayer → Online / Instances* and `/admin/stats` (`dropWhy`, kicks) for
+   a day.
+8. **Turn on the shared world**: `mpMobs` = 1 (field monsters, dungeons, Vyrnax, the Colosseum). Raid bots:
+   `mpRaidBots` / `mpRaidSize`. Watch the instances list and the anomaly logs.
+9. **Restart drill** once while few players are on: `fly apps restart embervale-mp` (or redeploy) — everyone should
+   be back within seconds; post a broadcast first ("restart in 1 minute").
+10. **Rollback** at any time: `mpMobs` = 0 → the zones' own monsters again; `mpOn` = 0 → multiplayer off. No game
+    update needed; saves were never touched.
+
+Known limits: one server machine (estimated well above 50 players: the 50-bot soak used ~2 % of a core); state is in memory (a restart resets
+parties / running raid instances, not saves); bots wear blue +6 kits (see docs, balance note); the gate check fails
+open if Supabase is unreachable (the game's own gate still applies).
+
