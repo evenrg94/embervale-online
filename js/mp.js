@@ -58,7 +58,18 @@ export function start() { // G.startGame: the hero is in the world
     wired = true; UI.mount(api);
     Net.onKick?.(() => { noRetry = 'session'; disconnect(); setStatus('offline', 'Signed in on another device'); });
     addEventListener('pagehide', () => { try { ws?.send(JSON.stringify({ t: 'bye' })); } catch {} });
-    addEventListener('online', () => { if (!stopped && !ws) connectSoon(0); });
+    // mobile networks (M7): a socket can die silently (iOS Safari in the background, Wi-Fi <-> 5G switch, captive
+    // portals). Every message refreshes lastIn; the watchdog (timers keep running in the background, unlike frames)
+    // reconnects a socket that went quiet, and coming back to the page / the network changing probes it at once.
+    addEventListener('online', () => probe('online'));
+    addEventListener('pageshow', (e) => { if (e.persisted) probe('bfcache', true); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { hiddenAt = performance.now(); return; }
+      const away = hiddenAt ? (performance.now() - hiddenAt) / 1000 : 0; hiddenAt = 0;
+      probe('resume', away > HIDDEN_RECONNECT_S); // long in the background: iOS has dropped the socket, don't wait for it
+    });
+    try { navigator.connection?.addEventListener?.('change', () => probe('network')); } catch {}
+    setInterval(watchdog, 2000);
   }
   stopped = false; noRetry = null; retry = 0; lastLookSig = '';
   UI.show(true);
@@ -69,6 +80,29 @@ export function stop() { // quit to title / sign out
   stopped = true;
   try { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'bye' })); } catch {}
   disconnect(); clearRemotes(); party = null; UI.onParty(null); UI.show(false); setStatus(enabled() ? 'offline' : 'off');
+}
+const STALE_S = 8, PROBE_S = 4, HIDDEN_RECONNECT_S = 25; // we ping every 5 s (the pong + the server's 10 s "on" keep a live link talking)
+let lastIn = 0, hiddenAt = 0, probeAt = 0, restartAt = -1e9;
+function watchdog() {
+  if (stopped || !ws) return;
+  const t = performance.now(), quiet = (t - lastIn) / 1000;
+  if (ws.readyState === 1 && status === 'online') {
+    if (quiet > 5) send({ t: 'ping', c: Date.now() });
+    if (quiet > STALE_S || (probeAt && (t - probeAt) / 1000 > PROBE_S && lastIn < probeAt)) { stats.stale = (stats.stale || 0) + 1; reconnect('stale'); }
+  }
+}
+// something happened (back to the page, network change): ping now; no answer within PROBE_S -> fresh connection
+function probe(why, hard) {
+  if (stopped || noRetry) return;
+  retry = 0; // a user who comes back should not wait out a long backoff
+  if (hard || !ws) { if (ws) reconnect(why); else connectSoon(0); return; }
+  if (ws.readyState === 1) { probeAt = performance.now(); send({ t: 'ping', c: Date.now() }); } else if (ws.readyState > 1) reconnect(why);
+}
+function reconnect(why) { // drop the (maybe half-open) socket without waiting for its close event, then connect again
+  const w = ws; ws = null; probeAt = 0; stats.reconnects = (stats.reconnects || 0) + 1; stats.lastReconnect = why;
+  if (w) { w.onclose = w.onmessage = w.onerror = null; try { w.close(4000, why); } catch {} }
+  clearRemotes(); if (mobsHere || smobs.size) localMobsFallback();
+  setStatus('offline'); connectSoon(250 + Math.random() * 500);
 }
 function disconnect() { clearTimeout(retryT); retryT = null; const w = ws; ws = null; if (w) { w.onclose = w.onmessage = w.onerror = null; try { w.close(); } catch {} } clearRemotes(); }
 function setStatus(s, why) { status = s; UI.onStatus(s, why, onlineN); }
@@ -85,18 +119,19 @@ async function connect() {
   const t0 = performance.now();
   const openT = setTimeout(() => { if (ws === w && w.readyState !== 1) { try { w.close(); } catch {} } }, 8000);
   w.onopen = () => {
-    clearTimeout(openT);
+    clearTimeout(openT); lastIn = performance.now();
     const p = G.p.pos, Z = D.ZONES[G.s.zone] || {};
     sendRaw({ t: 'hello', v: PROTO, tk, sid: Net.sessionId, h: heroCard(), z: G.s.zone, k: zoneKind(Z), p: [r2(p.x), r2(p.y), r2(p.z)] }); lastTk = tk;
     rtt = performance.now() - t0;
   };
-  w.onmessage = (ev) => { stats.msgsIn++; stats.bytesIn += ev.data.length; let m; try { m = JSON.parse(ev.data); } catch { return; } try { handle(m); } catch (e) { console.warn('[mp]', e); } };
+  w.onmessage = (ev) => { lastIn = performance.now(); if (probeAt) probeAt = 0; stats.msgsIn++; stats.bytesIn += ev.data.length; let m; try { m = JSON.parse(ev.data); } catch { return; } try { handle(m); } catch (e) { console.warn('[mp]', e); } };
   w.onclose = (ev) => {
     clearTimeout(openT);
     if (ws !== w) return;
     ws = null; clearRemotes();
     if (mobsHere || smobs.size) localMobsFallback(); // the server's monsters vanish: the zone's own come back (solo rules)
     if (ev.code === 4001) noRetry = 'session';
+    if (ev.code === 1012) { retry = 0; restartAt = performance.now(); } // the server is restarting: retry every 1-2 s (jittered) for 45 s
     if (stopped || noRetry) { setStatus('offline', noRetry === 'session' ? 'Signed in on another device' : noRetry === 'version' ? 'Reload to play online (game updated)' : noRetry === 'admin' ? 'Disconnected by a moderator' : noRetry === 'auth' ? 'Online sign-in failed' : ''); return; }
     setStatus('offline'); connectSoon();
   };
@@ -104,7 +139,7 @@ async function connect() {
 }
 function connectSoon(ms) {
   clearTimeout(retryT); if (stopped || noRetry) return;
-  const d = ms ?? Math.min(30000, 1000 * 2 ** Math.min(retry++, 5)) * (0.75 + Math.random() * 0.5); // 1, 2, 4 ... 30 s
+  const d = ms ?? (performance.now() - restartAt < 45000 ? 1000 + Math.random() * 1000 : Math.min(30000, 1000 * 2 ** Math.min(retry++, 5)) * (0.75 + Math.random() * 0.5)); // 1, 2, 4 ... 30 s
   retryT = setTimeout(() => { retryT = null; connect(); }, d);
 }
 function sendRaw(m) { if (!ws || ws.readyState !== 1) return false; const s = JSON.stringify(m); ws.send(s); stats.msgsOut++; stats.bytesOut += s.length; return true; }
@@ -154,6 +189,7 @@ function handle(m) {
       pvp = null; statSig = ''; mobsOn = !!m.mobs; mobsHere = mobsOn && isMobZone(G.s?.zone);
       if (mobsHere) { for (const e of G.ents.filter((x) => x.kind === 'mob' && !x.srv)) dropMob(e); } // (re)connected in a field zone: the server's monsters replace the local ones
       else if (isMobZone(G.s?.zone) && !G.ents.some((e) => e.kind === 'mob')) G.mpSpawnLocalMobs?.(); // e.g. server without monsters
+      if (!m.resumed && party) { party = null; UI.onParty(null); G.toast?.('The server restarted — your party was reset. Invite your friends again.'); } // a fresh server knows no parties
       myId = m.id; retry = 0; onlineN = m.n || 1; zoneWait = false; last = null; stats.t0 = stats.t0 || performance.now();
       setStatus('online'); lastLookSig = lookSig();
       if (m.motd) UI.onChat({ ch: 's', m: m.motd, ts: Date.now() });
@@ -327,7 +363,7 @@ export function tick(dt, t) {
   if (status === 'online') {
     sendState(dt);
     lookT += dt; if (lookT > 2) { lookT = 0; const sg = lookSig(); if (sg !== lastLookSig) { lastLookSig = sg; send({ t: 'look', h: heroCard() }); } }
-    pingT += dt; if (pingT > 15) { pingT = 0; send({ t: 'ping', c: Date.now() }); }
+    pingT += dt; if (pingT > 5) { pingT = 0; send({ t: 'ping', c: Date.now() }); }
     tkT += dt; if (tkT > 30) { tkT = 0; const tk = devToken() || Net.session?.access_token; if (tk && tk !== lastTk) { lastTk = tk; send({ t: 'tk', tk }); } } // Supabase refreshes tokens hourly
   }
   updateRemotes(dt, t);
@@ -530,6 +566,7 @@ export const api = {
   heroLook: () => I?.heroLook, snapshot: (look, mode, w, h) => I?.snapshot?.(look, mode, w, h),
   reconnectNow() { if (ws) { try { ws.close(); } catch {} } else connectSoon(0); },
   _ws: () => ws, // tests
+  netDbg: () => ({ quiet: +((performance.now() - lastIn) / 1000).toFixed(1), probeAt, ready: ws?.readyState ?? null, status, retry }), // tests
   get pvp() { return pvp; }, get serverMobs() { return smobs.size; }, get mobsHere() { return mobsHere; }, statDbg: () => ({ sig: statSig.length, statT, statTry }), get warfrontHumans() { return wfN; }, pvpActive,
   bandwidth() { const s = (performance.now() - (stats.t0 || performance.now())) / 1000 || 1; return { inBps: Math.round(stats.bytesIn / s), outBps: Math.round(stats.bytesOut / s), secs: Math.round(s) }; },
 };
