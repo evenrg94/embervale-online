@@ -60,7 +60,8 @@ live player, default 1), `pvpHonorGap` (0 = off: no level-gap honor rule, today'
 plus the existing `pvpDmgMult`, `pvpArmorK`, `pvpPotCd`, `pvpRegenMult`.
 
 Shared world (Phase 3): **`mpMobs` = 1** (or Fly env `MP_MOBS=1`) moves field monsters, dungeon instances, the
-Vyrnax raid and the Sunken Colosseum onto the server (the `colo*` knobs tune it exactly like the solo game); `mpRaidBots` / `mpRaidSize` (bot fill-ins, default on / 4), `mpMobIdleSecs`,
+Vyrnax raid and the Sunken Colosseum onto the server (the `colo*` knobs tune it exactly like the solo game); `mpRaidBots` / `mpRaidSize` (bot fill-ins, default on / 4), `mpRaidSleepLocked` (1 = the wyrm sleeps while every hero
+in the instance is locked out, like solo), `mpMobIdleSecs`,
 `mpDungeonIdleSecs`. Off by default: turn on after testing on your own phone.
 
 Other knobs: `mpMaxHeroes` (other players fully drawn per screen, default 20), `mpPartyXp` (shared party XP,

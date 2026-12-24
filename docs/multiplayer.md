@@ -318,8 +318,7 @@ at 60 %, cheats from a modified client rejected and logged, honor submitted to b
   telegraphs use the game's `telegraph()`, cones get a ground decal; all of them go into the game's raid hazard list
   (`companions.js` hazards), which the raid autopilot dodges; phase and arena events drive the caldera visuals
   (`setRaidPhase`, `setArenaRadius`).
-- **Not ported (yet)**: the caldera's lava rivers (only the P3 rising ring hurts on the server), the world-boss
-  schedule (each hero's own lockout is used instead), the raid HUD's damage meter (server keeps contribution only).
+- **M6 additions**: see section 14 (lava rivers, Ember haze, damage meter, per-hero sleep).
 - **Sunken Colosseum** (M5): see section 13.
 - **Cost**: 10 solo Vyrnax instances with 30 bots fighting at once: ~3 % of one core (in-process measure).
 - **Tests**: `server/test/raid.test.mjs` (bots fill missing roles, HP scaling, P2 flight + pylons + immunity, crash,
@@ -368,4 +367,38 @@ at 60 %, cheats from a modified client rejected and logged, honor submitted to b
 - **Balance note (flag)**: the bots wear blue +6 kits. At full tuning a Lv60 hero + 3 bots wiped to an enraged Varok
   in testing; the solo game's companions (incl. Bane) are stronger. Options, not changed: better bot kits for the
   Colosseum (e.g. orange Lv60), or a bot damage knob.
+
+## 14. M6 — server-side entry gates + the Vyrnax leftovers (done)
+
+- **Zone entry gates** (`server/src/gates.js`): the game gates a zone with `G.zoneReq` = `Z.minLevel` + `Z.reqQuest`
+  (a story quest turned in). The server repeats exactly that rule from the hero's **cloud save** (read-only, the
+  player's own token; cached 60 s, re-read once 1.5 s after a refusal because the save can lag a level-up). Applied on
+  every zone change and on joining/resuming inside a gated zone (the 3 story dungeons, Bastion, Observatory, Ash Throne,
+  the Cinder Caldera Lv30, the Sunken Colosseum Lv58). A refusal sends `zrej {z, why, back, at}`: the client shows a
+  friendly toast ("The Sunken Colosseum is sealed to you for now — reach Lv 58 (you are Lv 15).") and walks the hero
+  back (dungeon exit, else the zone with the portal). Each refusal is in the admin anti-cheat log (`gate`).
+  **Fail-open**: no Supabase, no token or a REST error → allowed + logged (`gate_unverified`), so an outage never
+  strands honest players; the client's own gate still applies.
+  **Not added** (they don't gate entry in the game, adding them would change the design): dungeon boss timers and
+  the raid lockout only decide credit/loot (the server already applies them there); no zone has a promotion
+  requirement today.
+- **Caldera lava rivers on the server**: the exact river polylines (`world.js buildCaldera`, exported to
+  `server/data/nav/caldera.json`), half width by phase (0.9 / 2.2 / 2.6 m, eased like the game), 5 % max HP/s (8 % in
+  P3), the rising ring in P3; "You are standing in lava!" once. The client's own lava is off in a server raid (it
+  could not change the server's HP anyway). Bots step out of lava. **Ember haze**: potions in the caldera use the
+  game's `raidPotCd` (6 s) on the server too.
+- **Damage meter fed by the server**: per unit damage on the wyrm / adds / pylons + damage taken + healing received
+  (the game's `part()`), sent every 2 s as `raid {meter}`; the raid HUD (boss frame, phase, enrage timer, cast bar —
+  now also shown in the live raid, which mirrors the server) gets a live meter row (top 4), and the loot window's party
+  meter uses the server's numbers. The 3 % loot rule now uses the same score (was: damage on the boss only).
+- **The global wake-up schedule → per hero (proposal implemented behind a knob, flagged)**: the solo game already
+  has no global clock: after a kill the wyrm sleeps 24 h *for that hero*. On the server: while **every** hero in the
+  instance is still locked out, the wyrm sleeps (not drawn, cannot be pulled; each hero is told when it wakes for
+  them); if at least one hero is eligible it is awake, and locked-out heroes may help without loot. The admin
+  "Respawn raid boss" (`raidResetGen`) clears lockouts on the server too. Knob `mpRaidSleepLocked` (default 1; 0 =
+  always awake, locked heroes fight for no loot).
+- **Fix found by the tests**: moving from a field zone straight into a dungeon could drop the dungeon back to
+  local monsters (the server's "you left the previous fighter zone" message was read as "no server monsters here").
+- **Tests**: `server/test/gates.test.mjs` (4), `raid.test.mjs` +2 (lava + Ember haze + meter; sleep + raidResetGen);
+  `tools/t_mp_gates.py` (5, iPhone portrait), `tools/t_mp_raid.py` +3 (lava, HUD meter, loot-window meter).
 
