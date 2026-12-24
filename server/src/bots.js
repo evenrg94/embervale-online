@@ -34,7 +34,8 @@ export function createBots(ctx) {
   function fill(S, ps) {
     S.bots ||= [];
     const humans = ps.filter((P) => !P.isBot);
-    const want = !humans.length || knobOr('mpRaidBots', 1) === 0 || S.ctl.busy(S) ? (humans.length ? S.bots.length : 0) : Math.max(0, knobOr('mpRaidSize', 4) - humans.length);
+    const busy = S.ctl.busy(S); // during a fight the bots stay (also through a hero's reconnect grace); none when idle and empty
+    const want = busy ? S.bots.length : !humans.length || knobOr('mpRaidBots', 1) === 0 ? 0 : Math.max(0, knobOr('mpRaidSize', 4) - humans.length);
     while (S.bots.length > want) remove(S, S.bots.pop());
     if (S.bots.length >= want) return;
     const lv = Math.round(humans.reduce((n, P) => n + P.f.lvl, 0) / humans.length);
@@ -44,6 +45,7 @@ export function createBots(ctx) {
   const step = (S, B, tx, tz, spd, dt) => { const dx = tx - B.x, dz = tz - B.z, L = Math.hypot(dx, dz); if (L < 0.2) return false; const k = Math.min(L, spd * dt) / L, nx = B.x + dx * k, nz = B.z + dz * k; if (S.ctl.walkable && !S.ctl.walkable(S, nx, nz)) return false; B.x = nx; B.z = nz; B.yaw = Math.atan2(dx, dz); B.seq++; return true; };
   function tick(S, dt) {
     const t = nowS(), ctl = S.ctl; if (!ctl) return;
+    if (![...(rooms.get(S.room) || [])].some((P) => !P.isBot && P.online)) return; // no hero here (reconnect grace): the bots wait
     for (const B of S.bots || []) {
       const F = B.f;
       if (F.dead) { if (t - F.deadAt > 10) { Object.assign(F, { dead: false, hp: Math.round(F.maxHp * 0.6), mp: Math.round(F.maxMp * 0.6), buffs: [], deb: {}, dots: [], stun: 0, root: 0 }); const h = S.ctl.arena.botRespawn || home(S); B.x = h.x; B.z = h.z; B.hp = 60; B.anim = 0; B.seq++; } continue; }

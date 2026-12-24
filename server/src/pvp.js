@@ -31,6 +31,7 @@ export function createPvp(ctx) {
     const f = { t: new Date(ctx.now()).toISOString(), id: P.id, name: P.hero?.name, kind, detail: String(detail).slice(0, 120) };
     flags.push(f); if (flags.length > 300) flags.shift();
     P.flagN = (P.flagN || 0) + 1;
+    ctx.onFlag?.(P, kind, f.detail);
     if (P.flagN % 20 === 1) log('flag', { id: P.id, u: P.uidh, kind, detail: f.detail });
   }
 

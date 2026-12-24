@@ -366,7 +366,10 @@ export function createColosseum(X) { // X: {rnd, nowS, now, log, knobOr, send, a
   function tick(S, dt) {
     const C = S.C; if (!C) return;
     const t = T(), hs = humans(S);
-    if (C.active && !hs.length) endRun(S, 'fled');
+    if (C.active && !hs.length) { // every hero gone: a reconnect grace (mpRunGraceSecs, 20 s) with the arena frozen, then the run is over
+      C.orphanT = (C.orphanT || 0) + dt; if (C.orphanT > knob('mpRunGraceSecs', 20)) endRun(S, 'fled'); return;
+    }
+    C.orphanT = 0;
     runPending(S); noMercyTick(S);
     C.hz = C.hz.filter((h) => h.until > t);
     if (C.active) {

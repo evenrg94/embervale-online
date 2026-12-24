@@ -90,8 +90,8 @@ export function createMobs(ctx) {
     const t = nowS();
     for (const [room, S] of sims) {
       const ps = roomPlayers(room);
-      if (!ps.length && S.colo && S.C?.active) co.endRun(S, 'fled'); // the last hero left the gauntlet
-      if (!ps.length) { if (!S.emptySince) S.emptySince = t; else if (t - S.emptySince > knobOr(S.Z.kind === 'dungeon' ? 'mpDungeonIdleSecs' : 'mpMobIdleSecs', S.Z.kind === 'dungeon' ? 120 : 300)) { for (const M of S.mobs) byId.delete(M.id); sims.delete(room); log('mobs_sleep', { room }); } continue; }
+      const busy = !!S.ctl?.busy(S); // a raid fight / gauntlet run keeps ticking without heroes for a short grace (reconnects)
+      if (!ps.length && !busy) { if (!S.emptySince) S.emptySince = t; else if (t - S.emptySince > knobOr(S.Z.kind === 'dungeon' ? 'mpDungeonIdleSecs' : 'mpMobIdleSecs', S.Z.kind === 'dungeon' ? 120 : 300)) { for (const M of S.mobs) byId.delete(M.id); sims.delete(room); log('mobs_sleep', { room }); } continue; }
       if (S.Z.kind === 'dungeon') bossCheck(S, ps, t);
       if (S.raid) { bots.fill(S, ps); vy.tick(S, dt); bots.tick(S, dt); }
       if (S.colo) { bots.fill(S, ps); co.tick(S, dt); bots.tick(S, dt); }

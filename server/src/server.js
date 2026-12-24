@@ -62,10 +62,10 @@ export function createMpServer(opts = {}) {
   const mobZone = (P) => P.kind === 'field' || P.kind === 'dungeon' || (P.kind === 'raid' && (P.zone === 'caldera' || P.zone === 'colosseum'));
   const wantsFighter = (P) => P.kind === 'pvp' || (mobZone(P) && mobsOn() && !!P.room && P.room.split('#')[0] === P.zone);
   const gates = createGates({ supa, log, now: () => now() });
-  const pvp = createPvp({ log, send: (P, m) => send(P, m), players, rooms, supa, now: () => Date.now(), allocId: () => nextId++, roomKind: (P) => P.kind, wantsFighter, knobs: C.knobs, rnd: C.rnd });
+  const pvp = createPvp({ onFlag: (P, kind, detail) => anomaly(P, kind, detail), log, send: (P, m) => send(P, m), players, rooms, supa, now: () => Date.now(), allocId: () => nextId++, roomKind: (P) => P.kind, wantsFighter, knobs: C.knobs, rnd: C.rnd });
   const loadKnobs = () => supa.on && supa.knobs().then((k) => pvp.setKnobs({ ...k, ...(C.knobs || {}) })).catch(() => {});
   loadKnobs();
-  const stats = { started: Date.now(), conns: 0, kicked: 0, msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0, dropped: 0 };
+  const stats = { started: Date.now(), conns: 0, kicked: 0, msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0, dropped: 0, dropWhy: {}, resumes: 0, restarts: 0 };
 
   // ---------------- helpers ----------------
   const now = () => Date.now();
@@ -78,15 +78,23 @@ export function createMpServer(opts = {}) {
   const nameKey = (n) => String(n || '').toLowerCase();
   const findByName = (n) => { const k = nameKey(n); if (!k) return null; for (const P of players.values()) if (P.online && P.hero && nameKey(P.hero.name) === k) return P; return null; };
   function pushHist(key, m) { const a = hist.get(key) || []; a.push(m); if (a.length > C.histN) a.shift(); hist.set(key, a); }
+  // per-player anomaly log (admin Multiplayer tab): anti-cheat flags + rate-limit drops, last 60 per session
+  function anomaly(P, kind, detail) {
+    const A = (P.anom ||= { list: [], n: {} }), key = kind + ':' + String(detail).split(' ')[0];
+    A.n[key] = (A.n[key] || 0) + 1;
+    const last = A.list[A.list.length - 1];
+    if (last && last.key === key && now() - last.at < 5000) { last.count++; last.at = now(); return; } // bursts fold into one row
+    A.list.push({ key, t: new Date(now()).toISOString(), at: now(), kind, detail: String(detail).slice(0, 120), count: 1 }); if (A.list.length > 60) A.list.shift();
+  }
   function strike(P, why) {
-    stats.dropped++;
+    stats.dropped++; stats.dropWhy[why] = (stats.dropWhy[why] || 0) + 1; anomaly(P, 'rate', why);
     const t = now(); if (t - P.strikeT > C.strikeWindow) { P.strikeT = t; P.strikes = 0; }
     if (++P.strikes >= C.strikesKick) kick(P, 'abuse', why);
   }
   function kick(P, reason, detail) {
     if (!P.ws) return;
     stats.kicked++;
-    log('kick', { id: P.id, u: P.uidh, reason, detail });
+    log('kick', { id: P.id, u: P.uidh, reason, detail }); anomaly(P, 'kick', `${reason} ${detail || ''}`);
     send(P, { t: 'kick', r: reason });
     if (reason !== 'session' && P.f) pvp.leave(P, 'kick');
     const ws = P.ws; P.ws = null;
@@ -376,7 +384,7 @@ export function createMpServer(opts = {}) {
     if (ws.readyState !== 1) return null;
     let P = byUid.get(who.uid), resumed = false;
     if (P && P.ws) kick(P, 'session'); // one connection per account: the new login wins (same rule as net.js claim)
-    if (P) { resumed = true; clearTimeout(P.graceT); leaveRoom(P); }
+    if (P) { resumed = true; stats.resumes++; clearTimeout(P.graceT); leaveRoom(P); }
     else {
       P = { id: nextId++, uid: who.uid, uidh: hashId(who.uid), party: 0, known: new Map(), invites: new Map(), pv: 0, seq: 0, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, anim: 0, hp: 100, ac: 0, zone: null, kind: 'field', room: null, bytesIn: 0, bytesOut: 0, since: now() };
       players.set(P.id, P); byUid.set(P.uid, P);
@@ -409,7 +417,7 @@ export function createMpServer(opts = {}) {
     }
     clearTimeout(P.graceT);
     const gone = () => { if (P.online) return; leaveParty(P); players.delete(P.id); if (byUid.get(P.uid) === P) byUid.delete(P.uid); for (const V of players.values()) V.invites.delete(P.uid); };
-    if (final) gone(); else P.graceT = setTimeout(gone, C.graceMs);
+    if (final || stopping) gone(); else P.graceT = setTimeout(gone, C.graceMs); // shutting down: no grace timers left behind
   }
 
   // ---------------- HTTP: health + admin ----------------
@@ -422,6 +430,26 @@ export function createMpServer(opts = {}) {
   }
   const readBody = (req) => new Promise((ok, bad) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > 4096) { bad(new Error('too big')); req.destroy(); } }); req.on('end', () => { try { ok(b ? JSON.parse(b) : {}); } catch (e) { bad(e); } }); });
   const findTarget = (o) => (o.id ? players.get(+o.id) : o.name ? findByName(cleanName(o.name)) : null);
+  // admin: every room + server-monster instance (field zones, dungeon / raid instances, the Colosseum), with bots
+  function instances() {
+    const out = [], t = now();
+    for (const [room, R] of rooms) {
+      const S = pvp.mobs.sims.get(room), ps = [...R], hum = ps.filter((P) => !P.isBot);
+      const o = { room, zone: room.split('#')[0], kind: S ? (S.colo ? 'colosseum' : S.raid ? 'raid' : S.Z.kind) : (hum[0]?.kind || 'room'), players: hum.map((P) => ({ id: P.id, name: P.hero?.name, lv: P.hero?.lv, online: !!P.online, hp: P.f?.ready ? Math.round(100 * P.f.hp / P.f.maxHp) : null, dead: !!P.f?.dead })), bots: ps.filter((P) => P.isBot).map((B) => ({ id: B.id, name: B.hero.name, role: B.botRole, dead: !!B.f?.dead })) };
+      if (S) { o.mobs = { alive: S.mobs.filter((M) => !M.dead).length, total: S.mobs.length }; o.boss = (S.mobs.find((M) => (M.boss || M.raidBoss || M.colo === 'boss') && !M.dead) || null)?.key || null; o.ageMin = Math.round((nowS() - S.t0) / 60); if (S.raid && S.R) o.raid = pvp.mobs.vy.state(S); if (S.colo && S.C) o.colo = { ...pvp.mobs.co.summary(S), enemies: undefined, last: undefined }; }
+      out.push(o);
+    }
+    for (const [room, S] of pvp.mobs.sims) if (!rooms.has(room)) out.push({ room, zone: S.zone, kind: S.colo ? 'colosseum' : S.raid ? 'raid' : S.Z.kind, players: [], bots: [], mobs: { alive: S.mobs.filter((M) => !M.dead).length, total: S.mobs.length }, sleepingIn: S.emptySince ? Math.max(0, Math.round((S.Z.kind === 'dungeon' ? 120 : 300) - (nowS() - S.emptySince))) : null });
+    return { n: out.length, at: new Date(t).toISOString(), instances: out.sort((a, b) => b.players.length - a.players.length) };
+  }
+  const nowS = () => now() / 1000;
+  function playerInfo(P) {
+    const F = P.f;
+    return { id: P.id, name: P.hero?.name, cls: P.hero?.cls, lv: P.hero?.lv, zone: P.zone, room: P.room, online: !!P.online, party: P.party || null, since: new Date(P.since).toISOString(), guest: !!P.anon,
+      net: { kbIn: Math.round(P.bytesIn / 1024), kbOut: Math.round(P.bytesOut / 1024), speedFlags: P.speedFlags || 0, strikes: P.strikes || 0 },
+      fighter: F?.ready ? { mode: F.mode, hp: Math.round(F.hp), maxHp: F.maxHp, dead: !!F.dead } : null,
+      anomalies: { counts: P.anom?.n || {}, recent: (P.anom?.list || []).slice().reverse().map(({ key, at, ...r }) => r) } };
+  }
   const httpServer = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     if (req.method === 'OPTIONS') { cors(res); res.writeHead(204); return res.end(); }
@@ -431,6 +459,8 @@ export function createMpServer(opts = {}) {
     try {
       const a = u.pathname.slice(7);
       if (req.method === 'GET' && a === 'online') return json(res, 200, { n: online().length, players: online().map((P) => ({ id: P.id, name: P.hero.name, cls: P.hero.cls, lv: P.hero.lv, zone: P.zone, room: P.room, party: P.party || null, guest: !!P.anon, since: new Date(P.since).toISOString(), muted: (mutes.get(P.uid) || 0) > now() })) });
+      if (req.method === 'GET' && a === 'instances') return json(res, 200, instances());
+      if (req.method === 'GET' && a === 'player') { const T = players.get(+u.searchParams.get('id')); if (!T) return json(res, 404, { error: 'not found' }); return json(res, 200, playerInfo(T)); }
       if (req.method === 'GET' && a === 'flags') return json(res, 200, { flags: pvp.flags.slice(-200).reverse(), honor: pvp.honorLog.slice(-100).reverse() });
       if (req.method === 'GET' && a === 'stats') { const mu = process.memoryUsage(), cpu = process.cpuUsage(); return json(res, 200, { ...stats, online: online().length, rooms: rooms.size, parties: parties.size, rssMB: Math.round(mu.rss / 1048576), cpuUserMs: Math.round(cpu.user / 1000), cpuSysMs: Math.round(cpu.system / 1000) }); }
       if (req.method !== 'POST') return json(res, 405, { error: 'POST' });

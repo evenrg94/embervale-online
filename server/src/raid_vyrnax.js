@@ -171,6 +171,8 @@ export function createVyrnax(X) { // X: {rnd, knobOr, nowS, send, units(S), hitU
     const t = X.nowS(); if (e.moving) { e.moving = false; e.seq++; }
     for (let i = R.pending.length - 1; i >= 0; i--) if (R.pending[i].at <= t) { const p = R.pending.splice(i, 1)[0]; try { p.run(); } catch (err) { X.log('raid_err', { e: String(err.message || err).slice(0, 80) }); } }
     for (const p of R.pylons) if (R.engaged && !p.dead && t >= p.pulseT) { p.pulseT = t + rand(8, 10); tele(S, { kind: 'circle', x: p.x, z: p.z, r: 5 }, 1.5, null, (hit) => hit.forEach((u) => bossHit(S, u, 1.1, { sure: true, by: 'pylon' })), { cast: false, ab: 'pylon' }); }
+    if (R.engaged && !X.units(S).some((u) => !u.isBot)) { R.orphanT = (R.orphanT || 0) + dt; if (R.orphanT > X.knobOr('mpRunGraceSecs', 20)) reset(S, 'leash'); return; } // reconnect grace: the fight is frozen
+    R.orphanT = 0;
     lavaTick(S, dt); healTick(S);
     R.meterT -= dt; if (R.meterT <= 0 && R.engaged) { R.meterT = 2; ev(S, { meter: meter(S) }); }
     if (e.dead) return;

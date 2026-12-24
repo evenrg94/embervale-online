@@ -121,8 +121,8 @@ describe('Sunken Colosseum instance', () => {
     P(a).x = 0; P(a).z = 12; await sleep(400); assert.ok(S().C.active, "ring re-armed after leaving it");
     await srv.close();
   });
-  test('steward start message; No Mercy takes back 60 % of healing; a lone hero leaving ends the run', async () => {
-    const { srv, cs: [a], S, P } = await colo([L60('Hal', 'cleric')], { knobs: { coloForceMods: 1234, mpRaidBots: 0 } });
+  test('steward start message; No Mercy takes back 60 % of healing; a lone hero leaving ends the run after the reconnect grace', async () => {
+    const { srv, cs: [a], S, P } = await colo([L60('Hal', 'cleric')], { knobs: { coloForceMods: 1234, mpRaidBots: 0, mpRunGraceSecs: 1 } });
     a.send({ t: 'colo', a: 'start' }); await a.wait((m) => m.t === 'colo' && m.ev === 'start', 2000);
     assert.ok(Math.hypot(P(a).x - 0, P(a).z - 12) < 1, 'moved to the start ring');
     S().C.phase = 'breather'; S().C.breatherT = 0; await a.wait((m) => m.t === 'colo' && m.ev === 'stage', 2000);
@@ -131,7 +131,8 @@ describe('Sunken Colosseum instance', () => {
     assert.ok(F.hp < F.maxHp * 0.5 + 1000 * 0.5, 'healing cut'); assert.ok(S().C.dmgByMod.nomercy > 0);
     a.send({ t: 'zone', z: 'solspire', k: 'field', p: [46, 0, 30] }); await sleep(400);
     const sim = [...srv.pvp.mobs.sims.values()].find((x) => x.colo);
-    assert.ok(!sim || !sim.C.active, 'run over');
+    assert.ok(sim.C.active, 'a short grace first (reconnects)');
+    await sleep(1200); assert.ok(!sim.C.active, 'run over');
     await srv.close();
   });
 });
