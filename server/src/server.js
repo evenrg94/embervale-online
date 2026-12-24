@@ -73,7 +73,7 @@ export function createMpServer(opts = {}) {
     const ws = P.ws; if (!ws || ws.readyState !== 1) return false;
     const s = JSON.stringify(m); ws.send(s); stats.msgsOut++; stats.bytesOut += s.length; P.bytesOut += s.length; return true;
   }
-  const online = () => [...players.values()].filter((P) => P.online);
+  const online = () => [...players.values()].filter((P) => P.online && !P.isBot); // heroes only: raid bot fill-ins are not players (counts, admin list)
   const partyOf = (P) => (P.party ? parties.get(P.party) : null);
   const nameKey = (n) => String(n || '').toLowerCase();
   const findByName = (n) => { const k = nameKey(n); if (!k) return null; for (const P of players.values()) if (P.online && P.hero && nameKey(P.hero.name) === k) return P; return null; };

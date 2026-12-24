@@ -589,7 +589,7 @@ function body() { return ({ live: liveH, players: playersH, stats: statsH, drops
 function bind() { ({ live: liveB, players: playersB, honor: honorB, bugs: bugsB, tuning: tuningB, gear: gearB, mail: mailB, diag: diagB })[S.tab]?.(); }
 // ---- Multiplayer tab: talks to the multiplayer server's admin API (server/README.md). The admin token stays in this
 // browser tab only (sessionStorage); the server address is remembered on this device.
-const MPS = { url: (() => { try { return localStorage.getItem('ev_admin_mp') || ''; } catch { return ''; } })(), health: null, list: null, stats: null, flags: null, msg: null, busy: false };
+const MPS = { url: (() => { try { return localStorage.getItem('ev_admin_mp') || ''; } catch { return ''; } })(), health: null, list: null, stats: null, flags: null, inst: null, pl: null, msg: null, busy: false };
 const mpTok = () => { try { return sessionStorage.getItem('ev_admin_mp_tok') || ''; } catch { return ''; } };
 const mpHttp = () => MPS.url.replace(/^ws(s?):/, 'http$1:').replace(/\/+$/, '');
 async function mpCall(path, body) {
@@ -599,7 +599,7 @@ async function mpCall(path, body) {
 async function mpLoad() {
   if (!MPS.url) return; MPS.busy = true;
   try { MPS.health = await (await fetch(mpHttp() + '/health')).json(); } catch (e) { MPS.health = { error: 'Server not reachable: ' + (e.message || e) }; }
-  if (mpTok()) { try { MPS.list = await mpCall('/admin/online'); MPS.stats = await mpCall('/admin/stats'); MPS.flags = await mpCall('/admin/flags'); } catch (e) { MPS.msg = { ok: false, text: e.message }; } }
+  if (mpTok()) { try { MPS.list = await mpCall('/admin/online'); MPS.stats = await mpCall('/admin/stats'); MPS.flags = await mpCall('/admin/flags'); MPS.inst = await mpCall('/admin/instances').catch(() => null); } catch (e) { MPS.msg = { ok: false, text: e.message }; } }
   MPS.busy = false; if (S.tab === 'live') render();
 }
 function liveH() {
@@ -612,12 +612,26 @@ function liveH() {
    ${MPS.msg ? `<div class="msg ${MPS.msg.ok ? 'ok' : 'err'}" role="status">${esc(MPS.msg.text)}</div>` : ''}
    ${H ? (H.error ? `<div class="msg err">${esc(H.error)}</div>` : `<div class="kpis" style="margin-top:8px"><div class="kpi"><b>${H.online}</b><span>online now</span></div><div class="kpi"><b>${H.parties}</b><span>parties</span></div><div class="kpi"><b>${Math.round((H.uptime || 0) / 3600 * 10) / 10} h</b><span>uptime</span></div>${MPS.stats ? `<div class="kpi"><b>${MPS.stats.rssMB} MB</b><span>memory</span></div><div class="kpi"><b>${MPS.stats.kicked}</b><span>kicks</span></div>` : ''}</div>`) : ''}
    </div>
-   <div class="card"><h3>Online players</h3>${!mpTok() ? '<p class="soft small">Enter the admin token to see who is online.</p>' : !L ? '<p class="soft small">Loading…</p>' : !L.players.length ? '<p class="soft small">Nobody online.</p>' : `<div class="tw"><table><thead><tr><th>Hero</th><th>Lv</th><th>Zone</th><th>Party</th><th>Online since</th><th></th></tr></thead><tbody>${L.players.map((p) => `<tr><td>${esc(p.name)} <span class="soft tiny">${esc(p.cls)}${p.guest ? ' · guest' : ''}${p.muted ? ' · muted' : ''}</span></td><td>${p.lv}</td><td>${esc(p.zone || '')}</td><td>${p.party || ''}</td><td class="tiny">${esc(when(p.since))}</td><td class="row" style="gap:4px"><button class="sm" data-mpm="${p.id}">${p.muted ? 'Unmute' : 'Mute 1 h'}</button><button class="sm bad" data-mpk="${p.id}">Kick</button></td></tr>`).join('')}</tbody></table></div>`}
+   <div class="card"><h3>Online players</h3>${!mpTok() ? '<p class="soft small">Enter the admin token to see who is online.</p>' : !L ? '<p class="soft small">Loading…</p>' : !L.players.length ? '<p class="soft small">Nobody online.</p>' : `<div class="tw"><table><thead><tr><th>Hero</th><th>Lv</th><th>Zone</th><th>Party</th><th>Online since</th><th></th></tr></thead><tbody>${L.players.map((p) => `<tr><td>${esc(p.name)} <span class="soft tiny">${esc(p.cls)}${p.guest ? ' · guest' : ''}${p.muted ? ' · muted' : ''}</span></td><td>${p.lv}</td><td>${esc(p.zone || '')}</td><td>${p.party || ''}</td><td class="tiny">${esc(when(p.since))}</td><td class="row" style="gap:4px"><button class="sm" data-mpa="${p.id}">Log</button><button class="sm" data-mpm="${p.id}">${p.muted ? 'Unmute' : 'Mute 1 h'}</button><button class="sm bad" data-mpk="${p.id}">Kick</button></td></tr>`).join('')}</tbody></table></div>`}
+   ${MPS.pl ? mpPlayerH(MPS.pl) : ''}
    ${MPS.flags ? `<h3>Live PvP: suspicious actions <span class="soft tiny">(server rejected them; repeated entries = a modified client)</span></h3>${MPS.flags.flags.length ? `<div class="tw"><table><thead><tr><th>When</th><th>Hero</th><th>What</th><th>Detail</th></tr></thead><tbody>${MPS.flags.flags.slice(0, 40).map((f) => `<tr><td class="tiny">${esc(when(f.t))}</td><td>${esc(f.name || '#' + f.id)}</td><td>${esc(f.kind)}</td><td class="tiny">${esc(f.detail)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="soft small">Nothing suspicious.</p>'}
    <h3>Live PvP honor sent to the leaderboard</h3>${MPS.flags.honor.length ? `<div class="tw"><table><thead><tr><th>When</th><th>Hero</th><th>Bracket</th><th>Honor</th><th>K/D</th><th>Result</th></tr></thead><tbody>${MPS.flags.honor.slice(0, 30).map((h) => `<tr><td class="tiny">${esc(when(h.t))}</td><td>${esc(h.name)}</td><td>${h.bracket}</td><td>${h.amount}</td><td>${h.kills}/${h.deaths}</td><td class="tiny">${esc(h.result)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="soft small">None yet.</p>'}` : ''}
    <h3>Message to everyone online</h3><div class="row" style="gap:6px"><input id="mpb" maxlength="300" placeholder="e.g. Server restart in 5 minutes" style="flex:1"><button id="mpbs" class="sm">Send</button></div></div>
+   ${mpInstH()}
    <div class="card"><h3>This device</h3><p class="soft small" style="margin-top:0">Test the server on this device only (before switching it on for everyone): the game on this browser connects to the address below. Others are not affected.</p>
    <div class="row" style="gap:6px"><span class="small">Now: <b>${esc(dev || 'default (MP_URL + mpOn)')}</b></span><button class="sm" id="mpdev">Use the server above here</button><button class="sm" id="mpdoff">Off on this device</button><button class="sm" id="mpdclr">Default</button></div></div>`;
+}
+// instances: every room / server-monster instance (field zones, dungeon + raid instances, the Sunken Colosseum) with bots
+function mpInstH() {
+  const I = MPS.inst; if (!mpTok()) return '';
+  const tag = (o) => o.colo ? (o.colo.active ? `run · ${o.colo.phase} ${o.colo.stage + 1}/5 · ${esc(o.colo.mod || '')}${o.colo.favor ? ' · favor ' + o.colo.favor : ''}` : 'idle') : o.raid ? (o.raid.engaged ? `phase ${o.raid.phase} · ${Math.round((o.raid.pct || 0) * 100)}%${o.raid.sky ? ' · sky' : ''}` : 'idle') : o.boss ? 'boss up: ' + esc(o.boss) : o.sleepingIn != null ? `empty · sleeps in ${o.sleepingIn} s` : '';
+  return `<div class="card"><h3>Instances <span class="soft tiny">(rooms and server-monster instances; bots fill raid parties)</span> <button class="sm" id="mpir">Refresh</button></h3>${!I ? '<p class="soft small">Loading…</p>' : !I.instances.length ? '<p class="soft small">Nothing running.</p>' : `<div class="tw"><table><thead><tr><th>Room</th><th>Kind</th><th>Heroes</th><th>Bots</th><th>Monsters</th><th>State</th></tr></thead><tbody>${I.instances.map((o) => `<tr><td class="tiny">${esc(o.room)}</td><td>${esc(o.kind)}</td><td>${o.players.map((p) => `<a href="#" data-mpa="${p.id}">${esc(p.name)}</a>${p.dead ? ' ✝' : p.hp != null ? ` <span class="soft tiny">${p.hp}%</span>` : ''}`).join(', ') || '—'}</td><td class="tiny">${o.bots.map((b) => esc(b.name) + (b.dead ? ' ✝' : '')).join(', ') || '—'}</td><td>${o.mobs ? `${o.mobs.alive}/${o.mobs.total}` : '—'}</td><td class="tiny">${tag(o)}</td></tr>`).join('')}</tbody></table></div>`}</div>`;
+}
+// one player's anomaly log: anti-cheat flags, rate-limit drops, gate refusals, kicks (this session)
+function mpPlayerH(P) {
+  const c = Object.entries(P.anomalies.counts).sort((a, b) => b[1] - a[1]);
+  return `<h3>${esc(P.name)} <span class="soft tiny">#${P.id} · Lv ${P.lv} ${esc(P.cls || '')} · ${esc(P.zone || '')} · in ${P.net.kbIn} KB / out ${P.net.kbOut} KB · speed flags ${P.net.speedFlags}</span> <button class="sm" id="mppx">Close</button></h3>
+   ${c.length ? `<p class="small">${c.map(([k, n]) => `<span class="chip">${esc(k)} ×${n}</span>`).join(' ')}</p><div class="tw"><table><thead><tr><th>When</th><th>Kind</th><th>Detail</th><th>×</th></tr></thead><tbody>${P.anomalies.recent.slice(0, 40).map((a) => `<tr><td class="tiny">${esc(when(a.t))}</td><td>${esc(a.kind)}</td><td class="tiny">${esc(a.detail)}</td><td>${a.count}</td></tr>`).join('')}</tbody></table></div>` : '<p class="soft small">No anomalies this session.</p>'}`;
 }
 function liveB() {
   if (!MPS.health && MPS.url && !MPS.busy) mpLoad();
@@ -626,6 +640,9 @@ function liveB() {
   const act = async (fn) => { try { const r = await fn(); MPS.msg = { ok: true, text: r }; } catch (e) { MPS.msg = { ok: false, text: e.message }; } MPS.list = null; mpLoad(); };
   app.querySelectorAll('[data-mpk]').forEach((b) => (b.onclick = () => confirm('Disconnect this player? (they can reconnect)') && act(async () => { await mpCall('/admin/kick', { id: +b.dataset.mpk }); return 'Kicked.'; })));
   app.querySelectorAll('[data-mpm]').forEach((b) => (b.onclick = () => act(async () => { const p = MPS.list.players.find((x) => x.id === +b.dataset.mpm); await mpCall(p.muted ? '/admin/unmute' : '/admin/mute', { id: p.id, minutes: 60 }); return p.muted ? 'Unmuted.' : 'Muted for 1 hour.'; })));
+  app.querySelectorAll('[data-mpa]').forEach((b) => (b.onclick = async (ev) => { ev.preventDefault(); try { MPS.pl = await mpCall('/admin/player?id=' + b.dataset.mpa); } catch (e) { MPS.msg = { ok: false, text: e.message }; } render(); }));
+  if ($('mppx')) $('mppx').onclick = () => { MPS.pl = null; render(); };
+  if ($('mpir')) $('mpir').onclick = () => { MPS.inst = null; mpLoad(); };
   $('mpbs').onclick = () => { const m = $('mpb').value.trim(); if (m) act(async () => { const r = await mpCall('/admin/broadcast', { msg: m }); return `Sent to ${r.to} players.`; }); };
   const setDev = (v) => { try { if (v) localStorage.setItem('embervale_mp_url', v); else localStorage.removeItem('embervale_mp_url'); } catch {} render(); };
   $('mpdev').onclick = () => { if (!/^wss?:\/\//.test(MPS.url)) { MPS.msg = { ok: false, text: 'Enter a wss:// server address first.' }; return render(); } setDev(MPS.url); };
