@@ -6,7 +6,7 @@ import WebSocket from 'ws';
 
 const N = +(process.argv[2] || 50), SECS = +(process.argv[3] || 60), ZONES = +(process.argv[4] || 1);
 const PORT = 18000 + Math.floor(Math.random() * 1000), TOKEN = 'load-admin';
-const srv = spawn('node', ['src/index.js'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PORT, MP_DEV_AUTH: '1', MP_ADMIN_TOKEN: TOKEN }, stdio: ['ignore', 'ignore', 'inherit'] });
+const srv = spawn('node', ['src/index.js'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PORT, MP_DEV_AUTH: '1', MP_CONN_BURST: '10000', MP_ADMIN_TOKEN: TOKEN }, stdio: ['ignore', 'ignore', 'inherit'] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const api = (p) => fetch(`http://127.0.0.1:${PORT}/admin/${p}`, { headers: { Authorization: 'Bearer ' + TOKEN } }).then((r) => r.json());
 for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${PORT}/health`); break; } catch { await sleep(100); } }

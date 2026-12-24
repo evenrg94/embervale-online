@@ -27,6 +27,7 @@ export const DEFAULTS = {
   tpBurst: 6, tpRate: 0.5,  // teleports (portal/respawn/scroll/zone load): 6 burst, 1 per 2 s after that
   graceMs: 60e3,            // a dropped player keeps id + party this long (reconnect = resume)
   helloMs: 10e3,            // first message must be hello
+  connRate: 2, connBurst: 30, // new connections per IP (per s, burst): reconnect storms / scripted floods; Fly gives the IP in Fly-Client-IP
   pingMs: 10e3,             // ws ping; dead after 2 missed
   partyMax: 4,
   inviteMs: 60e3,
@@ -65,7 +66,7 @@ export function createMpServer(opts = {}) {
   const pvp = createPvp({ onFlag: (P, kind, detail) => anomaly(P, kind, detail), log, send: (P, m) => send(P, m), players, rooms, supa, now: () => Date.now(), allocId: () => nextId++, roomKind: (P) => P.kind, wantsFighter, knobs: C.knobs, rnd: C.rnd });
   const loadKnobs = () => supa.on && supa.knobs().then((k) => pvp.setKnobs({ ...k, ...(C.knobs || {}) })).catch(() => {});
   loadKnobs();
-  const stats = { started: Date.now(), conns: 0, kicked: 0, msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0, dropped: 0, dropWhy: {}, resumes: 0, restarts: 0 };
+  const stats = { started: Date.now(), conns: 0, kicked: 0, msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0, dropped: 0, dropWhy: {}, peak: {}, resumes: 0, restarts: 0 };
 
   // ---------------- helpers ----------------
   const now = () => Date.now();
@@ -349,6 +350,7 @@ export function createMpServer(opts = {}) {
     let m; try { m = JSON.parse(raw); } catch { return strike(P, 'json'); }
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return strike(P, 'shape');
     P.lastMsg = now();
+    { const sec = Math.floor(now() / 1000), R = (P.rate ||= { sec, n: {} }); if (R.sec !== sec) { for (const [k, v] of Object.entries(R.n)) if (v > (stats.peak[k] || 0)) stats.peak[k] = v; R.sec = sec; R.n = {}; } const k = String(m.t).slice(0, 8); R.n[k] = (R.n[k] || 0) + 1; } // peak msgs/s per type (rate-limit tuning)
     switch (m.t) {
       case 'st': return onState(P, m);
       case 'zone': return onZone(P, m);
@@ -483,8 +485,12 @@ export function createMpServer(opts = {}) {
   });
 
   const wss = new WebSocketServer({ server: httpServer, maxPayload: C.maxPayload, perMessageDeflate: false });
-  wss.on('connection', (ws) => {
+  const ipBuckets = new Map();
+  wss.on('connection', (ws, req) => {
     if (stopping) return ws.close(1012, 'restarting');
+    const ip = String(req?.headers?.['fly-client-ip'] || req?.socket?.remoteAddress || '?').slice(0, 64);
+    let ib = ipBuckets.get(ip); if (!ib) { ib = new Bucket(C.connRate, C.connBurst); ipBuckets.set(ip, ib); }
+    if (!ib.take()) { stats.dropWhy['conn rate'] = (stats.dropWhy['conn rate'] || 0) + 1; return ws.close(1013, 'slow down'); } // try again later
     stats.conns++;
     let P = null, pending = true;
     const helloT = setTimeout(() => { if (!P) ws.close(4401, 'hello timeout'); }, C.helloMs);
@@ -505,8 +511,8 @@ export function createMpServer(opts = {}) {
     ws.on('error', () => {});
   });
 
-  const tickT = setInterval(tick, Math.round(1000 / C.tickHz));
-  const pingT = setInterval(() => {
+  const tickT = C.manualTick ? null : setInterval(tick, Math.round(1000 / C.tickHz)); // manualTick: the soak test drives a virtual clock
+  const pingStep = () => {
     for (const P of [...players.values()]) {
       if (!P.ws) continue;
       if (!P.alive) { log('timeout', { id: P.id }); const ws = P.ws; drop(P, false); try { ws.terminate(); } catch {} continue; }
@@ -514,12 +520,15 @@ export function createMpServer(opts = {}) {
     }
     for (const P of players.values()) for (const [u, t] of P.invites) if (t < now()) P.invites.delete(u);
     for (const [u, t] of mutes) if (t < now()) mutes.delete(u);
-  }, C.pingMs);
+    for (const [ip, b] of ipBuckets) if (now() - b.t > 60e3) ipBuckets.delete(ip);
+    for (const k of hist.keys()) if (k.startsWith('z:') && k.includes('#') && !rooms.has(k.slice(2))) hist.delete(k); // zone chat of dungeon / raid instances that are gone
+  };
+  const pingT = C.manualTick ? null : setInterval(pingStep, C.pingMs);
 
   return {
     http: httpServer, wss, players, rooms, parties, stats, config: C, mutes, pvp,
     listen(port = C.port, host) { return new Promise((ok) => httpServer.listen(port, host, () => ok(httpServer.address().port))); },
-    system,
+    system, step: () => tick(), pingStep, // (manualTick) one server tick / one keep-alive round
     async close(reason = 'Server restarting, reconnecting shortly…') {
       if (stopping) return; stopping = true;
       clearInterval(tickT); clearInterval(pingT);

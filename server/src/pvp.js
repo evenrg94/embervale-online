@@ -377,5 +377,5 @@ export function createPvp(ctx) {
     if (F.stun > t || F.root > t) return { frozen: true, mult: 0 };
     return { frozen: false, mult: 1 - deb(F, 'slow') };
   }
-  return { mobs, enter, leave, cast, potion, pve, respawn, reload, tick, moveLimit, flags, honorLog, flag, setKnobs(k) { knobs = k || {}; try { D.applyGearKnobs?.(knobs); } catch {} }, get knobs() { return knobs; } };
+  return { get timersN() { return timers.length; }, mobs, enter, leave, cast, potion, pve, respawn, reload, tick, moveLimit, flags, honorLog, flag, setKnobs(k) { knobs = k || {}; try { D.applyGearKnobs?.(knobs); } catch {} }, get knobs() { return knobs; } };
 }

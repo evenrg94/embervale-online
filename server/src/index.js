@@ -14,7 +14,8 @@ const srv = createMpServer({
   corsOrigin: env.MP_CORS_ORIGIN || '*',
   motd: env.MP_MOTD || '',
   tickHz: +env.MP_TICK_HZ || 10,
-  mobs: env.MP_MOBS === '1', // shared field monsters for everyone (also game knob mpMobs = 1)
+  mobs: env.MP_MOBS === '1',
+  ...(env.MP_CONN_BURST ? { connBurst: +env.MP_CONN_BURST, connRate: +env.MP_CONN_RATE || 50 } : {}), // load tests from one machine // shared field monsters for everyone (also game knob mpMobs = 1)
 });
 const port = await srv.listen(+env.PORT || 8787, env.HOST || '0.0.0.0');
 console.log(JSON.stringify({ t: new Date().toISOString(), ev: 'start', port, auth: srv.config.devAuth ? 'dev+' : '', admin: !!env.MP_ADMIN_TOKEN }));

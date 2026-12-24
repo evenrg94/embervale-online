@@ -11,7 +11,7 @@ const ZONES = ['greenmoor', 'duskwood', 'ashen', 'frostveil', 'stormbreak', 'tho
 const PORT = 18000 + Math.floor(Math.random() * 1000), REST = PORT + 1000, TOKEN = 'load-admin';
 const cwd = new URL('..', import.meta.url).pathname;
 const rest = spawn('node', ['test/mock_rest.mjs', String(REST)], { cwd, stdio: 'ignore' });
-const srv = spawn('node', ['src/index.js'], { cwd, env: { ...process.env, PORT, MP_DEV_AUTH: '1', MP_ADMIN_TOKEN: TOKEN, MP_MOBS: '1', SUPABASE_URL: `http://127.0.0.1:${REST}`, SUPABASE_PUBLISHABLE_KEY: 'k' }, stdio: ['ignore', 'ignore', 'inherit'] });
+const srv = spawn('node', ['src/index.js'], { cwd, env: { ...process.env, PORT, MP_DEV_AUTH: '1', MP_CONN_BURST: '10000', MP_ADMIN_TOKEN: TOKEN, MP_MOBS: '1', SUPABASE_URL: `http://127.0.0.1:${REST}`, SUPABASE_PUBLISHABLE_KEY: 'k' }, stdio: ['ignore', 'ignore', 'inherit'] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const api = (p) => fetch(`http://127.0.0.1:${PORT}/admin/${p}`, { headers: { Authorization: 'Bearer ' + TOKEN } }).then((r) => r.json());
 for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${PORT}/health`); await fetch(`http://127.0.0.1:${REST}/__calls`); break; } catch { await sleep(100); } }
