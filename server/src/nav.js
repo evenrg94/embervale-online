@@ -21,7 +21,9 @@ export function zoneNav(zone) {
     for (const c of d.circles) { add(grid, c); if (!SEE_THROUGH.has(c.kind) && !(c.kind === 'vegetation' && c.r < 0.9)) add(los, c); }
     const W = d.walkable;
     const segDist = (x, z, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz || 1; let t = ((x - ax) * dx + (z - az) * dz) / l; t = Math.max(0, Math.min(1, t)); return Math.hypot(x - (ax + t * dx), z - (az + t * dz)); };
-    const walkable = W.type === 'rooms'
+    const walkable = W.type === 'colo' // the Sunken Colosseum: arena circle + corridor + antechamber (world.js coloSpec().inside)
+      ? (x, z) => Math.hypot(x - W.x, z - W.z) < W.r + 0.6 || (Math.abs(x) < W.cor.hw && z > W.cor.z0 && z < W.cor.z1) || (x > W.room.x0 && x < W.room.x1 && z > W.room.z0 && z < W.room.z1)
+      : W.type === 'rooms'
       ? (x, z) => W.rooms.some((r) => Math.hypot(x - r.x, z - r.z) < r.r) || W.corridors.some((c) => segDist(x, z, c.ax, c.az, c.bx, c.bz) < c.halfWidth)
       : (x, z) => x > W.minX && x < W.maxX && z > W.minZ && z < W.maxZ;
     const H = d.height;

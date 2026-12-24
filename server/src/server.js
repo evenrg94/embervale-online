@@ -57,8 +57,8 @@ export function createMpServer(opts = {}) {
   // Phase 3a: server monsters in field zones when switched on (server option / env MP_MOBS=1, or game knob mpMobs = 1)
   const mobsOn = () => !!C.mobs || pvpKnob('mpMobs') === 1;
   const pvpKnob = (k) => pvp?.knobs?.[k];
-  // server monsters: shared field zones + per-party dungeon instances + the Vyrnax raid (the Colosseum stays client-side)
-  const mobZone = (P) => P.kind === 'field' || P.kind === 'dungeon' || (P.kind === 'raid' && P.zone === 'caldera');
+  // server monsters: shared field zones + per-party dungeon instances + the Vyrnax raid + the Sunken Colosseum
+  const mobZone = (P) => P.kind === 'field' || P.kind === 'dungeon' || (P.kind === 'raid' && (P.zone === 'caldera' || P.zone === 'colosseum'));
   const wantsFighter = (P) => P.kind === 'pvp' || (mobZone(P) && mobsOn() && !!P.room && P.room.split('#')[0] === P.zone);
   const pvp = createPvp({ log, send: (P, m) => send(P, m), players, rooms, supa, now: () => Date.now(), allocId: () => nextId++, roomKind: (P) => P.kind, wantsFighter, knobs: C.knobs, rnd: C.rnd });
   const loadKnobs = () => supa.on && supa.knobs().then((k) => pvp.setKnobs({ ...k, ...(C.knobs || {}) })).catch(() => {});
@@ -220,6 +220,12 @@ export function createMpServer(opts = {}) {
   }
   function system(msg, to) { const m = { ch: 's', m: String(msg).slice(0, 300), ts: now() }; if (!to) pushHist('w', m); for (const V of to || players.values()) if (V.online) send(V, { t: 'c', ...m }); }
 
+  // the Sunken Colosseum: the steward's "Enter the Gauntlet" (the start ring is stepped on server-side)
+  function onColo(P, m) {
+    const S = P.room ? pvp.mobs.sims.get(P.room) : null;
+    if (!S?.colo || !P.f?.ready) return send(P, { t: 'colo', ev: 'nope', why: 'The gauntlet needs the live server (step into the arena first)' });
+    if (m.a === 'start') { const r = pvp.mobs.co.start(S, P, 'steward'); if (!r.ok) send(P, { t: 'colo', ev: 'nope', why: r.reason }); }
+  }
   // ---------------- messages ----------------
   function onState(P, m) {
     if (!P.buckets.st.take()) return strike(P, 'st rate');
@@ -331,6 +337,7 @@ export function createMpServer(opts = {}) {
       case 'chat': return chat(P, m);
       case 'pinv': case 'pacc': case 'pdec': case 'pleave': case 'pkick': case 'plead': return onParty(P, m);
       case 'kill': return onKill(P, m);
+      case 'colo': if (!P.buckets.rsp.take()) return; return onColo(P, m);
       case 'cast': if (!P.buckets.cast.take()) return strike(P, 'cast rate'); return P.f ? pvp.cast(P, m) : undefined;
       case 'pot': if (!P.buckets.pot.take()) return strike(P, 'pot rate'); return P.f ? pvp.potion(P, m) : undefined;
       case 'pve': if (!P.buckets.pve.take()) return strike(P, 'pve rate'); return P.f ? pvp.pve(P, m) : undefined;
@@ -419,6 +426,8 @@ export function createMpServer(opts = {}) {
       if (a === 'broadcast') { const msg = cleanText(o.msg, 300); if (!msg) return json(res, 400, { error: 'msg' }); system(msg); log('admin', { act: 'broadcast' }); return json(res, 200, { ok: true, to: online().length }); }
       if (a === 'debug') { // test hook: only with MP_DEV_AUTH=1 (never in production)
         if (!C.devAuth) return json(res, 403, { error: 'dev only' });
+        if (o.colo === 'skip') { let k = 0; for (const S of pvp.mobs.sims.values()) if (S.colo) { pvp.mobs.co.skip(S); k++; } return json(res, 200, { ok: true, n: k }); }
+        if (o.colo === 'state') return json(res, 200, { ok: true, sims: [...pvp.mobs.sims.values()].filter((S) => S.colo).map((S) => ({ room: S.room, ...pvp.mobs.co.summary(S) })) });
         let n = 0; for (const S of pvp.mobs.sims.values()) for (const M of S.mobs) if (!M.dead && (!o.key || M.key === o.key)) { if (o.pct != null) { M.hp = Math.max(1, M.maxHp * +o.pct); M.seq++; } if (o.abil != null) M.abilT = +o.abil; n++; }
         return json(res, 200, { ok: true, n });
       }

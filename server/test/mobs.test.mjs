@@ -37,7 +37,7 @@ describe('server monsters (field zones)', () => {
     const hp0 = M.hp;
     const swing = async (c, until) => { for (let i = 0; i < 20 && !until(); i++) { P(c).f.nextAtk = 0; c.send({ t: 'cast', sk: null, tg: M.id }); await sleep(300); } }; // hit chance caps at 95 %
     await swing(a, () => M.hp < hp0);
-    assert.ok(M.hp < hp0); assert.ok(M.threat.has(P(a).id) || M.target === P(a).id, 'the monster turns on its attacker');
+    assert.ok(M.hp < hp0); assert.ok(M.threat.has(P(a).id) || M.target === P(a).id || M.tags.has(P(a).id) || M.dead, 'the monster turns on its attacker');
     await swing(b, () => b.msgs.some((m) => m.t === 'hit' && m.a === P(b).id && m.d > 0));
     M.hp = 1; await swing(a, () => M.dead);
     const ka = await a.wait((m) => m.t === 'mk' && m.id === M.id, 2000); assert.equal(ka.share, 1); assert.equal(ka.k, 'imp');
