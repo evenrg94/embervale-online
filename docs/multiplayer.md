@@ -2,8 +2,8 @@
 
 Status: **Phase 1** (see players, chat, parties), **Phase 2** (live PvP in the Warfront, incl. line of sight,
 knock-back, live gear reload) and **Phase 3a–c** (shared field monsters, dungeon instances, the Vyrnax raid with bot
-fill-ins) built and tested locally, behind switches that are **off** for live players (`mpOn`, `mpMobs`). The Sunken
-Colosseum is still the client-side solo/bot version. Server code: `server/`, client: `js/mp.js`
+fill-ins, the Sunken Colosseum) built and tested locally, behind switches that are **off** for live players (`mpOn`,
+`mpMobs`). Offline / switches off, both raids are exactly today's solo versions. Server code: `server/`, client: `js/mp.js`
 (network + other heroes) and `js/mpui.js` (chat, party frames, menus). Owner steps: `server/README.md`.
 
 ## 1. Carry-over guarantee (owner rule: all data and current characters carry over)
@@ -294,7 +294,7 @@ at 60 %, cheats from a modified client rejected and logged, honor submitted to b
   both party heroes credited with their timers saved, boss telegraphs registered by the dodge planner).
 - **Note**: zone entry gates (level / story quest) are still checked only by the client.
 
-## 12. Phase 3c — raids (M4: Vyrnax done; the Sunken Colosseum stays client-side for now)
+## 12. Phase 3c — raids (M4: Vyrnax; M5: the Sunken Colosseum)
 
 - **Emberwyrm Vyrnax** (Cinder Caldera) is a party instance on the server (`caldera#p<party>` / solo `#u<id>`),
   `server/src/raid_vyrnax.js`, a port of `js/raid.js` from "hero + hired companions" to "party + server bots":
@@ -320,11 +320,52 @@ at 60 %, cheats from a modified client rejected and logged, honor submitted to b
   (`setRaidPhase`, `setArenaRadius`).
 - **Not ported (yet)**: the caldera's lava rivers (only the P3 rising ring hurts on the server), the world-boss
   schedule (each hero's own lockout is used instead), the raid HUD's damage meter (server keeps contribution only).
-- **Sunken Colosseum**: still the solo/bot client version (presence only, everyone in their own instance). Porting it
-  (gauntlet waves, champion duels, tide, Glass Arena, Lanista Varok) the same way is roughly **1.5–2 weeks**.
+- **Sunken Colosseum** (M5): see section 13.
 - **Cost**: 10 solo Vyrnax instances with 30 bots fighting at once: ~3 % of one core (in-process measure).
 - **Tests**: `server/test/raid.test.mjs` (bots fill missing roles, HP scaling, P2 flight + pylons + immunity, crash,
   P3 enrage + rising lava event, telegraphed abilities resolved server-side, kill credit with the 3 % rule, lockout);
   `tools/t_mp_raid.py` (2 browsers incl. iPhone portrait: 2 bots join, no local boss/companions, party-scaled HP,
   telegraphs reach the raid hazard list, P2 flight with 4 pylons + immunity, crash, P3, kill credits both heroes).
+
+## 13. The Sunken Colosseum on the server (M5, done; same switch as M2–M4)
+
+- **Party instance** `colosseum#p<party>` / solo `#u<id>`, `server/src/raid_colosseum.js`, a port of `js/colosseum.js`.
+  The pure data and rules moved to **`js/colo_data.js`**, which the game (`colosseum.js` re-exports it, nothing else
+  changes) and the server both import: stages, champions, modifiers, the ISO-week modifier roll, base HP, autos. Same
+  knobs as the game (`coloHpMult`, `coloBossHp`, `coloHpPerMember`, `coloBaseRaw`, `coloDmgMult`, `coloDefMult`,
+  `coloBreatherSec`, `coloEnrageMin`, `coloVolleyPct`, `coloMirrorShare`, `coloModPower`, `coloTideDps`, `coloTideMin`,
+  `coloSaluteShield`, `coloFavorMax`, `coloForceMods`, `coloWeekOffset`).
+- **Run flow as today**: step into the start ring (or the Steward's "Enter the Gauntlet", which moves you to the ring)
+  → 6 s → wave 1–4 with a 20 s breather → Lanista Varok, who copies the week's modifier that hurt the party most.
+  HP scales with the units at the start (base × (1 + 0.25 per extra unit)). Wipe = nobody standing in the arena for
+  6 s; after a run, step out of the ring before it can start again; the run ends when the last hero leaves.
+- **Champions** (server AI): melee autos, Weighted Net (root), Trident Sweep (cone + knock-back), Whipcrack pounces,
+  Orrun's death enrages the beasts / last beast exposes Orrun, Seismic Stomp, Cannon Arcs (two rotating beams),
+  Mirror Swap + shared wounds (50 %), Varok's Chain Pull, Lanista's Verdict, Spear Volley with 3 golden safe circles,
+  Crowd's Favor (+6 % damage per stack) and Salute to the Crowd (break the shield or he heals), hard enrage at 25 % or
+  after 7 min. **Modifiers**: No Mercy (60 % of every HP gain taken back), Frenzy, Glass Arena (±40 %), Rising Tide
+  (shrinking water ring, 6 %/s), Bloodbound, Ironhide, Volatile (death blasts), Crowd's Wrath (spears).
+- **Bots**: the same fill-ins as Vyrnax (missing roles first, `mpRaidBots` / `mpRaidSize`), now driven by a per-raid
+  controller: they dodge telegraphs, run into the golden circles, burst Varok's Salute shield, kill the beasts before
+  Orrun, respawn in the antechamber and walk back in. Hiring companions is refused in a live raid (no gold taken).
+- **Rewards stay with the hero's own save** (carry-over rule): the server sends "wave cleared" and "Varok killed" with
+  the hero's share (damage dealt + damage taken + healing received ≥ 3 % of Varok's HP) and the chest flag from the
+  hero's saved `colo.chestWeek` (read-only; the server keeps a session copy so a reconnect cannot claim twice). The
+  client pays exactly the solo rewards: wave gold / Arena Mark / XP / 15 % green; the Champion's Chest (2–3 orange
+  pieces, 4 Marks, title, 1 % mount) when both the server and the save agree it is unclaimed this ISO week, else the
+  locked reward (1 Mark + gold).
+- **Client** (`js/colosseum.js`, MP HOOK block): mirrors the server state for the HUD (week's modifiers, wave, bars,
+  cast bar, favor, breather timer), draws the server telegraphs with the game's own decals (incl. golden circles and
+  the rotating cannon arcs) and puts them in the hazard list, so the arena autopilot works unchanged; tide and crowd
+  visuals follow the server. A run that was already going locally finishes locally; connection lost → the mirror
+  resets and the party fights on.
+- **Server map**: `server/data/nav/colosseum.json` walkable area is the arena circle + corridor + antechamber
+  (`world.js coloSpec().inside`), pillars from the game's colliders.
+- **Tests**: `server/test/colosseum.test.mjs` (7: bots + idle state, ring start → waves → rewards, Glass Arena, Tide,
+  Orrun/beasts, champion telegraphs + autos land, Mirror share, Varok copies, Spear Volley safe circles, Salute break,
+  3 % share + weekly lockout incl. a hero who already claimed, wipe + ring re-arm, steward start, No Mercy, leaving
+  ends the run); `tools/t_mp_colo.py` (one iPhone-portrait hero + 3 bots, 17 checks, video).
+- **Balance note (flag)**: the bots wear blue +6 kits. At full tuning a Lv60 hero + 3 bots wiped to an enraged Varok
+  in testing; the solo game's companions (incl. Bane) are stronger. Options, not changed: better bot kits for the
+  Colosseum (e.g. orange Lv60), or a bot damage knob.
 
