@@ -3600,6 +3600,10 @@ export const HAND_SCALE = { mace: 1.3, hammer: [1.22, 0.9], bow: 1.35, crossbow:
 // atk: key poses at progress p (anticipation -> strike), then back to the carry; cast: the same for skill casts (optional).
 export const GS_REST = [1.5, 0.15, -0.6], GS_ARM = [-0.42, 0, 0.32, -1.95]; // greatsword shoulder carry (weapon rest euler, right arm x/y/z/elbow)
 export const SUP_POSE = {
+  // fighters (two: left-hand spread along the haft from the right hand, solved per frame by armIK; atk2: alternate swing)
+  sword: { R: [0.3, 0.3, 0.47, -0.45], Rr: [-0.15, 0, 0.21, -0.1], sR: 0.06, L: [-0.42, 0.25, -0.28, -1.25], Lr: [-0.2, 0, 0, -0.15], sL: -0.06, dir: [0.65, 0.56, 0.55], dirR: [0.4, 0.25, 0.9], ref: [0, 0, 1], atk: [{ p: 0.32, R: [-2.55, 0.05, 0.42, -0.75], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.25, 0, -1.1], cy: 0.35, bx: -0.06, bz: 0 }, { p: 0.52, R: [-0.05, 0.1, 0.67, -0.05], L: [-0.95, 0.35, -0.2, -1.35], dir: [0, -0.1, 0.95], cy: -0.3, bx: 0.14, bz: 0.12 }], atk2: [{ p: 0.32, R: [-1.3, 0, 1, -0.4], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.9, 0.2, -0.4], cy: 0.4, bx: -0.03, bz: 0 }, { p: 0.52, R: [-1.2, 0.15, -0.3, -0.25], L: [-0.95, 0.35, -0.2, -1.35], dir: [-1, 0.2, 0.4], cy: -0.5, bx: 0.08, bz: 0.1 }] },
+  greataxe: { hold: true, two: 0.5, ref: [0, 0, 1], atk: [{ p: 0.3, R: [-2.2, -0.15, 0.3, -0.8], L: [-0.3, 0.2, -0.5, -0.6], dir: [0.45, 0.4, -0.75], cy: 0.2, bx: -0.08, bz: 0 }, { p: 0.5, R: [-1.1, 0, 0.4, -0.4], L: [-0.3, 0.2, -0.6, -0.6], dir: [-0.05, -0.7, 0.65], cy: -0.15, bx: 0.16, bz: 0.14 }], atk2: [{ p: 0.32, R: [-1.25, -0.05, 1.15, -0.45], L: [-0.2, 0, -0.7, -0.4], dir: [0.85, 0.3, -0.45], cy: 0.45, bx: -0.04, bz: 0 }, { p: 0.52, R: [-0.8, 0.3, -0.2, -0.2], L: [-0.2, 0, -0.8, -0.4], dir: [-0.8, 0.35, 0.6], cy: -0.5, bx: 0.08, bz: 0.12 }] },
+  greatsword: { hold: true, two: -0.22, ref: [0, 0, 1], atk: [{ p: 0.3, R: [-2.1, 0.05, 0.4, -0.2], L: [-0.2, 0.3, -0.4, -0.55], dir: [1.1, 0.95, -1.6], cy: 0.2, bx: -0.08, bz: 0 }, { p: 0.5, R: [-0.85, 0.3, 1.85, -0.45], L: [-0.3, 0.2, -0.6, -0.6], dir: [-0.65, 0.5, 0.7], cy: -0.15, bx: 0.16, bz: 0.14 }], atk2: [{ p: 0.32, R: [-1.1, -0.6, 1.6, 0.2], L: [-0.2, 0, -0.7, -0.4], dir: [1.15, 0.05, -1.3], cy: 0.45, bx: -0.04, bz: 0 }, { p: 0.52, R: [-1.85, 0.25, 0.2, 0.3], L: [-0.2, 0, -0.8, -0.4], dir: [-0.9, 0.4, -0.05], cy: -0.5, bx: 0.08, bz: 0.12 }] },
   mace: { R: [0.1, 0.2, 0.47, -0.65], Rr: [-0.35, 0, 0.21, -0.3], sR: 0.06, L: [-0.42, 0.25, -0.28, -1.25], Lr: [-0.2, 0, 0, -0.15], sL: -0.06, dir: [0.65, 0.56, 0.6], dirR: [0.6, 0.25, 0.9], ref: [0, 0, 1], atk: [{ p: 0.32, R: [-2.55, 0, 0.37, -0.95], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 0, -1.15], cy: 0.35, bx: -0.06 }, { p: 0.52, R: [-0.05, 0.1, 0.62, -0.05], L: [-0.95, 0.35, -0.2, -1.35], dir: [-0.1, -0.25, 0.95], cy: -0.3, bx: 0.14 }], cast: [{ p: 0.4, R: [-2.6, 0, 0.3, -0.3], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 1, 0.1], cy: 0, bx: -0.05 }] },
   hammer: { R: [0.05, 0.2, 0.47, -0.75], Rr: [-0.35, 0, 0.21, -0.3], sR: 0.05, L: [-0.42, 0.25, -0.28, -1.25], Lr: [-0.2, 0, 0, -0.15], sL: -0.06, dir: [0.45, 0.8, 0.45], dirR: [0.75, 0.6, 0.3], ref: [0, 0, 1], atk: [{ p: 0.42, R: [-2.75, 0, 0.3, -1.2], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.15, 0.2, -1.1], cy: 0.45, bx: -0.1 }, { p: 0.58, R: [-0.15, 0.1, 0.55, -0.05], L: [-0.95, 0.35, -0.2, -1.35], dir: [-0.05, -0.45, 0.95], cy: -0.35, bx: 0.18 }], cast: [{ p: 0.4, R: [-2.6, 0, 0.3, -0.3], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 1, 0.1], cy: 0, bx: -0.05 }] },
   staff: { R: [-0.33, 0.2, 0.7, -0.85], Rr: [-0.2, 0.2, 0, -0.35], sR: 0.22, dir: [0.2, 1, 0.08], dirR: [0.35, 1, 0.68], dS: 0.18, ref: [0, 0, 1], atk: [{ p: 0.32, R: [-2.1, 0.15, 0.5, -0.3], L: [-1, 0, -0.1, -0.9], dir: [0.02, 0.85, 0.4], cy: -0.25, bx: -0.08 }, { p: 0.52, R: [-1.05, 0.1, 0.15, -0.15], L: [-1.3, 0, 0.35, -0.9], dir: [-0.08, 0.3, 1], cy: 0.2, bx: 0.1 }] },
@@ -3624,7 +3628,7 @@ const lerpA = (o, a, k) => { for (let i = 0; i < o.length; i++) o[i] += (a[i] - 
 function supportPose(parts, body, st, t) {
   const S = SUP_POSE[parts.wType], gw = parts.gwS ?? 0, run = (parts.runS ?? 0) * gw, ph = parts.gp || 0, c = Math.cos(TAU * (ph - 0.03)), sw = gw * (1 - 0.5 * (parts.runS ?? 0));
   const R = parts._sR ||= new Float32Array(4), L = parts._sL ||= new Float32Array(4), D = parts._sd ||= new Float32Array(3), { armL, armR, foreL, foreR, chest } = parts;
-  const H = S.hold ? parts.hold : null, RF = parts._sref ||= new Float32Array(3); RF.set(S.ref);
+  const H = S.hold ? (parts.hold === undefined ? (parts.hold = solveHold(parts)) : parts.hold) : null, RF = parts._sref ||= new Float32Array(3); RF.set(S.ref);
   // carry
   let hasL = !!S.L || !!H, hasR = !!S.R || !!H;
   if (H) { R.set(H.aR); L.set(H.aL); D.set(HOLD[parts.wType].dir); const b = gw * (0.05 + 0.04 * run) * Math.sin(2 * TAU * (ph - 0.1)); R[0] += b; L[0] += b; }
@@ -3636,21 +3640,32 @@ function supportPose(parts, body, st, t) {
   if (!hasR) R.set([armR.rotation.x, armR.rotation.y, armR.rotation.z, foreR.rotation.x]);
   if (!hasL) L.set([armL.rotation.x, armL.rotation.y, armL.rotation.z, foreL.rotation.x]);
   // attack keys
-  const keys = st.atk > 0 ? (st.cast && S.cast ? S.cast : S.atk) : null; let cy = 0, bx = 0;
+  const keys = st.atk > 0 ? (st.cast && S.cast ? S.cast : parts.atkVar % 2 === 1 && S.atk2 ? S.atk2 : S.atk) : null; let cy = 0, bx = 0, bz = 0;
   if (keys && !st.mounted) {
     const p = st.atk, C0 = parts._sc ||= new Float32Array(11); C0.set(R, 0); C0.set(L, 4); C0.set(D, 8);
     let prev = 0;
-    for (const K of keys) { const a = seg(p, prev, K.p); if (K.R) lerpA(R, K.R, a); if (K.L) lerpA(L, K.L, a); lerpA(D, K.dir, a); if (K.ref) lerpA(RF, K.ref, a); cy += ((K.cy || 0) - cy) * a; bx += ((K.bx || 0) - bx) * a; prev = K.p; }
+    for (const K of keys) { const a = seg(p, prev, K.p); if (K.R) lerpA(R, K.R, a); if (K.L) lerpA(L, K.L, a); lerpA(D, K.dir, a); if (K.ref) lerpA(RF, K.ref, a); cy += ((K.cy || 0) - cy) * a; bx += ((K.bx || 0) - bx) * a; bz += ((K.bz || 0) - bz) * a; prev = K.p; }
     const back = seg(p, prev + 0.08, 1);
     for (let i = 0; i < 4; i++) { R[i] += (C0[i] - R[i]) * back; L[i] += (C0[4 + i] - L[i]) * back; } for (let i = 0; i < 3; i++) { D[i] += (C0[8 + i] - D[i]) * back; RF[i] += (S.ref[i] - RF[i]) * back; }
-    cy *= 1 - back; bx *= 1 - back; hasR = hasL = true;
+    cy *= 1 - back; bx *= 1 - back; bz *= 1 - back; hasR = hasL = true; parts._rel = seg(p, 0, 0.14) * (1 - seg(p, prev + 0.1, Math.min(1, prev + 0.4)));
     if (parts.wType === 'staff' || parts.wType === 'wand') parts._flare = Math.max(0, Math.sin(seg(p, keys[0].p * 0.9, Math.min(1, keys[keys.length - 1].p + 0.25)) * Math.PI)); else parts._flare = 0;
-  } else parts._flare = 0;
+  } else { parts._flare = 0; parts._rel = 0; }
   if (!st.mounted) {
     if (hasR) { armR.rotation.set(R[0], R[1], R[2]); foreR.rotation.x = R[3]; }
     if (hasL) { armL.rotation.set(L[0], L[1], L[2]); foreL.rotation.x = L[3]; }
-    chest.rotation.y += cy; body.rotation.x += bx;
+    chest.rotation.y += cy; body.rotation.x += bx; body.position.z += bz; body.position.y -= Math.abs(bx) * 0.15;
   }
+}
+const _ik = { d: new THREE.Vector3(), h: new THREE.Vector3(), e: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), q3: new THREE.Quaternion() };
+function armIK(arm, fore, tx, ty, tz, side) { // hand (fore-space 0,-0.34,0.03) to the chest-space target; elbow pointed out and down
+  const a = -fore.position.y, b = 0.34, d = _ik.d.set(tx - arm.position.x, ty - arm.position.y, tz - arm.position.z), L = Math.max(0.08, Math.min(a + b - 0.004, d.length()));
+  const kn = Math.PI - Math.acos(Math.max(-1, Math.min(1, (a * a + b * b - L * L) / (2 * a * b))));
+  fore.rotation.set(-kn, 0, 0);
+  const h = _ik.h.set(0, -a - b * Math.cos(kn), b * Math.sin(kn)).normalize(); d.normalize();
+  const q = _ik.q.setFromUnitVectors(h, d), e = _ik.e.set(0, -a, 0).applyQuaternion(q), P = _ik.p.set(side * 0.8, -0.6, -0.3);
+  e.addScaledVector(d, -e.dot(d)); P.addScaledVector(d, -P.dot(d));
+  if (e.lengthSq() > 1e-6 && P.lengthSq() > 1e-6) { e.normalize(); P.normalize(); const ang = Math.atan2(_ik.h.crossVectors(e, P).dot(d), e.dot(P)); q.premultiply(_ik.q2.setFromAxisAngle(d, ang)); }
+  arm.quaternion.copy(q);
 }
 // weapon / shield orientation (runs last, after hit reactions)
 function supportWeapon(parts, st, t) {
@@ -3658,7 +3673,12 @@ function supportWeapon(parts, st, t) {
   const left = !!S.left, a = left ? parts.armL : parts.armR, f = left ? parts.foreL : parts.foreR, r = parts._sref || S.ref;
   aimObj(w, a, f, D[0], D[1], D[2], r[0], r[1], r[2], (w.userData.gy ?? 0) * w.scale.y, 0, -0.34, left ? 0.04 : 0.03, (w.userData.gx ?? 0) * w.scale.x);
   if (parts.bowStr) bowString(parts, w, st);
-  if (parts.shield && (parts.wType === 'mace' || parts.wType === 'hammer')) aimObj(parts.shield, parts.armL, parts.foreL, 0.05, 1, 0.1, -0.3, 0, 1, 0, -0.1, -0.2, 0.02);
+  if (S.two != null && !st.mounted) { // off hand on the haft: point `two` along the weapon from the grip, reached by analytic arm IK
+    _sh.set(0, (S.two + (w.userData.gy ?? 0)) * w.scale.y, 0).applyQuaternion(w.quaternion).add(w.position).applyQuaternion(parts.foreR.quaternion).add(parts.foreR.position).applyQuaternion(parts.armR.quaternion).add(parts.armR.position);
+    const rel = parts._rel || 0;
+    if (rel < 0.999) { _ik.q3.copy(parts.armL.quaternion); const f0 = parts.foreL.rotation.x; armIK(parts.armL, parts.foreL, _sh.x, _sh.y, _sh.z, -1); if (rel > 0.001) { parts.armL.quaternion.slerp(_ik.q3, rel); parts.foreL.rotation.x += (f0 - parts.foreL.rotation.x) * rel; } }
+  }
+  if (parts.shield && (parts.wType === 'mace' || parts.wType === 'hammer' || parts.wType === 'sword')) aimObj(parts.shield, parts.armL, parts.foreL, 0.05, 1, 0.1, -0.3, 0, 1, 0, -0.1, -0.2, 0.02);
   const fl = parts.flare;
   if (fl) { const e = parts._flare || 0; fl.material.opacity = Math.min(1, (parts.flareBase || 0) + 0.9 * e * (0.85 + 0.15 * Math.sin(t * 40))); fl.scale.setScalar((parts.flareS || 0.3) * (1 + 1.6 * e)); }
 }
@@ -3683,7 +3703,8 @@ function crossbowAttack(parts, body, st, p) { // shoulder up, aim, recoil kick (
 }
 const POSE_TYPES = ['hammer', 'crossbow', 'wand'];
 export const HOLD = {
-  greataxe: { hand: [0.1, 1.36, 0.36], dir: [-0.82, -0.38, 0.4], spread: 0.5, roll: 0.25 },
+  greataxe: { hand: [0.35, 1.61, 0.31], dir: [-0.82, -0.3, 0.4], spread: 0.5, roll: 0.25 },
+  greatsword: { hand: [0, 1.3, 0.75], dir: [0.6, 1, 0.4], spread: -0.22, roll: 0 }, // high guard: hilt at the chest, blade raised up and out past the right shoulder (clear of the face)
   crossbow: { hand: [0.35, 1.15, 0.07], dir: [-0.12, -0.1, 1], spread: 0.45, roll: 1.4, up: true, oneHand: true, aim: { hand: [0.45, 1.3, 0.55], dir: [-0.06, 0.02, 1], L: [-1.2, 0.55, 0.55, -1.1], spread: 0.18, roll: 0, up: true } }, // carried one-handed at the hip, stock forward, prod upright (clears the body); aim: two hands at the shoulder
 };
 function solveHold(parts, cfg0) {
