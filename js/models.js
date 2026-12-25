@@ -3844,6 +3844,15 @@ function heroExtras(parts, body, st, t, dt) {
   if (parts.reviveAt != null) { const r = (t - parts.reviveAt) / 0.9; if (r >= 1 || r < 0) parts.reviveAt = null; else { const w = 1 - ease(r);
     body.position.y -= 0.27 * w; body.rotation.x += 0.3 * w; parts.legL.rotation.x -= 0.75 * w; parts.legR.rotation.x -= 0.2 * w; if (parts.shinL) { parts.shinL.rotation.x += 1.4 * w; parts.shinR.rotation.x += 1.7 * w; parts.footL.rotation.x += 0.2 * w; parts.footR.rotation.x -= 0.35 * w; }
     parts.head.rotation.x += 0.35 * w * w; } }
+  // airborne / landing (st.air = height above ground while jumping or knocked up; no jumps in game yet: hook for game / mp)
+  const air = st.air || 0;
+  if (air > 0.05) { parts.wasAir = true; const k = Math.min(1, air * 2);
+    parts.legL.rotation.x -= 0.6 * k; parts.legR.rotation.x -= 0.25 * k; if (parts.shinL) { parts.shinL.rotation.x += 0.9 * k; parts.shinR.rotation.x += 0.6 * k; }
+    parts.armL.rotation.z -= 0.5 * k; parts.armR.rotation.z += 0.5 * k; }
+  else if (parts.wasAir) { parts.wasAir = false; parts.landAt = t; }
+  if (parts.landAt != null) { const r = (t - parts.landAt) / 0.38; if (r >= 1 || r < 0) parts.landAt = null; else { const w = Math.sin(Math.PI * r) * (1 - 0.4 * r); // land: absorb with the knees, settle
+    body.position.y -= 0.13 * w; body.rotation.x += 0.16 * w; parts.legL.rotation.x -= 0.4 * w; parts.legR.rotation.x -= 0.4 * w; if (parts.shinL) { parts.shinL.rotation.x += 0.8 * w; parts.shinR.rotation.x += 0.8 * w; parts.footL.rotation.x -= 0.4 * w; parts.footR.rotation.x -= 0.4 * w; }
+    parts.head.rotation.x -= 0.12 * w; } }
   // turn in place: the upper body leads, feet step around
   const turn = Math.max(-1, Math.min(1, st.turn || 0)), tk = (1 - gw) * Math.min(1, Math.abs(turn) * 4);
   if (tk > 0.02 && parts.shinL) { const ph = t * 9, a = Math.max(0, Math.sin(ph)), b = Math.max(0, -Math.sin(ph));
@@ -3889,8 +3898,10 @@ export function animate(group, st) {
   const pL = parts.gp, cL = Math.cos(TAU * pL), sL = Math.sin(TAU * pL);
   if (parts.cape) {
     const cv = Math.min(1, v / 6);
-    parts.cape.rotation.x = 0.08 + cv * (0.45 + Math.sin(TAU * pL * 2) * 0.05) + (1 - cv) * (Math.sin(t * 1.5) * 0.04 + 0.02); parts.cape.rotation.z = Math.sin(t * 1.1) * 0.03 - (st.turn || 0) * 0.15 * cv;
-    if (parts.capeLow) { parts.capeLow.rotation.x = cv * (0.32 + Math.sin(TAU * pL * 2 - 1.2) * 0.12) + (1 - cv) * (Math.sin(t * 1.5 - 0.9) * 0.07 + 0.03) + (st.hit > 0 ? st.hit * 0.3 : 0); parts.capeLow.rotation.z = Math.sin(t * 1.3 - 0.6) * 0.05; }
+    const cs = parts.capeS ||= new Float32Array(4), dtc = Math.min(0.05, dt), tx = cv * 0.45 + Math.max(-0.25, Math.min(0.35, (parts.acc || 0) * 0.03)), tz = -(st.turn || 0) * 0.3; // cloth spring: lags behind starts, stops and turns
+    if (dtc > 0) { cs[1] += ((tx - cs[0]) * 60 - cs[1] * 8) * dtc; cs[0] += cs[1] * dtc; cs[3] += ((tz - cs[2]) * 50 - cs[3] * 7) * dtc; cs[2] += cs[3] * dtc; } else { cs[0] = tx; cs[2] = tz; }
+    parts.cape.rotation.x = 0.08 + Math.max(-0.05, cs[0]) + cv * Math.sin(TAU * pL * 2) * 0.05 + (1 - cv) * (Math.sin(t * 1.5) * 0.04 + 0.02); parts.cape.rotation.z = Math.sin(t * 1.1) * 0.03 + Math.max(-0.35, Math.min(0.35, cs[2]));
+    if (parts.capeLow) { parts.capeLow.rotation.x = cv * (0.32 + Math.sin(TAU * pL * 2 - 1.2) * 0.12) + Math.max(-0.2, Math.min(0.3, cs[1] * 0.08)) + (1 - cv) * (Math.sin(t * 1.5 - 0.9) * 0.07 + 0.03) + (st.hit > 0 ? st.hit * 0.3 : 0); parts.capeLow.rotation.z = Math.sin(t * 1.3 - 0.6) * 0.05; }
   }
   if (parts.tome) { parts.tome.position.y = (parts.tome.userData.y0 ??= parts.tome.position.y) + Math.sin(t * 1.9) * 0.06; parts.tome.rotation.y = Math.sin(t * 0.8) * 0.3; }
   if (parts.wings) { parts.wings.rotation.y = 0; parts.wings.scale.x = 1 + Math.sin(t * 1.6) * 0.06; }
@@ -3944,6 +3955,7 @@ export function animate(group, st) {
     if (hero) { parts.head.rotation.set(st.moving ? -0.12 : 0, st.moving ? 0 : Math.sin(t * 0.7) * 0.15, 0); }
   }
   if (hero && parts.sup && SUP_POSE[parts.wType]) supportPose(parts, body, st, t);
+  if (st.atk > 0 && (!(parts.prevAtk > 0) || st.atk < parts.prevAtk)) parts.atkVar = (parts.atkVar || 0) + 1; parts.prevAtk = st.atk || 0;
   const pre = hero && parts.armR && st.atk > 0 && !parts.sup ? savePose(parts) : null; // locomotion / guard pose the attack blends out of and back into
   if (st.atk > 0) {
     const p = st.atk; // 0..1: wind-up -> strike -> follow-through
@@ -3961,6 +3973,12 @@ export function animate(group, st) {
         parts.chest.rotation.y *= 0.4; body.rotation.x += p >= 0.35 ? down * 0.12 * (1 - rec) : 0;
       }
       body.rotation.x += p >= 0.35 ? down * 0.12 * (1 - rec) : -0.05 * up;
+      if (parts.atkVar % 2 === 1 && !st.cast) { // every other swing: horizontal sweep (wind up out to the right, cut across the body, follow through)
+        const sw2 = (p < 0.35 ? up : 1) * (1 - rec), cut = down;
+        parts.armR.rotation.set(-1.35 - 0.15 * sw2, 0, (1.1 - 1.75 * cut) * sw2); parts.foreR.rotation.x = -0.35 - 0.5 * up * (1 - cut);
+        parts.chest.rotation.y = (0.55 * up - 1.2 * cut) * (1 - rec);
+        if (parts.twoHand) { parts.armL.rotation.set(parts.armR.rotation.x, 0, parts.armR.rotation.z + 0.45); parts.foreL.rotation.x = parts.foreR.rotation.x; } else { parts.armL.rotation.x = -0.5 * swing; parts.armL.rotation.z = -0.3 * swing; }
+      }
       const pw = st.cast ? 1.5 : 1; // fighter skills: bigger wind-up, torso spin and step-in
       body.position.y -= 0.05 * up * pw * (1 - down); body.position.z += 0.12 * pw * down * (1 - rec); // crouch into the wind-up, step into the blow
       parts.chest.rotation.y *= pw; body.rotation.y += (st.cast ? 0.35 : 0.12) * (up * (1 - down) - 0.8 * down * (1 - rec));
