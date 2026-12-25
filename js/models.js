@@ -251,7 +251,9 @@ void main(){
 #include <skinnormal_vertex>
 #include <begin_vertex>
 #include <skinning_vertex>
-  vec3 p = transformed + normalize(objectNormal) * thick * othick;
+  // ink thickness grows with view distance (clamped) so the line reads the same at portrait and at phone-camera range
+  float dk = clamp(-(modelViewMatrix * vec4(transformed, 1.0)).z / 9.0, 0.6, 1.75);
+  vec3 p = transformed + normalize(objectNormal) * thick * othick * dk;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`,
   fragmentShader: 'void main(){ gl_FragColor = vec4(0.07, 0.04, 0.03, 1.0); }',
@@ -267,6 +269,30 @@ function matInfo(m) {
   const mr = metal ? `${(+m.metalness).toFixed(2)},${(+m.roughness).toFixed(2)}` : '';
   const map = m.map || null, emap = m.emissiveMap || null;
   return { m, metal, em, map, emap, mr, key: map ? `T${map.uuid}|${emap ? emap.uuid : ''}|${emHex}|${mr}` : `C${emHex}|${mr}` };
+}
+// ---- hero toon look: 3-band ramp (shadow / mid / lit), rim light, metal kept bright (no black reflections) ----
+const heroRamp = (() => { const d = new Uint8Array([118, 112, 128, 255, 118, 112, 128, 255, 196, 192, 196, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 4, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
+let armorEnvTex = null;
+function armorEnv() { // studio env for hero armour: bright sky, warm mid ground (the game env reflects near-black below the horizon)
+  if (armorEnvTex) return armorEnvTex;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, '#fff8ea'); g.addColorStop(0.3, '#c8d6ee'); g.addColorStop(0.48, '#ffffff'); g.addColorStop(0.55, '#a89480'); g.addColorStop(0.8, '#6a5a4c'); g.addColorStop(1, '#4a3e34');
+  x.fillStyle = g; x.fillRect(0, 0, 256, 128);
+  x.fillStyle = 'rgba(255,255,255,.95)'; x.fillRect(36, 16, 46, 24); x.fillRect(166, 24, 30, 16); x.fillStyle = 'rgba(255,240,210,.6)'; x.fillRect(0, 62, 256, 3);
+  armorEnvTex = new THREE.CanvasTexture(c); armorEnvTex.mapping = THREE.EquirectangularReflectionMapping; armorEnvTex.colorSpace = THREE.SRGBColorSpace;
+  return armorEnvTex;
+}
+function heroShade(m, rimK, metal) { // shader patch: view-space rim light (stronger on upward faces) + a floor so metal never goes black
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
+      vec3 vdir = normalize(vViewPosition); float fr = 1.0 - clamp(dot(normal, vdir), 0.0, 1.0);
+      float rim = smoothstep(0.6, 0.78, fr) * ${rimK.toFixed(2)} * (0.45 + 0.55 * clamp(normal.y + 0.35, 0.0, 1.0));
+      outgoingLight += rim * (diffuseColor.rgb * 0.7 + 0.22);
+      ${metal ? 'outgoingLight = max(outgoingLight, diffuseColor.rgb * 0.26);' : ''}
+    }
+    #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'heroShade' + metal + rimK;
 }
 function buildAtlas(infos) { // infos: unique by key
   const tiles = infos.filter((i) => i.map), cells = infos.filter((i) => !i.map);
@@ -295,8 +321,9 @@ function buildAtlas(infos) { // infos: unique by key
   });
   const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
   const map = tex(cc, true), emi = ec ? tex(ec, true) : null, mr = mc ? tex(mc, false) : null;
-  const toon = new THREE.MeshToonMaterial({ map, vertexColors: true, gradientMap: toonRamp, side: THREE.DoubleSide });
-  const metal = new THREE.MeshStandardMaterial({ map, vertexColors: true, metalness: 1, roughness: 1, envMap: metalEnv(), envMapIntensity: 0.85, side: THREE.DoubleSide });
+  const toon = new THREE.MeshToonMaterial({ map, vertexColors: true, gradientMap: heroRamp, side: THREE.DoubleSide });
+  const metal = new THREE.MeshStandardMaterial({ map, vertexColors: true, metalness: 1, roughness: 1, envMap: armorEnv(), envMapIntensity: 1.0, side: THREE.DoubleSide });
+  heroShade(toon, 0.34, 0); heroShade(metal, 0.3, 1);
   if (mr) { metal.metalnessMap = mr; metal.roughnessMap = mr; }
   toon.shadowSide = metal.shadowSide = THREE.BackSide; // double-sided shading, but cast like closed solids (no shadow acne)
   if (emi) for (const m of [toon, metal]) { m.emissiveMap = emi; m.emissive = new THREE.Color(0xffffff); m.emissiveIntensity = EMAX; }
@@ -353,7 +380,9 @@ Kit.prototype.bakeSkinned = function (container, outline) {
         if (uvs) {
           if (r && r.length === 4 && U) { const u = Math.min(1, Math.max(0, U.getX(i))), v = Math.min(1, Math.max(0, U.getY(i))); uvs[o * 2] = r[0] + u * (r[2] - r[0]); uvs[o * 2 + 1] = r[1] + v * (r[3] - r[1]); }
           else if (r) { uvs[o * 2] = r[0]; uvs[o * 2 + 1] = r[1]; }
-          col[o * cn] = c.r; col[o * cn + 1] = c.g; col[o * cn + 2] = c.b; if (cn === 4) col[o * cn + 3] = p.m.opacity;
+          // baked shading: faces turned toward the ground and the lowest parts of the body get a little occlusion
+          const ny = nor[o * 3 + 1], ao = (1 - 0.24 * Math.max(0, -ny) ** 1.3) * (0.9 + 0.1 * Math.min(1, Math.max(0, pos[o * 3 + 1] / 0.7)));
+          col[o * cn] = c.r * ao; col[o * cn + 1] = c.g * ao; col[o * cn + 2] = c.b * ao; if (cn === 4) col[o * cn + 3] = p.m.opacity;
         }
       }
       if (p.geo.index) { const I = p.geo.index.array; for (let i = 0; i < I.length; i += 3) { idx[io++] = I[i] + vo; idx[io++] = I[flip ? i + 2 : i + 1] + vo; idx[io++] = I[flip ? i + 1 : i + 2] + vo; } }
@@ -424,6 +453,8 @@ function clothTex(base, trim, hem = 0.1, pattern = true, tier = pattern ? 1 : 0,
   return paint(`cloth${base}${trim}${hem}${pattern}${tier}${top}${edge}`, 256, 256, (x, w, h) => {
     const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(base, 1.1)); g.addColorStop(0.6, css(base, 0.98)); g.addColorStop(1, css(base, 0.78)); x.fillStyle = g; x.fillRect(0, 0, w, h);
     folds(x, w, h, 14, base % 977 + 3);
+    x.fillStyle = 'rgba(0,0,0,0.035)'; for (let yy = 0; yy < h; yy += 3) x.fillRect(0, yy, w, 1); x.fillStyle = 'rgba(255,255,255,0.03)'; for (let xx = 0; xx < w; xx += 3) x.fillRect(xx, 0, 1, h); // weave
+    if (hem > 0) { x.strokeStyle = rgba(trim, 0.7, 0.8); x.lineWidth = 1.5; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(0, h * (1 - hem) - 5); x.lineTo(w, h * (1 - hem) - 5); x.stroke(); x.setLineDash([]); } // hem stitching
     if (tier >= 2) { x.fillStyle = rgba(trim, 0.16); for (let yy = 30; yy < h * (1 - hem) - 20; yy += 40) for (let xx = (yy / 40 % 2) * 16; xx < w; xx += 32) { x.beginPath(); x.arc(xx, yy, 4, 0, 7); x.fill(); x.fillRect(xx - 1, yy - 9, 2, 18); x.fillRect(xx - 9, yy - 1, 18, 2); } }
     if (hem > 0) band(x, w, h * (1 - hem), h * hem, trim, base, pattern ? tier : 0);
     if (top > 0) band(x, w, 0, h * top, trim, base, Math.min(tier, 2));
@@ -442,6 +473,8 @@ function plateTex(base, trim, tier = 1) {
     x.fillStyle = css(trim, 0.85); x.strokeStyle = 'rgba(0,0,0,.35)'; x.lineWidth = 1;
     for (let i = 0; i < 12; i++) for (const yy of [bh + 10, h - bh - 10]) { x.beginPath(); x.arc(i * 21.3 + 10, yy, 3.5, 0, 7); x.fill(); x.stroke(); }
     x.strokeStyle = 'rgba(0,0,0,0.28)'; x.lineWidth = 2; for (let i = 0; i < 4; i++) { x.beginPath(); x.moveTo(i * 64 + 32, bh + 18); x.lineTo(i * 64 + 32, h - bh - 18); x.stroke(); }
+    for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${0.025 + r() * 0.035})`; x.beginPath(); x.ellipse(r() * w, bh + r() * (h - 2 * bh), 4 + r() * 9, 2 + r() * 4, 0, 0, 7); x.fill(); } // hammered surface
+    x.fillStyle = 'rgba(255,255,255,0.55)'; x.fillRect(0, bh, w, 2); x.fillRect(0, h - bh - 4, w, 1.5); x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillRect(0, bh + 2, w, 2); x.fillRect(0, h - bh - 2, w, 2); // bevelled plate edges
     if (tier >= 3) { x.strokeStyle = rgba(trim, 0.55); x.lineWidth = 2.5; for (let i = 0; i < 4; i++) { const cx = i * 64; x.beginPath(); x.moveTo(cx + 8, h / 2); x.bezierCurveTo(cx + 18, h / 2 - 34, cx + 46, h / 2 - 34, cx + 56, h / 2); x.bezierCurveTo(cx + 46, h / 2 + 34, cx + 18, h / 2 + 34, cx + 8, h / 2); x.stroke(); } }
   });
 }
@@ -452,8 +485,10 @@ function leatherTex(base, tier = 0, lace = false) {
     const r = rng(base % 991 + 5);
     for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${r() * 0.07})`; x.fillRect(r() * w, r() * h, 6 + r() * 20, 2 + r() * 5); }
     if (tier >= 1) { x.strokeStyle = css(base, 0.6); x.lineWidth = 2; for (let i = 0; i < 4; i++) { const cx = i * 64 + 32, cy = h / 2; x.beginPath(); x.moveTo(cx, cy - 34); x.quadraticCurveTo(cx + 26, cy, cx, cy + 34); x.quadraticCurveTo(cx - 26, cy, cx, cy - 34); x.stroke(); if (tier >= 2) { x.beginPath(); x.arc(cx, cy, 8, 0, 7); x.stroke(); } } }
-    x.strokeStyle = css(base, 1.6); x.setLineDash([6, 5]); x.lineWidth = 2;
-    for (const y of [16, h - 16]) { x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); }
+    if (tier >= 3) { x.strokeStyle = 'rgba(232,184,64,0.8)'; x.lineWidth = 1.6; for (let i = 0; i < 4; i++) { const cx = i * 64 + 32, cy = h / 2; x.beginPath(); x.moveTo(cx - 20, cy); x.quadraticCurveTo(cx, cy - 22, cx + 20, cy); x.quadraticCurveTo(cx, cy + 22, cx - 20, cy); x.stroke(); } }
+    const eg = x.createLinearGradient(0, 0, 0, 24); eg.addColorStop(0, 'rgba(0,0,0,0.3)'); eg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = eg; x.fillRect(0, 0, w, 24); x.save(); x.translate(0, h); x.scale(1, -1); x.fillRect(0, 0, w, 24); x.restore(); // worn edges
+    x.setLineDash([6, 5]); x.lineWidth = 2;
+    for (const y of [16, h - 16]) { x.strokeStyle = 'rgba(0,0,0,0.35)'; x.beginPath(); x.moveTo(1, y + 1.5); x.lineTo(w, y + 1.5); x.stroke(); x.strokeStyle = css(base, 1.75); x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); } // stitches with a shadow
     x.setLineDash([]); x.fillStyle = css(base, 0.55); x.fillRect(0, 0, w, 6); x.fillRect(0, h - 6, w, 6);
     if (lace) { x.fillStyle = css(base, 0.45); x.fillRect(0, 0, 10, h); x.fillRect(w - 10, 0, 10, h); x.strokeStyle = '#e8d8b0'; x.lineWidth = 3; for (let y = 24; y < h - 20; y += 22) { x.beginPath(); x.moveTo(w - 9, y); x.lineTo(w, y + 5.5); x.moveTo(0, y + 5.5); x.lineTo(9, y + 11); x.moveTo(w - 9, y + 11); x.lineTo(w, y + 5.5); x.moveTo(0, y + 5.5); x.lineTo(9, y); x.stroke(); } }
   });
@@ -2660,11 +2695,12 @@ function gearGrade(look, k, legacyTier, npcLike) {
   const g = look.gear;
   if (g) {
     const e = g[k]; if (!e) return { m: 'base', lv: -1, set: -1, green: false, t: -1 };
+    if (e.raid === 'wyrmforged') return { m: 'set', raid: 'wyrm', lv: 7, set: 2, green: true, t: Math.max(4, e.tier ?? 5), T: e.tier ?? 5 };
     const pv = e.pvp ?? (typeof e.set === 'string' && /^pvp[1-4]$/.test(e.set) ? +e.set[3] : 0);
     if (pv) return { m: 'set', pvp: pv, lv: 2 + pv, set: pv - 2, green: true, t: e.tier ?? pv };
     if (e.set != null && e.set >= 0) return { m: 'set', lv: 4 + e.set, set: e.set, green: true, t: e.tier ?? 4 };
     const t = Math.max(0, Math.min(4, e.tier | 0));
-    return { m: ['hide', 'studded', 'mail', 'plate', 'plate'].at(Math.min(t, 4)), lv: t, set: -1, green: e.rarity === 'green' || e.rarity === 'blue', t };
+    return { m: ['hide', 'studded', 'mail', 'plate', 'plate'].at(Math.min(t, 4)), lv: t, set: -1, green: e.rarity === 'green' || e.rarity === 'blue', t, T: Math.max(0, Math.min(8, e.tier | 0)) };
   }
   if (npcLike) return { m: 'base', lv: -1, set: -1, green: false, t: -1, legacy: true };
   return legacyTier >= 1 ? { m: 'set', lv: 3 + legacyTier, set: legacyTier - 1, green: true, t: 4 } : { m: 'studded', lv: 1, set: -1, green: true, t: 1 };
@@ -2787,11 +2823,76 @@ const SET_THEMES = {
     { name: 'glacial', kind: 'cloth', acc: 0xd8e8f4, accMetal: true, glow: 0xa8f0ff, soft: 0xffffff, cape: 0x8ab8e0, capeTrim: 0xffffff },
   ],
 };
-function setTheme(style, G) { if (G?.pvp) return pvpThemeFor(SET_THEMES[style] ? style : 'fighter', G.pvp); return G && G.m === 'set' && SET_THEMES[style] ? SET_THEMES[style][Math.max(0, Math.min(2, G.set))] : null; }
+// ---- expansion sets (set tiers 3..5) and the Vyrnax raid armour (Wyrmforged): painted per family, tinted by the set colour ----
+const FAM_PAINT = {
+  wyrm(x, w, h, b, o, kind) { // obsidian dragon scales (plate / leather) or crimson scale-embroidered vestments (cloth)
+    const cloth = kind === 'cloth', g = x.createLinearGradient(0, 0, 0, h);
+    if (cloth) { g.addColorStop(0, '#8a2024'); g.addColorStop(0.6, '#5a1216'); g.addColorStop(1, '#2a080a'); } else { g.addColorStop(0, '#4a2a2c'); g.addColorStop(0.4, '#2e1a1e'); g.addColorStop(1, '#140c10'); }
+    x.fillStyle = g; x.fillRect(0, 0, w, h); if (cloth) folds(x, w, h, 12, 31, 0.1);
+    for (let row = 0; row < 11; row++) for (let i = -1; i < 12; i++) {
+      const cx = i * 24 + (row % 2) * 12, cy = row * 21 + 20; x.beginPath(); x.moveTo(cx - 12, cy - 6); x.quadraticCurveTo(cx - 12, cy + 12, cx, cy + 16); x.quadraticCurveTo(cx + 12, cy + 12, cx + 12, cy - 6); x.closePath();
+      if (cloth) { x.strokeStyle = 'rgba(232,176,64,0.45)'; x.lineWidth = 1.2; x.stroke(); }
+      else { const sg = x.createLinearGradient(0, cy - 6, 0, cy + 16); sg.addColorStop(0, kind === 'leather' ? '#6a3428' : '#5e3034'); sg.addColorStop(1, '#1e1014'); x.fillStyle = sg; x.fill(); x.strokeStyle = 'rgba(255,150,80,0.28)'; x.lineWidth = 1.3; x.stroke(); }
+    }
+    band(x, w, 0, 16, 0xd8a040, 0x2a1416, 3, 0xff6a1a); band(x, w, h - 20, 20, 0xd8a040, 0x2a1416, 3, 0xff6a1a);
+    FAM_EMI.wyrm(x, w, h, true, o, kind);
+  },
+  tide(x, w, h, b, o, kind) { // sea-steel / sea-silk: rolling wave crests, barnacle studs, brass bands
+    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(b, kind === 'plate' ? 1.35 : 1.25)); g.addColorStop(0.45, css(b, 1.0)); g.addColorStop(1, css(b, 0.5)); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    if (kind !== 'plate') folds(x, w, h, 12, 37, 0.09);
+    for (let row = 0; row < 5; row++) { const y = 40 + row * 44; x.strokeStyle = `rgba(230,255,250,${0.4 - row * 0.05})`; x.lineWidth = 2.5; x.beginPath(); for (let i = 0; i <= 8; i++) { const cx = i * 32; x.moveTo(cx, y); x.bezierCurveTo(cx + 8, y - 14, cx + 22, y - 12, cx + 20, y - 2); x.arc(cx + 16, y - 2, 4, 0, Math.PI, true); } x.stroke(); }
+    const r = rng(41); for (let i = 0; i < 30; i++) { const px = r() * w, py = h * 0.55 + r() * h * 0.35; x.fillStyle = 'rgba(240,236,220,0.6)'; x.beginPath(); x.arc(px, py, 1.5 + r() * 2.5, 0, 7); x.fill(); x.fillStyle = 'rgba(0,0,0,0.3)'; x.beginPath(); x.arc(px + 0.6, py + 0.6, 0.9, 0, 7); x.fill(); }
+    band(x, w, 0, 14, o.acc, b, 2, o.glow); band(x, w, h - 18, 18, o.acc, b, 3, o.glow);
+  },
+  glass(x, w, h, b, o, kind) { // glassforged / starwoven: faceted crystal panes with gilt leading, tiny stars
+    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(mix(b, 0xffffff, 0.35), 1.05)); g.addColorStop(1, css(b, 0.7)); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    if (kind !== 'plate') folds(x, w, h, 10, 43, 0.07);
+    const r = rng(19); for (let i = 0; i < 34; i++) { const cx = r() * w, cy = 16 + r() * (h - 40), s2 = 14 + r() * 20; x.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.26)' : rgba(b, 0.35, 0.55); x.beginPath(); x.moveTo(cx, cy - s2); x.lineTo(cx + s2 * 0.7, cy); x.lineTo(cx, cy + s2 * 0.6); x.lineTo(cx - s2 * 0.6, cy - s2 * 0.1); x.closePath(); x.fill(); x.strokeStyle = rgba(o.acc, 0.6); x.lineWidth = 1.2; x.stroke(); }
+    x.fillStyle = '#fff'; for (let i = 0; i < 26; i++) { const px = r() * w, py = r() * h * 0.85, k = 1.5 + r() * 2.5; x.fillRect(px - k, py - 0.5, k * 2, 1); x.fillRect(px - 0.5, py - k, 1, k * 2); }
+    band(x, w, 0, 14, o.acc, b, 3, o.glow); band(x, w, h - 18, 18, o.acc, b, 3, o.glow);
+  },
+  cinder(x, w, h, b, o, kind) { // ashcrown / last ember / riftstep / voidflame: soot-black over the set colour, glowing fissures
+    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(b, 0.95)); g.addColorStop(0.5, css(b, 0.5)); g.addColorStop(1, '#100a0c'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    if (kind !== 'plate') folds(x, w, h, 12, 47, 0.12);
+    const r = rng(53); for (let i = 0; i < 240; i++) { x.fillStyle = `rgba(0,0,0,${r() * 0.16})`; x.fillRect(r() * w, r() * h, 4 + r() * 14, 2 + r() * 4); }
+    FAM_EMI.cinder(x, w, h, true, o, kind);
+    band(x, w, 0, 14, o.acc, 0x100a0c, 2, o.glow); band(x, w, h - 18, 18, o.acc, 0x100a0c, 3, o.glow);
+  },
+};
+const FAM_EMI = {
+  wyrm(x, w, h, onColor, o, kind) { const r = rng(61); x.save(); x.shadowColor = '#ff7a1a'; x.shadowBlur = onColor ? 4 : 9; x.strokeStyle = onColor ? '#ff9a3a' : '#ff7a2a'; x.lineWidth = kind === 'cloth' ? 2 : 1.6;
+    for (let i = 0; i < 22; i++) { const row = (r() * 10) | 0, cx = ((r() * 11) | 0) * 24 + (row % 2) * 12, cy = row * 21 + 20; x.beginPath(); x.moveTo(cx - 11, cy - 4); x.quadraticCurveTo(cx - 11, cy + 11, cx, cy + 15); x.stroke(); }
+    if (kind === 'cloth') for (let i = 0; i < 14; i++) { const cx = i * w / 14 + w / 28, fh = h * (0.08 + (i % 3) * 0.03); x.fillStyle = onColor ? '#e8501a' : '#ff6a1a'; x.beginPath(); x.moveTo(cx - 8, h - 20); x.quadraticCurveTo(cx - 7, h - 20 - fh * 0.6, cx, h - 20 - fh); x.quadraticCurveTo(cx + 7, h - 20 - fh * 0.6, cx + 8, h - 20); x.fill(); }
+    x.restore(); },
+  tide(x, w, h, onColor, o) { if (onColor) return; x.save(); x.shadowColor = css(o.glow); x.shadowBlur = 6; x.strokeStyle = css(o.glow); x.lineWidth = 1.5; for (let row = 0; row < 5; row += 2) { const y = 40 + row * 44; x.beginPath(); for (let i = 0; i <= 8; i++) { const cx = i * 32; x.moveTo(cx, y); x.bezierCurveTo(cx + 8, y - 14, cx + 22, y - 12, cx + 20, y - 2); } x.stroke(); } x.restore(); },
+  glass(x, w, h, onColor, o) { if (onColor) return; const r = rng(19 + 99); x.fillStyle = css(o.glow); for (let i = 0; i < 20; i++) { const px = r() * w, py = r() * h * 0.85; x.beginPath(); x.arc(px, py, 1.6, 0, 7); x.fill(); } },
+  cinder(x, w, h, onColor, o) { const r = rng(71); x.save(); x.shadowColor = css(o.glow); x.shadowBlur = onColor ? 5 : 10; x.strokeStyle = onColor ? css(mix(o.glow, 0xffffff, 0.25)) : css(o.glow); x.lineWidth = 2.2;
+    for (let i = 0; i < 14; i++) { let px = r() * w, py = h * 0.3 + r() * h * 0.5; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 5; k++) { px += (r() - 0.5) * 26; py += 8 + r() * 14; x.lineTo(px, py); } x.stroke(); } x.restore(); },
+};
+const famTheme = (fam, key, kind, o) => { const name = `${fam}_${key}`; THEME_TEX[name] = (x, w, h, b) => FAM_PAINT[fam](x, w, h, b, o, kind); THEME_EMI[name] = (x, w, h, on) => FAM_EMI[fam](x, w, h, on, o, kind); return { name, fam, kind, ...o }; };
+SET_THEMES.fighter.push(
+  famTheme('tide', 'f', 'plate', { acc: 0xc8a050, accMetal: true, glow: 0x5af0e0, soft: 0x1a4a5a, cape: 0x123a48, capeTrim: 0x5af0e0 }),
+  famTheme('glass', 'f', 'plate', { acc: 0xf0e0a0, accMetal: true, glow: 0xb8f4ff, soft: 0xe8f8ff, cape: 0x2a4a7a, capeTrim: 0xb8f4ff }),
+  famTheme('cinder', 'f', 'plate', { acc: 0x3a2e30, accMetal: true, glow: 0xff6a1a, soft: 0x2a1a14, cape: 0x3a140c, capeTrim: 0xff8a3a }));
+SET_THEMES.cleric.push(
+  famTheme('tide', 'c', 'cloth', { acc: 0xd8b060, accMetal: true, glow: 0x7af0e0, soft: 0xe8fff8, cape: 0x2a6a7a, capeTrim: 0xd8b060 }),
+  famTheme('glass', 'c', 'cloth', { acc: 0xffd86a, accMetal: true, glow: 0xfff4b0, soft: 0xfff8e0, cape: 0x3a3a7a, capeTrim: 0xffd86a }),
+  famTheme('cinder', 'c', 'cloth', { acc: 0xd89a3a, accMetal: true, glow: 0xffa040, soft: 0x5a1a0a, cape: 0x5a1a0a, capeTrim: 0xffa040 }));
+SET_THEMES.archer.push(
+  famTheme('tide', 'a', 'leather', { acc: 0xc8a050, accMetal: true, glow: 0x7af0e0, soft: 0x2a6a6a, ribbon: 0xc8302a }),
+  famTheme('glass', 'a', 'leather', { acc: 0xf0d890, accMetal: true, glow: 0xffe08a, soft: 0xf4e0b0, ribbon: 0xe8c070 }),
+  famTheme('cinder', 'a', 'leather', { acc: 0x4a3a5a, accMetal: true, glow: 0xc070ff, soft: 0x2a1a3a, ribbon: 0x6a3a8a }));
+SET_THEMES.mage.push(
+  famTheme('tide', 'm', 'cloth', { acc: 0xc8d8e8, accMetal: true, glow: 0x5ac8ff, soft: 0x0a1a3a, cape: 0x0a1a3a, capeTrim: 0x5ac8ff }),
+  famTheme('glass', 'm', 'cloth', { acc: 0xf2c040, accMetal: true, glow: 0xc8d0ff, soft: 0x1a1a4a, cape: 0x1a1a4a, capeTrim: 0xf2c040 }),
+  famTheme('cinder', 'm', 'cloth', { acc: 0x7a5a9a, accMetal: true, glow: 0xc050ff, soft: 0x1a0a24, cape: 0x1a0a24, capeTrim: 0xc050ff }));
+const WYRM_O = { acc: 0xd8a040, accMetal: true, glow: 0xff7a2a, soft: 0x2a1416, cape: 0x2a0a0c, capeTrim: 0xff7a2a, ribbon: 0x7a1a1c, horn: 0x2a2024 };
+const WYRM_THEMES = { fighter: famTheme('wyrm', 'f', 'plate', WYRM_O), cleric: famTheme('wyrm', 'c', 'cloth', WYRM_O), archer: famTheme('wyrm', 'a', 'leather', WYRM_O), mage: famTheme('wyrm', 'm', 'cloth', WYRM_O) };
+function setTheme(style, G) { if (G?.raid) return WYRM_THEMES[SET_THEMES[style] ? style : 'fighter']; if (G?.pvp) return pvpThemeFor(SET_THEMES[style] ? style : 'fighter', G.pvp); return G && G.m === 'set' && SET_THEMES[style] ? SET_THEMES[style][Math.max(0, Math.min(SET_THEMES[style].length - 1, G.set))] : null; }
 function themeMats(TH, base) { // P main surface, Pc double-sided cloth variant, A accent, G glow, F soft (fur/moss/feather/cloth)
   const key = TH.name + base; if (TH._m?.[key]) return TH._m[key];
   const tex = themeTex(TH.name, base), em = themeEmi(TH.name);
-  const P = TH.kind === 'plate' ? tmat(tex, { metal: true, metalness: TH.name === 'bark' ? 0.15 : 0.55, rough: TH.name === 'bark' ? 0.7 : 0.34, emap: em, ei: 1.4 }) : tmat(tex, { emap: em, ei: 1.1 });
+  const P = TH.kind === 'plate' ? tmat(tex, { metal: true, metalness: TH.name === 'bark' ? 0.15 : TH.fam === 'glass' ? 0.35 : 0.55, rough: TH.name === 'bark' ? 0.7 : TH.fam === 'glass' ? 0.2 : 0.34, emap: em, ei: 1.4 }) : tmat(tex, { emap: em, ei: 1.1 });
   const Pc = tmat(tex, { side: THREE.DoubleSide, emap: em, ei: 1.1 });
   const A = TH.accMetal ? mat(TH.acc, { metal: true, rough: 0.28 }) : mat(TH.acc);
   const Gm = mat(TH.glow, { emissive: TH.glow, ei: 1.3 });
@@ -2837,6 +2938,12 @@ function pvpBadge() { // crossed-swords emblem (warfront)
 // Jewelry hint: pendant on the chest, earring glint. entry {set:'pvpj1'..'pvpj4'} or {unique:true|key}
 const JEWEL_PAL = { pvpj1: [0xb07a3a, 0xc8303a], pvpj2: [0xc8ccd4, 0x3a8aff], pvpj3: [0xd8dce4, 0xe8203a], pvpj4: [0xf2c040, 0xff7a2a], pvpj5: [0xc8e0f0, 0x3ac0ff], pvpj6: [0xfff0a8, 0xffd86a], unique: [0xffd25a, 0xff4a2a] };
 const jewelKey = (e) => !e ? null : e.unique ? 'unique' : JEWEL_PAL[e.set] ? e.set : e.rarity === 'blue' || e.rarity === 'green' ? 'pvpj1' : null;
+// Hand poses (finger curl, thumb fold, thumb tuck) — parts.setHandPose('L'|'R', pose); the hand bones are parts.fingersL/R, thumbL/R.
+export const HAND_POSES = { open: [0.08, -0.35, -0.55], relax: [0.62, 0.15, 0.1], grip: [1.5, 0.55, 0.85], fist: [2.15, 0.75, 1.25], point: [1.9, 0.6, 1.0] };
+export function setHandPose(parts, side, pose) {
+  const f = parts['fingers' + side], t = parts['thumb' + side], P = HAND_POSES[pose]; if (!f || !P) return;
+  const s = side === 'L' ? -1 : 1; f.rotation.set(0, 0, -s * P[0]); t.rotation.set(P[1], 0, -s * P[2]); parts.handPose[side] = pose;
+}
 // ---------- HUMANOID (players, rivals, NPCs) ----------
 // look: {style:'fighter'|'cleric'|'archer'|'mage'|'npc', skin, hair, hairStyle, eyes, seed, top, pants, boots, trim, head, headColor,
 //        weapon, weaponColor, weaponGlow, robe, beard, hat, hood, apron, shoulders, cape, armor, outline, scale, tier(0-3 optional)}
@@ -2874,8 +2981,9 @@ export function buildHumanoid(look) {
   const TOP = vet || gearGrade(look, 'top', tier, npcLike), PANTS = vet || gearGrade(look, 'pants', tier, npcLike), BOOTS = vet || gearGrade(look, 'boots', tier, npcLike), HELM = gearGrade(look, 'helmet', tier, npcLike);
   const gm = !!look.gear, caster = style === 'mage' || style === 'cleric', archer = style === 'archer', fighter = style === 'fighter';
   const STEEL = 0xb8c0ca, HIDE = 0x8a5a36, LEATH = 0x6a4428, LINEN = 0xe9dcc2;
-  const tierOfSet = (G) => G.m === 'set' ? G.set + 1 : G.m === 'plate' ? (G.t >= 4 ? 2 : 1) : G.green && G.lv >= 1 ? 1 : 0; // ornament level 0..3
-  const steelFor = (G, c) => G.t >= 4 ? mix(0x4a3e44, c, 0.42) : mix(STEEL, c, 0.22);
+  const tierOfSet = (G) => G.m === 'set' ? Math.min(3, G.set + 1) : G.m === 'plate' ? ((G.T ?? 0) >= 7 ? 3 : G.t >= 4 ? 2 : 1) : G.green && G.lv >= 1 ? 1 : 0; // ornament level 0..3
+  // white tiers 4..8 each get their own metal: Emberforged dark, blued steel, gunmetal, polished silver, black-gold
+  const steelFor = (G, c) => { const T = G.T ?? G.t; return T >= 8 ? mix(0x2a2228, c, 0.3) : T >= 7 ? mix(0xe4e8ee, c, 0.18) : T >= 6 ? mix(0x5a6270, c, 0.3) : T >= 5 ? mix(0x6a88b0, c, 0.28) : G.t >= 4 ? mix(0x4a3e44, c, 0.42) : mix(STEEL, c, 0.22); };
   const trimFor = (G) => G.lv >= 3 || G.green ? trimC : G.lv >= 1 ? 0xb08850 : 0x5a3a22;
   const rope = mat(0xc8a878), studM = mat(0xc8ccd4, { metal: true, rough: 0.3 });
   const chest = pivot(0, 0, 0); body.add(chest); parts.chest = chest; // upper body twists against the pelvis while walking
@@ -2900,7 +3008,7 @@ export function buildHumanoid(look) {
       case 'hide': return tmat(leatherTex(mix(HIDE, pantsC, 0.15), 0));
       case 'studded': return caster ? tmat(quiltTex(mix(pantsC, 0xc8b898, 0.4), 0x5a4030)) : tmat(leatherTex(mix(LEATH, pantsC, 0.35), 1));
       case 'mail': return fighter || style === 'cleric' ? tmat(mailTex(STEEL)) : archer ? tmat(leatherTex(mix(LEATH, pantsC, 0.4), 1)) : tmat(clothTex(pantsC, trimC, 0, false, 1));
-      case 'plate': return fighter ? tmat(plateTex(steelFor(PANTS, pantsC), trimFor(PANTS), PANTS.t >= 4 ? 2 : 1), { metal: true }) : archer ? tmat(leatherTex(mix(LEATH, pantsC, 0.5), 2)) : style === 'cleric' ? tmat(mailTex(STEEL)) : tmat(clothTex(pantsC, trimC, 0, false, 2));
+      case 'plate': return fighter ? tmat(plateTex(steelFor(PANTS, pantsC), trimFor(PANTS), (PANTS.T ?? 0) >= 7 ? 3 : PANTS.t >= 4 ? 2 : 1), { metal: true }) : archer ? tmat(leatherTex(mix(LEATH, pantsC, 0.5), 2)) : style === 'cleric' ? tmat(mailTex(STEEL)) : tmat(clothTex(pantsC, trimC, 0, false, (PANTS.T ?? 0) >= 7 ? 3 : 2));
       default: return PANTS.legacy ? tmat(clothTex(pantsC, darken(pantsC, 0.7), 0, false, 0)) : fighter ? tmat(plateTex(pantsC, trimC, pt), { metal: true }) : archer ? tmat(leatherTex(darken(pantsC, 0.72), pt)) : tmat(clothTex(pantsC, darken(pantsC, 0.7), 0, false, 0));
     }
   })();
@@ -2914,7 +3022,7 @@ export function buildHumanoid(look) {
       case 'hide': return tmat(leatherTex(mix(HIDE, bc, 0.2), 0));
       case 'studded': return tmat(leatherTex(mix(LEATH, bc, 0.4), 1));
       case 'mail': return tmat(leatherTex(mix(0x4a3020, bc, 0.4), 1));
-      case 'plate': return fighter ? tmat(plateTex(steelFor(BOOTS, bc), trimFor(BOOTS), BOOTS.t >= 4 ? 2 : 1), { metal: true }) : tmat(leatherTex(mix(0x3a2416, bc, 0.4), 2));
+      case 'plate': return fighter ? tmat(plateTex(steelFor(BOOTS, bc), trimFor(BOOTS), (BOOTS.T ?? 0) >= 7 ? 3 : BOOTS.t >= 4 ? 2 : 1), { metal: true }) : tmat(leatherTex(mix(0x3a2416, bc, 0.4), (BOOTS.T ?? 0) >= 6 ? 3 : 2));
       default: return fighter && !BOOTS.legacy ? tmat(plateTex(bc, trimC, btT), { metal: true }) : tmat(leatherTex(bc, btT));
     }
   })();
@@ -2985,6 +3093,8 @@ export function buildHumanoid(look) {
       else if (n === 'wind') A(leg, F, strandGeo([[0, 0, 0], [s * 0.06, -0.02, -0.02], [s * 0.12, -0.12, -0.02]], 0.04, 0.01, 0.25, 5, 6), [s * 0.11, -0.12, 0.02], [0, 0, 0], 1, 'thin');
       else if (n === 'ash') A(shin, Ac, C.sph(0.07, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), [0, 0, 0.05], [Math.PI / 2, 0, 0], [1, 0.8, 1]);
       else if (n === 'frostfang') A(leg, F, C.tor(0.12, 0.035, 6, 14), [0, -0.32, 0], [Math.PI / 2, 0, 0]);
+      else if (THp.fam === 'wyrm' || THp.fam === 'cinder') A(shin, Ac, C.cone(0.024, 0.09, 6), [0, 0.0, 0.14], [Math.PI / 2, 0, 0]);
+      else if (THp.fam) A(shin, Gl, C.sph(0.028, 8, 6), [0, 0.0, 0.145], [0, 0, 0], [1, 1, 0.6]);
     }
     if (THb) { // set boots: themed cuffs, toes and heels
       const { A: Ac, G: Gl, F } = TMb, n = THb.name;
@@ -3001,6 +3111,10 @@ export function buildHumanoid(look) {
       else if (n === 'pyre' || n === 'emberlight') A(shin, Gl, C.tor(0.1, 0.014, 4, 16), [0, -0.3, 0], [Math.PI / 2, 0, 0], 1, true);
       else if (n === 'glacial' || n === 'aurora') shard(A, shin, Gl, [0, -0.22, 0.11], 0.1, [0.2, 0, 0], 0.03);
       else if (n === 'dawn') A(foot, Ac, C.tor(0.08, 0.014, 4, 14), [0, 0.012, 0.0], [Math.PI / 2, 0, 0]);
+      else if (THb.fam === 'wyrm') { for (let i = -1; i <= 1; i++) A(foot, mat(THb.horn, { metal: true, rough: 0.45 }), C.cone(0.016, 0.06, 5), [i * 0.035, -0.035, 0.235], [1.75, 0, 0]); A(shin, Gl, C.tor(0.104, 0.008, 4, 16), [0, cuffY - 0.04, 0], [Math.PI / 2, 0, 0], 1, true); }
+      else if (THb.fam === 'tide') A(shin, Ac, C.tor(0.104, 0.013, 4, 16), [0, cuffY - 0.02, 0], [Math.PI / 2, 0, 0]);
+      else if (THb.fam === 'glass') shard(A, shin, Gl, [0, -0.2, 0.112], 0.11, [0.2, 0, 0], 0.03);
+      else if (THb.fam === 'cinder') A(shin, Gl, C.tor(0.1, 0.012, 4, 16), [0, -0.3, 0], [Math.PI / 2, 0, 0], 1, true);
     }
     shin.add(foot); leg.add(shin); body.add(leg);
   }
@@ -3030,6 +3144,7 @@ export function buildHumanoid(look) {
         A(chest, Gl, C.oct(0.04), [0, 1.4, Z + 0.07], [0, 0, 0], [1, 1.3, 0.6]); }
       return;
     }
+    if (TH.fam) { famTorso(); return; }
     if (n === 'bark') {
       A(chest, P, lathe([[0.19, 1.6], [0.28, 1.62], [0.27, 1.7], [0.18, 1.74]], 20));
       ringOf(7, -2.4, 2.4, (a) => A(chest, F, strandGeo([[0, 0, 0], [Math.sin(a) * 0.05, -0.02, Math.cos(a) * 0.05], [Math.sin(a) * 0.08, -0.1, Math.cos(a) * 0.08]], 0.05, 0.015, 0.5, 5, 5), [Math.sin(a) * 0.26, 1.68, Math.cos(a) * 0.24], [0, 0, 0], 1, 'thin'));
@@ -3094,6 +3209,56 @@ export function buildHumanoid(look) {
       const ob = pivot(0, 1.2, 0); chest.add(ob); parts.orbit = ob; for (let i = 0; i < 4; i++) { const a = i * 1.57; shard(A, ob, Gl, [Math.cos(a) * 0.55, (i % 2) * 0.2, Math.sin(a) * 0.5], 0.12, [0.3, 0, 0.2], 0.03); }
     }
   };
+  // ---- expansion / raid set families: shared silhouette language per family, varied by class ----
+  const famTorso = () => {
+    const { P, Pc, A: Ac, G: Gl, F } = TM, f = TH.fam, Z = 0.31, cl = TH.kind === 'cloth';
+    const ringOf = (cnt, from, to, fn) => { for (let i = 0; i < cnt; i++) fn(from + (to - from) * (cnt === 1 ? 0.5 : i / (cnt - 1)), i); };
+    const stole = (c, m2, t) => { const st = tmat(stoleTex(c, m2, t)); for (const s of [-1, 1]) A(chest, st, strandGeo([[s * 0.1, 1.66, 0.2], [s * 0.12, 1.42, 0.31], [s * 0.12, 1.1, 0.29], [s * 0.13, 0.72, 0.37], [s * 0.14, 0.3, 0.45]], 0.055, 0.05, 0.15, 8, 12)); };
+    const mantle = (m) => A(chest, m, lathe([[0.16, 1.7], [0.29, 1.64], [0.4, 1.53], [0.44, 1.44]], 24));
+    const gemSet = (r, y = 1.39) => { A(chest, Ac, C.tor(r + 0.018, 0.016, 5, 16), [0, y, Z + 0.03]); A(chest, Gl, C.oct(r), [0, y, Z + 0.045], [0, 0, 0], [1, 1.3, 0.6]); };
+    if (f === 'wyrm') {
+      const horn = mat(TH.horn, { metal: true, rough: 0.45 });
+      if (cl) { mantle(Pc); A(chest, Ac, lathe([[0.15, 1.62], [0.22, 1.66], [0.28, 1.84], [0.3, 1.9]], 22, Math.PI * 0.45, Math.PI * 1.1)); stole(0x6a1418, 0xd8a040, 3); }
+      else A(chest, P, lathe([[0.19, 1.6], [0.27, 1.62], [0.29, 1.72], [0.2, 1.76]], 20));
+      ringOf(5, Math.PI * 0.62, Math.PI * 1.38, (a, i) => A(chest, horn, strandGeo([[0, 0, 0], [Math.sin(a) * 0.04, 0.09, Math.cos(a) * 0.03], [Math.sin(a) * 0.1, 0.17 + (i === 2 ? 0.05 : 0), Math.cos(a) * 0.12 - 0.05]], 0.034, 0.005, 1, 6, 6), [Math.sin(a) * 0.22, 1.68, Math.cos(a) * 0.2]));
+      gemSet(0.055); for (const k of [-1, 0, 1]) A(chest, horn, C.cone(0.016, 0.075, 6), [k * 0.062, 1.39 + (k ? 0.03 : 0.072), Z + 0.05], [0.5, 0, -k * 1.1]); // dragon claw holding the ember
+      if (archer) A(chest, darkLeather, strandGeo([[-0.2, 1.62, 0.21], [0.0, 1.35, 0.33], [0.22, 1.05, 0.28]], 0.026, 0.026, 0.3, 5, 8));
+      if (archer) for (let i = 0; i < 4; i++) A(chest, mat(0xf0e8d8), C.cone(0.014, 0.06, 5), [-0.1 + i * 0.07, 1.48 - i * 0.075, 0.33 - Math.abs(i - 1.5) * 0.01], [Math.PI, 0, 0.6]); // fang trophies on the strap
+    } else if (f === 'tide') {
+      if (cl) { mantle(Pc); ringOf(7, Math.PI * 0.6, Math.PI * 1.4, (a, i) => A(chest, F, flameGeo(), [Math.sin(a) * 0.34, 1.82 + (3 - Math.abs(i - 3)) * 0.03, Math.cos(a) * 0.3 - 0.02], [0, a + Math.PI, -Math.sin(a) * 0.5], [1.4, 1.9, 1])); if (style === 'cleric') stole(0x2a6a7a, 0xd8b060, 2); }
+      else A(chest, P, lathe([[0.19, 1.6], [0.27, 1.62], [0.28, 1.71], [0.19, 1.75]], 20));
+      A(chest, Ac, C.cyl(0.08, 0.08, 0.024, 16), [0, 1.4, Z + 0.025], [Math.PI / 2, 0, 0]); A(chest, Gl, C.sph(0.05, 10, 8), [0, 1.4, Z + 0.04], [0, 0, 0], [1, 1, 0.45]);
+      for (let i = 0; i < 4; i++) A(chest, Ac, C.cone(0.012, 0.05, 4), [Math.sin(i * 1.571) * 0.1, 1.4 + Math.cos(i * 1.571) * 0.1, Z + 0.03], [0, 0, -i * 1.571], [1, 1, 0.5]); // compass points
+      if (archer) { const rb = mat(TH.ribbon); A(chest, rb, strandGeo([[0.22, 1.6, 0.18], [0.12, 1.4, 0.34], [-0.12, 1.12, 0.33], [-0.26, 0.98, 0.16]], 0.05, 0.05, 0.25, 6, 10)); A(body, rb, C.sph(0.05, 8, 6), [-0.24, 0.98, 0.18]); A(body, rb, strandGeo([[0, 0, 0], [-0.02, -0.12, 0.03], [-0.04, -0.3, 0.02]], 0.04, 0.03, 0.3, 5, 6), [-0.24, 0.97, 0.18]); for (let i = 0; i < 3; i++) A(chest, Ac, C.sph(0.016, 6, 5), [0.08, 1.2 + i * 0.11, 0.33]); }
+    } else if (f === 'glass') {
+      if (cl) mantle(Pc); A(chest, Ac, lathe([[0.17, 1.62], [0.23, 1.65], [0.26, 1.74], [0.2, 1.77]], 22));
+      A(chest, Gl, C.oct(0.07), [0, 1.4, Z + 0.045], [0, 0, Math.PI / 4], [1, 1, 0.45]); for (let i = 0; i < 4; i++) A(chest, Ac, C.cone(0.014, 0.08, 4), [Math.sin(i * 1.571 + 0.785) * 0.1, 1.4 + Math.cos(i * 1.571 + 0.785) * 0.1, Z + 0.035], [0, 0, -(i * 1.571 + 0.785)], [1, 1, 0.5]);
+      if (fighter) ringOf(6, Math.PI * 0.6, Math.PI * 1.4, (a, i) => shard(A, chest, Gl, [Math.sin(a) * 0.3, 1.78 + (i % 2) * 0.05, Math.cos(a) * 0.26], 0.16 + (i % 2) * 0.06, [Math.cos(a) * -0.4, 0, Math.sin(a) * 0.4], 0.035));
+      if (style === 'mage') { const ob = pivot(0, 1.25, 0); chest.add(ob); parts.orbit = ob; A(ob, Ac, C.tor(0.58, 0.008, 4, 40), [0, 0, 0], [Math.PI / 2 - 0.25, 0, 0.15], 1, true); for (let i = 0; i < 3; i++) { const a = i * 2.09; A(ob, i ? Gl : Ac, C.ico(0.045 + i * 0.012, 1), [Math.cos(a) * 0.58, Math.sin(a) * 0.14, Math.sin(a) * 0.56], [0, 0, 0], 1, true); } }
+      if (style === 'cleric' && !parts.halo) { const halo = pivot(0, 2.02, -0.42); chest.add(halo); parts.halo = halo; halo.scale.setScalar(1.35); A(halo, Ac, C.tor(0.3, 0.01, 4, 32), [0, 0, 0], [0, 0, 0], 1, true); ringOf(8, 0, Math.PI * 1.75, (a, i) => A(halo, Gl, C.oct(i % 2 ? 0.025 : 0.04), [Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0], [0, 0, a], [1, 1.6, 0.5], true)); }
+      if (archer) { const sc = mat(TH.ribbon); A(chest, sc, C.tor(0.15, 0.07, 8, 20), [0, 1.68, 0.01], [Math.PI / 2 + 0.15, 0, 0], [1.05, 1.1, 0.8]); const sp = pivot(0.06, 1.66, -0.15); chest.add(sp); parts.scarf = sp; A(sp, sc, strandGeo([[0, 0, 0], [0.04, -0.1, -0.08], [0.1, -0.32, -0.14], [0.14, -0.58, -0.12]], 0.06, 0.035, 0.3, 6, 8)); A(body, Gl, C.cap(0.022, 0.06, 6), [0.26, 0.93, 0.12], [0, 0, 0.2]); }
+    } else if (f === 'cinder') {
+      if (cl) { mantle(Pc); ringOf(7, Math.PI * 0.55, Math.PI * 1.45, (a, i) => A(chest, Gl, strandGeo([[0, 0, 0], [Math.sin(a) * 0.05, 0.1, Math.cos(a) * 0.04], [0, 0.2 + (i % 2) * 0.08, 0], [Math.sin(a) * -0.02, 0.3 + (i % 2) * 0.1, 0.02]], 0.06, 0.008, 0.45, 5, 7), [Math.sin(a) * 0.4, 1.7, Math.cos(a) * 0.36 - 0.04], [0, 0, -Math.sin(a) * 0.4], [1.5, 2.0, 1.5], true)); }
+      else A(chest, P, lathe([[0.19, 1.6], [0.27, 1.62], [0.28, 1.71], [0.19, 1.75]], 20));
+      ringOf(7, -1.15, 1.15, (a, i) => A(chest, Ac, C.cone(0.024, 0.1 + (3 - Math.abs(i - 3)) * 0.025, 6), [Math.sin(a) * 0.22, 1.7, Math.cos(a) * 0.19], [-0.3 * Math.cos(a), 0, 0.3 * Math.sin(a)])); // ash crown collar
+      A(chest, Ac, C.tor(0.07, 0.016, 5, 16), [0, 1.39, Z + 0.03]); A(chest, Gl, flameGeo(), [0, 1.37, Z + 0.045], [0, 0, 0], [1.05, 1.05, 1]);
+      if (archer) { const vs = pivot(0.06, 1.66, -0.15); chest.add(vs); parts.scarf = vs; const vm = mat(TH.ribbon); A(chest, vm, C.tor(0.15, 0.07, 8, 20), [0, 1.68, 0.01], [Math.PI / 2 + 0.15, 0, 0], [1.05, 1.1, 0.8]); for (const k of [0, 1]) A(vs, vm, strandGeo([[0, 0, 0], [0.04 - k * 0.06, -0.1, -0.08], [0.1 - k * 0.12, -0.32, -0.14], [0.14 - k * 0.14, -0.62 + k * 0.12, -0.12]], 0.06, 0.012, 0.3, 6, 8)); }
+    }
+  };
+  const famShoulder = (arm, s, dome) => {
+    const { P, A: Ac, G: Gl } = TM, f = TH.fam, cl = TH.kind === 'cloth', big = !cl && !(archer && s > 0);
+    if (archer && s > 0 && f !== 'glass') { dome(P, 0.15); return; } // archers keep the draw arm light
+    if (f === 'wyrm') { const horn = mat(TH.horn, { metal: true, rough: 0.45 });
+      dome(cl ? Ac : P, big ? 0.23 : 0.18, big ? [1.15, 0.75, 1.05] : [1.1, 0.6, 1.05]); if (big) dome(Ac, 0.19, [1.12, 0.72, 1.05], -0.07);
+      for (let i = 0; i < (big ? 3 : 2); i++) A(arm, horn, strandGeo([[0, 0, 0], [s * 0.05, 0.09, -0.03], [s * 0.06, 0.18 + i * 0.03, -0.13]], 0.04 - i * 0.006, 0.005, 1, 6, 6), [s * (0.1 + i * 0.045), 0.15 - i * 0.03, 0.06 - i * 0.07]);
+      A(arm, Gl, C.oct(0.035), [s * 0.12, 0.1, 0.16], [0, 0, 0], [1, 1.3, 0.6]); }
+    else if (f === 'tide') { dome(cl ? Ac : P, big ? 0.22 : 0.17, big ? [1.12, 0.78, 1.05] : [1.1, 0.6, 1.05]);
+      A(arm, Ac, C.sph(big ? 0.15 : 0.12, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), [s * 0.14, 0.1, 0], [0, 0, -s * 1.1], [1, 0.32, 1]); for (let i = -2; i <= 2; i++) A(arm, Ac, C.cyl(0.008, 0.008, big ? 0.14 : 0.11, 4), [s * 0.17, 0.14, i * 0.05], [i * 0.3, 0, -s * 0.45]); // scallop shell ribs
+      for (let i = 0; i < 2; i++) A(arm, Gl, strandGeo([[0, 0, 0], [s * 0.02, 0.06, 0.01], [s * 0.06, 0.1, -0.01], [s * 0.04, 0.16, 0.02]], 0.018, 0.006, 1, 5, 6), [s * 0.08, 0.16, -0.08 + i * 0.12], [0, 0, 0], 1, true); }
+    else if (f === 'glass') { dome(Ac, big ? 0.21 : 0.17, big ? [1.12, 0.75, 1.05] : [1.1, 0.6, 1.05]); for (let i = 0; i < 3; i++) shard(A, arm, Gl, [s * (0.1 + i * 0.04), 0.16 + (i === 1 ? 0.06 : 0), -0.06 + i * 0.06], (big ? 0.24 : 0.17) + (i === 1 ? 0.08 : 0), [0, 0, -s * (0.3 + i * 0.15)], 0.04); }
+    else if (f === 'cinder') { dome(cl ? Ac : P, big ? 0.23 : 0.17, big ? [1.18, 0.72, 1.08] : [1.1, 0.6, 1.05]); if (big) { dome(Ac, 0.18, [1.12, 0.7, 1.05], -0.07); A(arm, Ac, C.cone(0.045, 0.22, 7), [s * 0.12, 0.24, 0], [0, 0, -s * 0.5]); }
+      for (let i = 0; i < 2; i++) A(arm, Gl, strandGeo([[0, 0, 0], [s * 0.04, 0.08, 0], [s * 0.02, 0.2, 0]], 0.045, 0.006, 0.45, 5, 6), [s * 0.12, 0.1, -0.04 + i * 0.08], [0, 0, -s * 0.4], 1, true); }
+  };
   // ---- blue set: per-set shoulder silhouettes (ride the arm pivots) ----
   const themeShoulder = (arm, s) => {
     const { P, A: Ac, G: Gl, F } = TM, n = TH.name;
@@ -3105,6 +3270,7 @@ export function buildHumanoid(look) {
       if (L >= 3) { dome(steel, 0.18, [1.1, 0.78, 1.05], -0.06); A(arm, Ac, C.cone(0.04, 0.16 + (L - 3) * 0.1, 8), [s * 0.12, 0.2, 0], [0, 0, -s * 0.4]); }
       if (L === 4) { for (let i = 0; i < 3; i++) A(arm, Ac, shapeGeo('pw', (q) => { q.moveTo(0, 0); q.quadraticCurveTo(0.04, 0.12, 0.0, 0.26); q.quadraticCurveTo(0.08, 0.14, 0.09, 0.0); q.closePath(); }, 0.018, 0.006), [s * (0.16 + i * 0.04), 0.1 - i * 0.03, -0.06 + i * 0.06], [0, Math.PI / 2, -s * (0.6 + i * 0.25)]); A(arm, Gl, C.sph(0.035, 8, 6), [s * 0.1, 0.12, 0.17], [0, 0, 0], [1, 1, 0.6]); }
       return; }
+    if (TH.fam) { famShoulder(arm, s, dome); return; }
     if (n === 'bark') { dome(P, 0.24); dome(P, 0.2, [1.1, 0.8, 1.05], -0.05); for (let i = 0; i < 3; i++) A(arm, F, strandGeo([[0, 0, 0], [s * 0.04, -0.03, 0], [s * 0.06, -0.12, 0]], 0.05, 0.015, 0.5, 5, 5), [s * 0.15, 0.1, -0.1 + i * 0.1], [0, 0, 0], 1, 'thin'); A(arm, Ac, strandGeo([[0, 0, 0], [s * 0.08, 0.16, -0.02], [s * 0.1, 0.34, -0.08], [s * 0.04, 0.48, -0.16]], 0.05, 0.012, 1, 6, 8), [s * 0.12, 0.12, -0.02]); A(arm, F, leafGeo(), [s * 0.2, 0.3, 0.0], [0, 0, -s * 0.6], [0.7, 0.7, 1]); }
     else if (n === 'molten') { dome(P, 0.24, [1.2, 0.7, 1.1]); dome(Ac, 0.19, [1.15, 0.7, 1.05], -0.06); for (let i = 0; i < 3; i++) { A(arm, Ac, C.cyl(0.035, 0.05, 0.26 + i * 0.06, 8), [s * (0.1 + i * 0.03), 0.24 + i * 0.03, -0.1 + i * 0.07], [0.25, 0, -s * 0.3]); A(arm, Gl, C.cyl(0.03, 0.03, 0.02, 8), [s * (0.1 + i * 0.03) + s * 0.04 * (1 + i * 0.2), 0.37 + i * 0.06, -0.06 + i * 0.07], [0.25, 0, -s * 0.3]); } A(arm, Gl, C.sph(0.045, 8, 6), [s * 0.13, 0.08, 0.17]); }
     else if (n === 'ice') { dome(P, 0.25); A(arm, F, C.tor(0.2, 0.04, 6, 18), [s * 0.04, -0.02, 0], [Math.PI / 2, -s * 0.38, 0], [1.1, 1.05, 1]); shard(A, arm, Gl, [s * 0.15, 0.3, 0.0], 0.46, [0, 0, -s * 0.35], 0.07); shard(A, arm, Gl, [s * 0.22, 0.2, 0.1], 0.28, [0.4, 0, -s * 0.8], 0.05); shard(A, arm, Gl, [s * 0.2, 0.2, -0.1], 0.3, [-0.4, 0, -s * 0.7], 0.05); }
@@ -3127,6 +3293,7 @@ export function buildHumanoid(look) {
     npc: [[0.27, 0.82], [0.28, 0.98], [0.27, 1.04], [0.31, 1.2], [0.34, 1.38], [0.33, 1.48], [0.26, 1.6], [0.1, 1.67]],
   }[(gm && TOP.m === 'base') ? 'npc' : style].map(([r, y]) => [r * build * (y > 1.25 ? shoulderW : y > 0.95 && y < 1.15 ? (fem ? 0.93 : 1.03) : 1), y]);
   const fullPlate = fighter && (TOP.m === 'plate' || TOP.m === 'set') && !TOP.legacy;
+  const hiT = (TOP.T ?? 0) >= 7 ? 3 : 2, topB = (TOP.T ?? 0) >= 5 ? 0.07 : 0; // white tiers 5..8: richer embroidery / tooling
   const plateC = TOP.m === 'set' ? topC : steelFor(TOP, topC);
   const tPlate = TH && fighter ? TM.P : tmat(plateTex(archer && TOP.m === 'plate' ? steelFor(TOP, 0x8a9aa8) : plateC, TOP.m === 'set' ? trimC : trimFor(TOP), Math.max(1, ot)), { metal: true });
   const torsoM = (() => {
@@ -3136,7 +3303,7 @@ export function buildHumanoid(look) {
       case 'hide': return caster ? tmat(clothTex(mix(0xb8a888, topC, 0.25), 0x7a6040, 0.08, false, 0)) : tmat(leatherTex(topLeatherC, 0, true));
       case 'studded': return caster ? tmat(quiltTex(mix(topC, 0xd8c8a8, 0.3), trimFor(TOP))) : tmat(leatherTex(topLeatherC, 1, true));
       case 'mail': return fighter || style === 'cleric' ? tmat(mailTex(STEEL)) : archer ? tmat(scaleTex(mix(LEATH, topC, 0.45), 0x3a2416)) : tmat(clothTex(topC, trimC, 0.1, true, 2));
-      case 'plate': return fighter ? tPlate : archer ? tmat(leatherTex(topLeatherC, 2, true)) : tmat(clothTex(topC, trimC, 0.1, true, 2));
+      case 'plate': return fighter ? tPlate : archer ? tmat(leatherTex(topLeatherC, hiT >= 3 ? 3 : 2, true)) : tmat(clothTex(topC, trimC, 0.1, true, hiT, topB));
       default: return TOP.legacy ? tmat(clothTex(topC, trimC, 0.1, false, 0)) : fighter ? tPlate : archer ? tmat(leatherTex(darken(topC, 0.9), ot, true)) : tmat(clothTex(topC, trimC, 0.1, true, ot, 0));
     }
   })();
@@ -3200,11 +3367,11 @@ export function buildHumanoid(look) {
     }
   } else if (TOP.m === 'plate' && !fighter) {
     if (style === 'cleric') { // plate over robe
-      robeSkirt(tmat(clothTex(topC, trimC, 0.14, true, 2), { side: THREE.DoubleSide }), 0.04);
+      robeSkirt(tmat(clothTex(topC, trimC, 0.14, true, hiT), { side: THREE.DoubleSide }), 0.04);
       A(chest, tPlate, torsoGeo(torsoProf.map(([r, y]) => [y > 1.0 && y < 1.62 ? r + 0.02 : r, y]).filter(([, y]) => y > 1.0 && y < 1.62), fem, 22));
       const stole = tmat(stoleTex(trimC, 0xffffff, 1)); for (const s of [-1, 1]) A(body, stole, strandGeo([[s * 0.13, 1.04, 0.3], [s * 0.13, 0.72, 0.38], [s * 0.14, 0.3, 0.46]], 0.055, 0.05, 0.15, 8, 8));
       for (const s of [-1, 1]) { A(chest, tPlate, C.sph(0.2, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), [s * 0.45, 1.6, 0], [0, 0, -s * 0.4], [1.12, 0.75, 1.05]); A(chest, otGold, C.tor(0.196, 0.014, 4, 20), [s * 0.455, 1.59, 0], [Math.PI / 2, -s * 0.4, 0], [1.12, 1.05, 1]); }
-      sleeveKind = 'bell'; sleeveM = tmat(clothTex(topC, trimC, 0.2, true, 2)); gloveM = tPlate;
+      sleeveKind = 'bell'; sleeveM = tmat(clothTex(topC, trimC, 0.2, true, hiT)); gloveM = tPlate;
     } else if (archer) { // leather with plate guards
       sleeveKind = 'leather'; sleeveM = tmat(leatherTex(topLeatherC, 2)); gloveM = darkLeather;
       A(chest, tPlate, torsoGeo([[0.0, 1.16], [0.24, 1.2], [0.33, 1.36], [0.3, 1.52], [0.0, 1.55]], fem, 18), [0, 0, 0.03], [0, 0, 0], [1.02, 1, 1.05]); A(chest, otGold, lathe([[0.2, 1.62], [0.24, 1.6], [0.25, 1.65], [0.16, 1.72]], 20));
@@ -3212,11 +3379,11 @@ export function buildHumanoid(look) {
       A(chest, otGold, C.tor(0.195, 0.012, 4, 18), [-0.455, 1.59, 0], [Math.PI / 2, 0.42, 0], [1.12, 1.05, 1]);
       for (let i = 0; i < 6; i++) { const a = -1.5 + i * 0.6; A(body, tmat(leatherTex(mix(LEATH, topC, 0.45), 2)), panel(0.31, 0.6, 0.275, 1.0, a, 0.52, 5)); }
     } else { // mage: ornate robe with metal collar and crystals
-      robeSkirt(tmat(clothTex(darken(topC, 0.85), trimC, 0.18, true, 2, 0, true), { side: THREE.DoubleSide }), 0.03, tmat(clothTex(lighten(topC, 0.25), trimC, 0.12, true, 2)));
+      robeSkirt(tmat(clothTex(darken(topC, 0.85), trimC, 0.18, true, hiT, 0, true), { side: THREE.DoubleSide }), 0.03, tmat(clothTex(lighten(topC, 0.25), trimC, 0.12, true, hiT)));
       A(chest, tmat(clothTex(darken(topC, 0.8), trimC, 0.25, true, 2), { side: THREE.DoubleSide }), lathe([[0.15, 1.69], [0.28, 1.63], [0.4, 1.5], [0.43, 1.42]], 24));
       A(chest, otGold, lathe([[0.13, 1.62], [0.2, 1.66], [0.25, 1.78], [0.26, 1.8]], 22, Math.PI * 0.4, Math.PI * 1.2));
       const cr = mat(lighten(trimC, 0.3), { emissive: trimC, ei: 0.8 }); for (const s of [-1, 1]) { A(chest, otGold, C.sph(0.15, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), [s * 0.44, 1.62, 0], [0, 0, -s * 0.45], [1.1, 0.55, 1.05]); A(chest, cr, C.oct(0.07), [s * 0.47, 1.74, 0.02], [0, 0, s * 0.3], [0.7, 1.7, 0.7]); } A(chest, cr, C.oct(0.05), [0, 1.45, 0.3], [0, 0, 0], [1, 1.4, 0.6]);
-      sleeveKind = 'bell'; sleeveM = tmat(clothTex(topC, trimC, 0.2, true, 2)); beltKind = 'gold';
+      sleeveKind = 'bell'; sleeveM = tmat(clothTex(topC, trimC, 0.2, true, hiT)); beltKind = 'gold';
     }
   }
   if (fullPlate) { // fighter plate & blue sets: breastplate, gorget, lames, curved tassets, chest gem
@@ -3242,6 +3409,8 @@ export function buildHumanoid(look) {
     themeTorso();
   }
   robed = robed || (caster && !TOP.legacy && TOP.m !== 'base' && !(TOP.m === 'hide'));
+  if (TOP.m === 'plate' && (TOP.T ?? 0) >= 6 && (archer || style === 'cleric')) { const z = archer ? 0.36 : 0.345; A(chest, otGold, C.tor(0.05, 0.012, 5, 16), [0, 1.42, z]); A(chest, gem, C.sph(0.04, 10, 8), [0, 1.42, z], [0, 0, 0], [1, 1, 0.6]); }
+  if (TOP.m === 'plate' && (TOP.T ?? 0) >= 8 && beltKind === 'leather') beltKind = 'gold';
   // archer kit: quiver always, scarf from tier 1
   if (archer) {
     const qv = pivot(-0.1, 1.3, -0.3); qv.rotation.z = 0.45; chest.add(qv);
@@ -3325,15 +3494,20 @@ export function buildHumanoid(look) {
     if (sleeveKind === 'leather' || (archer && TOP.m !== 'base')) { A(fore, TOP.lv >= 3 ? tPlate : tmat(leatherTex(darken(topLeatherC, 0.75), Math.max(0, TOP.lv - 1))), lathe([[0.062, -0.28], [0.072, -0.22], [0.08, -0.1], [0.075, -0.06]], 14)); if (TOP.lv >= 2) A(fore, otGold, C.tor(0.076, 0.009, 4, 14), [0, -0.12, 0], [Math.PI / 2, 0, 0]); }
     if (parts.wraps) for (const y of [-0.22, -0.27]) A(fore, mat(0xd8c8a8), C.tor(0.058, 0.011, 4, 12), [0, y, 0], [Math.PI / 2 + s * 0.2, 0, 0]);
     if (style === 'cleric' && TOP.lv >= 2) A(fore, otGold, C.tor(0.06, 0.011, 4, 14), [0, -0.27, 0], [Math.PI / 2, 0, 0]);
-    // natural hand: flattened palm, four slightly curled fingers, thumb (grip hand curls tighter)
+    // hand: palm + fused fingers (mitten) on a knuckle pivot + thumb pivot, so parts.setHandPose can curl them (grip / fist / open)
     const twoH = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe') || look.wtype === 'crossbow';
-    const hm = gloveM || skin, hy = -0.335, grip = s > 0 && !!look.weapon && look.weapon !== 'bow' || (s < 0 && (look.weapon === 'bow' || twoH)), curl = grip ? 1.5 : 0.75;
-    A(fore, hm, C.sph(0.058, 12, 10), [0, hy, 0.0], [0, 0, 0], [0.62, 1.05, 0.95]);
-    for (let i = 0; i < 4; i++) A(fore, hm, C.cap(0.0145, 0.045 - Math.abs(i - 1.4) * 0.006, 6), [-s * 0.012, hy - 0.06 + Math.abs(i - 1.5) * 0.004, (i - 1.5) * 0.024], [0, 0, -s * curl], 1, true);
-    A(fore, hm, C.cap(0.016, 0.034, 6), [-s * 0.03, hy - 0.02, 0.045], [0.7, 0, -s * 0.5], 1, true);
+    const hm = gloveM || skin, hy = -0.335, grip = s > 0 && !!look.weapon && look.weapon !== 'bow' || (s < 0 && (look.weapon === 'bow' || twoH));
+    A(fore, hm, C.sph(0.062, 12, 9), [0, hy + 0.004, 0.0], [0, 0, 0], [0.62, 1.0, 0.95]);
+    const fg = pivot(-s * 0.006, hy - 0.04, 0.0), th = pivot(-s * 0.024, hy - 0.002, 0.04); fg.userData.hand = th.userData.hand = true; fore.add(fg, th);
+    A(fg, hm, C.cap(0.03, 0.026, 8), [0, -0.036, 0], [0, 0, 0], [0.72, 1, 1.72]); // four fingers as one soft block (reads as a hand at play distance)
+    A(fg, hm, C.sph(0.022, 8, 6), [s * 0.002, -0.004, 0.0], [0, 0, 0], [1, 0.8, 2.5]); // knuckle ridge
+    A(th, hm, C.cap(0.017, 0.03, 6), [0, -0.026, 0], [0, 0, 0], [0.9, 1, 1]);
+    if (gloveM) A(fore, gloveM, lathe([[0.058, -0.305], [0.071, -0.268], [0.074, -0.246], [0.064, -0.236]], 12)); // glove cuff
+    parts[s < 0 ? 'fingersL' : 'fingersR'] = fg; parts[s < 0 ? 'thumbL' : 'thumbR'] = th; (parts.handPose ||= {})[s < 0 ? 'L' : 'R'] = grip ? 'grip' : 'relax';
     if (gloveM && sleeveKind === 'plate') A(fore, otGold, C.sph(0.03, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), [s * 0.025, hy + 0.0, 0.0], [0, 0, -s * Math.PI / 2], [1.2, 0.6, 1.6]);
     arm.add(fore); chest.add(arm);
   }
+  parts.setHandPose = (side, pose) => setHandPose(parts, side, pose); setHandPose(parts, 'L', parts.handPose.L); setHandPose(parts, 'R', parts.handPose.R);
   // ---- head ----
   parts.head = pivot(0, 2.02, 0);
   const H = parts.head; H.userData.keepThin = true;

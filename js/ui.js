@@ -1451,7 +1451,7 @@ export function heroLook(s, opts = {}) {
 // per-slot hints for models.js: PvP set ids, blue set tier, jewelry sets / boss uniques
 function gearHints(e) {
   const g = {}, pv = (it) => it.pvp ?? it.pvpTier ?? (/^pvp(\d)$/.test(it.set || '') ? +it.set.slice(3) : null);
-  ['weapon', 'helmet', 'top', 'pants', 'boots'].forEach((k) => { const it = e[k]; if (!it) { g[k] = null; return; } const p = k === 'weapon' ? null : pv(it); g[k] = { set: p ? 'pvp' + p : (it.set && typeof it.setTier === 'number' ? it.setTier : -1), tier: D.tierOf(it.lvl || 1), lvl: it.lvl, rarity: it.rarity, plus: it.plus || 0 };; if (k === 'weapon') Object.assign(g[k], { boss: it.boss, model: it.model, unique: !!it.unique, wtype: it.wtype }); });
+  ['weapon', 'helmet', 'top', 'pants', 'boots'].forEach((k) => { const it = e[k]; if (!it) { g[k] = null; return; } const p = k === 'weapon' ? null : pv(it); g[k] = { set: p ? 'pvp' + p : (it.set && typeof it.setTier === 'number' ? it.setTier : -1), tier: D.tierOf(it.lvl || 1), lvl: it.lvl, rarity: it.rarity, plus: it.plus || 0, ...(it.raid && k !== 'weapon' ? { raid: it.raid } : {}) }; if (k === 'weapon') Object.assign(g[k], { boss: it.boss, model: it.model, unique: !!it.unique, wtype: it.wtype }); });
   { const it = e.offhand; g.offhand = it ? { tier: D.tierOf(it.lvl || 1), lvl: it.lvl, rarity: it.rarity, unique: !!it.unique, boss: it.boss, model: it.model, plus: it.plus || 0 } : null; }
   ['necklace', 'earring'].forEach((k) => { const it = e[k]; if (!it) return; const js = it.jset || it.jewelSet || it.set, p = it.pvp ?? (/^pvpj(\d)$/.test(js || '') ? +js.slice(4) : null);
     g[k] = p ? { set: 'pvpj' + p, rarity: it.rarity } : it.unique ? { unique: it.boss || it.bossKey || true, rarity: it.rarity } : { rarity: it.rarity }; });
