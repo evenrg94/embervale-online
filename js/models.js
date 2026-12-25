@@ -300,8 +300,23 @@ function buildAtlas(infos) { // infos: unique by key
   if (mr) { metal.metalnessMap = mr; metal.roughnessMap = mr; }
   toon.shadowSide = metal.shadowSide = THREE.BackSide; // double-sided shading, but cast like closed solids (no shadow acne)
   if (emi) for (const m of [toon, metal]) { m.emissiveMap = emi; m.emissive = new THREE.Color(0xffffff); m.emissiveIntensity = EMAX; }
+  heroShade(toon, 0); heroShade(metal, 1);
   toon.userData.shared = metal.userData.shared = true; // cached across characters: game.js disposeTree skips these
   return { uv, toon, metal };
+}
+// hero shading (classic heroes): soft rim light that keeps the silhouette readable against any ground, a gentle
+// up/down ambient-occlusion gradient (undersides and the lower body sit a little darker), cloth vs metal tuned separately
+function heroShade(m, metal) {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      { vec3 evN = normalize( normal ); vec3 evV = normalize( vViewPosition );
+        float evF = 1.0 - clamp( abs( dot( evN, evV ) ), 0.0, 1.0 );
+        float evRim = smoothstep( 0.55, 0.95, evF ) * ( 0.5 + 0.5 * clamp( evN.y + 0.4, 0.0, 1.0 ) );
+        float evAO = mix( ${metal ? '0.86' : '0.8'}, 1.0, smoothstep( -0.75, 0.35, evN.y ) );
+        outgoingLight = outgoingLight * evAO + evRim * ( ${metal ? '0.16' : '0.2'} * diffuseColor.rgb + vec3( ${metal ? '0.07, 0.07, 0.08' : '0.05, 0.045, 0.04'} ) ); }
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'evHero' + metal;
 }
 function shadowTrim(r, o, c, sc, geo) { geo.drawRange.count = geo.userData.shadowN; }
 function shadowRestore(r, o, c, sc, geo) { geo.drawRange.count = Infinity; }
@@ -528,14 +543,14 @@ function shieldTex(base, trim, tier) {
   });
 }
 // Anime face decal: big glossy eyes, brows, mouth, blush. Atlas rows (top->bottom): open, closed (blink), angry (attacking), hurt (> <).
-const FACE = { W: 384, H: 288, L: 1.9, th0: 0.27 * Math.PI };
+const FACE = { W: 384, H: 288, L: 1.9, th0: 0.27 * Math.PI, N: 6 }; // rows: open, blink, angry (attack), hurt, cast (focused shout), ko
 FACE.k = FACE.W / FACE.L; FACE.thL = FACE.H / FACE.k;
 function faceTex(iris, brow, eye, mouth, fem = true, dark = false, warpaint = 0) {
-  return paint(`face${iris}${brow}${eye}${mouth}${fem}${dark}${warpaint}`, FACE.W, FACE.H * 4, (x, W) => {
+  return paint(`face2${iris}${brow}${eye}${mouth}${fem}${dark}${warpaint}`, FACE.W, FACE.H * FACE.N, (x, W) => {
     const k = FACE.k, fx = (a) => W / 2 + a * k, fy = (th) => (th - FACE.th0) * k;
     const sharp = eye === 'sharp', soft = eye === 'soft', cat = eye === 'cat';
-    for (let half = 0; half < 4; half++) {
-      const angry = half === 2, hurt = half === 3;
+    for (let half = 0; half < FACE.N; half++) {
+      const cast = half === 4, ko = half === 5, angry = half === 2 || cast, hurt = half === 3 || ko;
       x.save(); x.translate(0, half * FACE.H);
       // blush with hatch marks
       for (const s of [-1, 1]) {
@@ -550,7 +565,9 @@ function faceTex(iris, brow, eye, mouth, fem = true, dark = false, warpaint = 0)
       // mouth
       const mx = fx(0), my = fy(2.1);
       x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = dark ? '#2a0a0a' : '#5a2020'; x.lineWidth = 3.5;
-      if (angry) { x.fillStyle = '#7a2222'; x.beginPath(); x.moveTo(mx - 17, my - 3); x.lineTo(mx + 17, my - 3); x.quadraticCurveTo(mx + 12, my + 18, mx, my + 18); x.quadraticCurveTo(mx - 12, my + 18, mx - 17, my - 3); x.fill(); x.stroke(); x.fillStyle = '#fff'; x.fillRect(mx - 13, my - 2, 26, 5); }
+      if (cast) { x.fillStyle = '#7a2222'; x.beginPath(); x.ellipse(mx, my + 4, 9, 11, 0, 0, 7); x.fill(); x.stroke(); x.fillStyle = '#e86a7a'; x.beginPath(); x.ellipse(mx, my + 10, 5, 3.5, 0, 0, 7); x.fill(); }
+      else if (ko) { x.beginPath(); x.moveTo(mx - 9, my + 3); x.quadraticCurveTo(mx - 4, my - 3, mx, my + 3); x.quadraticCurveTo(mx + 4, my + 9, mx + 9, my + 3); x.stroke(); }
+      else if (angry) { x.fillStyle = '#7a2222'; x.beginPath(); x.moveTo(mx - 17, my - 3); x.lineTo(mx + 17, my - 3); x.quadraticCurveTo(mx + 12, my + 18, mx, my + 18); x.quadraticCurveTo(mx - 12, my + 18, mx - 17, my - 3); x.fill(); x.stroke(); x.fillStyle = '#fff'; x.fillRect(mx - 13, my - 2, 26, 5); }
       else if (hurt) { x.beginPath(); x.moveTo(mx - 16, my + 4); for (let i = 1; i <= 4; i++) x.quadraticCurveTo(mx - 16 + i * 8 - 4, my + (i % 2 ? -4 : 8), mx - 16 + i * 8, my + 3); x.stroke(); }
       else if (mouth === 'open') { x.fillStyle = '#7a2222'; x.beginPath(); x.moveTo(mx - 15, my - 4); x.quadraticCurveTo(mx, my - 1, mx + 15, my - 4); x.quadraticCurveTo(mx + 10, my + 16, mx, my + 16); x.quadraticCurveTo(mx - 10, my + 16, mx - 15, my - 4); x.fill(); x.stroke(); x.fillStyle = '#e86a6a'; x.beginPath(); x.ellipse(mx, my + 10, 8, 5, 0, 0, 7); x.fill(); }
       else if (mouth === 'cat') { x.beginPath(); x.moveTo(mx - 14, my - 2); x.quadraticCurveTo(mx - 7, my + 8, mx, my); x.quadraticCurveTo(mx + 7, my + 8, mx + 14, my - 2); x.stroke(); }
@@ -561,7 +578,8 @@ function faceTex(iris, brow, eye, mouth, fem = true, dark = false, warpaint = 0)
       x.strokeStyle = css(brow, dark ? 0.55 : 0.8); x.lineWidth = fem ? 4.5 : 7;
       for (const s of [-1, 1]) { const bx = fx(s * 0.37), by = fy(1.2); x.beginPath(); if (angry) { x.moveTo(bx - s * 28, by + 16); x.lineTo(bx + s * 30, by - 8); } else if (hurt) { x.moveTo(bx - s * 28, by - 10); x.quadraticCurveTo(bx, by - 4, bx + s * 30, by + 6); } else if (sharp) { x.moveTo(bx - s * 26, by + 6); x.quadraticCurveTo(bx, by - 2, bx + s * 30, by - 6); } else if (soft) { x.moveTo(bx - s * 26, by - 2); x.quadraticCurveTo(bx, by - 8, bx + s * 30, by + 4); } else { x.moveTo(bx - s * 26, by + 2); x.quadraticCurveTo(bx, by - 8, bx + s * 30, by); } x.stroke(); }
       for (const s of [-1, 1]) { // eyes (s=-1 viewer-left)
-        const cx = fx(s * 0.36), cy = fy(1.61) + (fem ? 0 : 5) + (angry ? 6 : 0), hw = fem ? 38 : 36, hh = (sharp ? 46 : 54) * (fem ? 1 : 0.84) * (angry ? 0.72 : 1);
+        const cx = fx(s * 0.36), cy = fy(1.61) + (fem ? 0 : 5) + (angry ? 6 : 0), hw = (fem ? 38 : 36) * 1.08, hh = (sharp ? 46 : 54) * (fem ? 1 : 0.86) * (cast ? 0.82 : angry ? 0.72 : 1) * 1.1;
+        if (ko) { x.strokeStyle = '#1e1014'; x.lineWidth = 7; x.beginPath(); x.moveTo(cx - 20, cy - 20); x.lineTo(cx + 20, cy + 18); x.moveTo(cx + 20, cy - 20); x.lineTo(cx - 20, cy + 18); x.stroke(); continue; }
         if (hurt) { x.strokeStyle = '#1e1014'; x.lineWidth = 7; x.beginPath(); x.moveTo(cx + s * hw * 0.6, cy - 22); x.lineTo(cx - s * hw * 0.55, cy); x.lineTo(cx + s * hw * 0.6, cy + 22); x.stroke(); continue; }
         const inner = [cx - s * hw * 0.92, cy + (sharp ? 4 : 10) + (angry ? 6 : 0)], outer = [cx + s * hw, cy + (soft ? 16 : sharp ? -14 : cat ? -10 : 2)];
         if (half === 1) { // closed: content arc with lashes
@@ -582,6 +600,7 @@ function faceTex(iris, brow, eye, mouth, fem = true, dark = false, warpaint = 0)
         x.fillStyle = rgba(lighten(iris, 0.6), 0.75); x.beginPath(); x.ellipse(cx + s * 2, iy + iry * 0.62, ir * 0.6, iry * 0.18, 0, 0, 7); x.fill();
         x.fillStyle = '#fff'; x.beginPath(); x.ellipse(cx - 9, iy - iry * 0.42, 9, 12, -0.3, 0, 7); x.fill();
         x.beginPath(); x.arc(cx + 11, iy + iry * 0.3, 4.5, 0, 7); x.fill();
+        x.fillStyle = 'rgba(255,255,255,0.85)'; const sx2 = cx + s * 12, sy2 = iy - iry * 0.55; x.beginPath(); for (let q = 0; q < 8; q++) { const r = q % 2 ? 1.6 : 5.5, a = q * Math.PI / 4; x.lineTo(sx2 + Math.cos(a) * r, sy2 + Math.sin(a) * r); } x.fill(); // star glint
         x.restore();
         // upper lash line (thick, winged), lower lash
         const lw = fem ? 1 : 0.55; // lash weight
@@ -2544,6 +2563,12 @@ function buildHair(K, H, parts, hs, hairM, covered, tieM, capM = hairM) {
     if (covered) lockN([[bx * 0.8, 0.17, 0.22 - Math.abs(bx) * 0.3], [bx * 0.95, 0.13, 0.3 - Math.abs(bx) * 0.25], [bx + sw * 0.05, 0.06, 0.31 - Math.abs(bx) * 0.25], [bx + sw * 0.1, 0.0, 0.3 - Math.abs(bx) * 0.3]], 0.07, 0.02, 0.45);
     else lockN([[bx * 0.6, 0.27, 0.08], [bx * 0.95, 0.24, 0.27], [bx + sw * 0.05, 0.24 - len * 0.6, 0.33 - Math.abs(bx) * 0.25], [bx + sw * 0.1, 0.24 - len, 0.31 - Math.abs(bx) * 0.3]], 0.075, 0.02, 0.45);
   });
+  // fringe under-layer: wider, shorter locks between the front strands so the bangs read as one mass (no comb-teeth gaps)
+  for (let i = 0; i < bangs.length - 1; i++) {
+    const bx = (bangs[i][0] + bangs[i + 1][0]) / 2, sw = (bangs[i][1] + bangs[i + 1][1]) / 2, len = 0.15 * bl;
+    if (covered) lockN([[bx * 0.8, 0.16, 0.21 - Math.abs(bx) * 0.3], [bx * 0.95, 0.12, 0.29 - Math.abs(bx) * 0.25], [bx + sw * 0.04, 0.05, 0.295 - Math.abs(bx) * 0.25]], 0.085, 0.03, 0.32);
+    else lockN([[bx * 0.6, 0.27, 0.06], [bx * 0.95, 0.24, 0.255], [bx + sw * 0.04, 0.24 - len * 0.6, 0.315 - Math.abs(bx) * 0.25], [bx + sw * 0.08, 0.24 - len, 0.3 - Math.abs(bx) * 0.3]], 0.09, 0.03, 0.32);
+  }
   // side locks framing the face
   for (const s of [-1, 1]) {
     const long = hs === 'long' || hs === 'twin' || hs === 'braid' || hs === 'bob';
@@ -3328,9 +3353,11 @@ export function buildHumanoid(look) {
     // natural hand: flattened palm, four slightly curled fingers, thumb (grip hand curls tighter)
     const twoH = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe') || look.wtype === 'crossbow';
     const hm = gloveM || skin, hy = -0.335, grip = s > 0 && !!look.weapon && look.weapon !== 'bow' || (s < 0 && (look.weapon === 'bow' || twoH)), curl = grip ? 1.5 : 0.75;
-    A(fore, hm, C.sph(0.058, 12, 10), [0, hy, 0.0], [0, 0, 0], [0.62, 1.05, 0.95]);
-    for (let i = 0; i < 4; i++) A(fore, hm, C.cap(0.0145, 0.045 - Math.abs(i - 1.4) * 0.006, 6), [-s * 0.012, hy - 0.06 + Math.abs(i - 1.5) * 0.004, (i - 1.5) * 0.024], [0, 0, -s * curl], 1, true);
-    A(fore, hm, C.cap(0.016, 0.034, 6), [-s * 0.03, hy - 0.02, 0.045], [0.7, 0, -s * 0.5], 1, true);
+    // mitten hand: palm + one knuckle roll and a curled finger roll (reads as a fist / open hand from game distance) + a clear thumb
+    A(fore, hm, C.sph(0.058, 12, 10), [0, hy, 0.0], [0, 0, 0], [0.66, 1.05, 0.98]);
+    A(fore, hm, C.cap(0.026, 0.07, 8), [-s * 0.008, hy - 0.05, 0.0], [Math.PI / 2, 0, 0], [0.85, 1, 1]); // knuckles
+    A(fore, hm, C.cap(0.022, 0.066, 8), [-s * (grip ? 0.036 : 0.016), hy - (grip ? 0.07 : 0.085), 0.0], [Math.PI / 2, 0, 0], [0.8, 1, 1]); // finger roll (curls around the grip)
+    A(fore, hm, C.cap(0.02, 0.04, 8), [-s * (grip ? 0.034 : 0.03), hy - 0.03, 0.05], [0.6, 0, -s * (grip ? 0.9 : 0.5)]); // thumb
     if (gloveM && sleeveKind === 'plate') A(fore, otGold, C.sph(0.03, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), [s * 0.025, hy + 0.0, 0.0], [0, 0, -s * Math.PI / 2], [1.2, 0.6, 1.6]);
     arm.add(fore); chest.add(arm);
   }
@@ -3347,7 +3374,7 @@ export function buildHumanoid(look) {
     const eyeShape = role === 'elder' ? 'soft' : heavy || style === 'archer' ? ['sharp', 'round', 'cat'][seed % 3] : ['round', 'soft', 'round', 'cat'][seed % 4];
     const mouth = role === 'elder' || role === 'guard' || role === 'quartermaster' ? 'flat' : ['smile', 'open', 'cat', 'smile', 'flat'][seed % 5];
     const ftex = faceTex(irisC, look.hair ?? 0x4a3020, eyeShape, mouth, fem, lum(skinC) < 0.5, promo >= 1 && fighter && promo === 1 ? 1 : promo === 2 && style === 'mage' ? 2 : 0).clone();
-    ftex.repeat.set(1, 0.25); ftex.offset.set(0, 0.75); ftex.needsUpdate = true;
+    ftex.repeat.set(1, 1 / FACE.N); ftex.offset.set(0, 1 - 1 / FACE.N); ftex.needsUpdate = true;
     const fm = new THREE.MeshToonMaterial({ map: ftex, gradientMap: toonRamp, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
     const face = new THREE.Mesh(headGeo(0.293, Math.PI / 2 - FACE.L / 2, FACE.L, FACE.th0, FACE.thL, 20, 16, chin), fm);
     face.userData.noOutline = true; face.renderOrder = 1; H.add(face); parts.face = ftex;
@@ -3428,7 +3455,7 @@ export function buildHumanoid(look) {
       // idle grips: sword rests angled down-forward-outward so the blade reads; staff is gripped low and held out from the sleeve
       const k = wpose, two = k === 'greatsword' || k === 'greataxe' || k === 'crossbow', lowStaff = k === 'staff' && !w.userData.qb;
       w.position.set(k === 'staff' ? 0.03 : 0, lowStaff ? -0.75 : -0.33, 0.04);
-      parts.wRest = k === 'greatsword' || k === 'greataxe' ? [1.5, 0.15, -0.6] : k === 'sword' || k === 'blade' ? [2.3, 0, -0.55] : k === 'staff' ? [0.08, 0, -0.12] : k === 'wand' ? [1.15, 0, -0.25] : k === 'crossbow' ? [0.3, 0, 0] : [0.9, 0, -0.2];
+      parts.wRest = k === 'greatsword' ? GS_REST : k === 'greataxe' ? [1.5, 0.15, -0.6] : k === 'sword' || k === 'blade' ? [2.3, 0, -0.55] : k === 'staff' ? [0.08, 0, -0.12] : k === 'wand' ? [1.15, 0, -0.25] : k === 'crossbow' ? [0.3, 0, 0] : [0.9, 0, -0.2];
       parts.wAtk = [Math.PI / 2.2, 0, 0]; if (two) parts.twoHand = true; parts.wPos = lowStaff ? -0.75 : -0.33;
       w.rotation.set(...parts.wRest); parts.foreR.add(w); parts.wType = k;
     }
@@ -3512,7 +3539,8 @@ export function buildHumanoid(look) {
       for (let i = 0; i < 3; i++) for (const s of [-1, 1]) A(chest, pg, C.sph(0.016, 6, 5), [s * 0.12, 1.2 + i * 0.12, 0.3]);
       if (parts.weapon) { const W = parts.weapon; A(W, mat(0x2a2a2a, { metal: true }), C.cyl(0.022, 0.022, 0.24, 10), [-0.12, 0.6, 0], [0, 0, Math.PI / 2]); A(W, mat(0x7ad8ff, { emissive: 0x2a8aff, ei: 0.8 }), C.cyl(0.03, 0.03, 0.03, 10), [-0.25, 0.6, 0], [0, 0, Math.PI / 2]); }
     } else if (style === 'mage' && promo === 1) { // Wizard: grand hat ornaments, staff crescent topper, floating tome
-      if (look.head === 'hat') { A(H, pg, plaque(0.12, 0.09, 0.02), [0, 0.24, 0.335], [-0.1, 0, 0]); const sm = mat(0xffe28a, { emissive: 0xffc04a, ei: 1 }); for (let i = 0; i < 5; i++) { const a = -1.3 + i * 0.65; A(H, pg, C.cyl(0.005, 0.005, 0.14, 4), [Math.sin(a) * 0.62, 0.1, Math.cos(a) * 0.62 - 0.05]); A(H, sm, C.oct(0.045), [Math.sin(a) * 0.62, 0.02, Math.cos(a) * 0.62 - 0.05], [0, 0, 0], [1, 1.4, 0.5]); } }
+      if (look.head === 'hat') { A(H, pg, plaque(0.12, 0.09, 0.02), [0, 0.24, 0.335], [-0.1, 0, 0]); const sm = mat(0xffe28a, { emissive: 0xffc04a, ei: 1 }); for (let i = 0; i < 5; i++) { const a = [-1.95, -1.3, 1.3, 1.95, Math.PI][i]; // brim charms hang at the sides / back, never across the face
+  A(H, pg, C.cyl(0.005, 0.005, 0.14, 4), [Math.sin(a) * 0.62, 0.1, Math.cos(a) * 0.62 - 0.05]); A(H, sm, C.oct(0.045), [Math.sin(a) * 0.62, 0.02, Math.cos(a) * 0.62 - 0.05], [0, 0, 0], [1, 1.4, 0.5]); } }
       if (parts.weapon) { const W = parts.weapon, cm = mat(0xffe28a, { metal: true, emissive: 0xffc04a, ei: 0.6 }); A(W, cm, C.tor(0.22, 0.02, 6, 24, Math.PI * 1.3), [0, 1.68, 0], [0, 0, -0.5]); }
       const tm = pivot(-0.62, 1.75, 0.1); tm.scale.setScalar(1.6); chest.add(tm); parts.tome = tm;
       A(tm, mat(0x6a1a3a), C.rbox(0.2, 0.26, 0.05, 0.02), [0, 0, 0], [0.3, 0.5, 0]); A(tm, mat(0xf5ecd0), C.box(0.18, 0.24, 0.035), [0.008, 0, 0.004], [0.3, 0.5, 0]); A(tm, pg, C.oct(0.03), [0.02, 0, 0.03], [0.3, 0.5, 0]);
@@ -3560,7 +3588,7 @@ export function buildHumanoid(look) {
   }
   body.scale.setScalar(look.scale ?? 1);
   if (hero) parts.hero = true;
-  parts.build = build;
+  parts.build = build; parts.cls = style;
   parts.seed = (seed * 1.37 + (look.hair ?? 0) % 7) % 10;
   root.userData = { parts, kind: 'humanoid', height: 2.75 * (look.scale ?? 1), body, lod: { detail } };
   return root;
@@ -3598,6 +3626,7 @@ export const HAND_SCALE = { mace: 1.3, hammer: [1.22, 0.9], bow: 1.35, crossbow:
 // SUP_POSE: carry + attack poses per type, as data (tuned against the clip check, tools/clip_check.py + clip_tune.py).
 // arms: [x, y, z, elbow]; R / L idle, Rr / Lr run deltas, sR / sL walk swing; dir / dirR weapon direction (chest space) idle / run;
 // atk: key poses at progress p (anticipation -> strike), then back to the carry; cast: the same for skill casts (optional).
+export const GS_REST = [1.5, 0.15, -0.6], GS_ARM = [-0.42, 0, 0.32, -1.95]; // greatsword shoulder carry (weapon rest euler, right arm x/y/z/elbow)
 export const SUP_POSE = {
   mace: { R: [0.1, 0.2, 0.47, -0.65], Rr: [-0.35, 0, 0.21, -0.3], sR: 0.06, L: [-0.42, 0.25, -0.28, -1.25], Lr: [-0.2, 0, 0, -0.15], sL: -0.06, dir: [0.65, 0.56, 0.6], dirR: [0.6, 0.25, 0.9], ref: [0, 0, 1], atk: [{ p: 0.32, R: [-2.55, 0, 0.37, -0.95], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 0, -1.15], cy: 0.35, bx: -0.06 }, { p: 0.52, R: [-0.05, 0.1, 0.62, -0.05], L: [-0.95, 0.35, -0.2, -1.35], dir: [-0.1, -0.25, 0.95], cy: -0.3, bx: 0.14 }], cast: [{ p: 0.4, R: [-2.6, 0, 0.3, -0.3], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 1, 0.1], cy: 0, bx: -0.05 }] },
   hammer: { R: [0.05, 0.2, 0.47, -0.75], Rr: [-0.35, 0, 0.21, -0.3], sR: 0.05, L: [-0.42, 0.25, -0.28, -1.25], Lr: [-0.2, 0, 0, -0.15], sL: -0.06, dir: [0.45, 0.8, 0.45], dirR: [0.75, 0.6, 0.3], ref: [0, 0, 1], atk: [{ p: 0.42, R: [-2.75, 0, 0.3, -1.2], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.15, 0.2, -1.1], cy: 0.45, bx: -0.1 }, { p: 0.58, R: [-0.15, 0.1, 0.55, -0.05], L: [-0.95, 0.35, -0.2, -1.35], dir: [-0.05, -0.45, 0.95], cy: -0.35, bx: 0.18 }], cast: [{ p: 0.4, R: [-2.6, 0, 0.3, -0.3], L: [-0.95, 0.35, -0.2, -1.35], dir: [0.1, 1, 0.1], cy: 0, bx: -0.05 }] },
@@ -3799,7 +3828,7 @@ function heroLocomotion(parts, body, st, t, v, gw, run, cyc, breath, duty, crouc
   // ---- head: steady gaze (counter the twist and lean), idle glances ----
   head.rotation.set(ig * (Math.sin(t * 0.9) * 0.03 - breath * 0.015) - lean * 0.55, ig * Math.sin(t * 0.7) * 0.12 + twist * 0.6, ig * Math.sin(t * 0.5) * 0.04 - roll * 0.3);
   // ---- greatsword: rests on the right shoulder, left arm swings free (unchanged look) ----
-  if (parts.twoHand && parts.wType === 'greatsword') { const b = gw * Math.sin(TAU * ph * 2) * 0.04; armR.rotation.set(-0.42 + b, 0, 0.32); foreR.rotation.x = -1.95 + b; }
+  if (parts.twoHand && parts.wType === 'greatsword') { const b = gw * Math.sin(TAU * ph * 2) * 0.04; armR.rotation.set(GS_ARM[0] + b, GS_ARM[1], GS_ARM[2]); foreR.rotation.x = GS_ARM[3] + b; }
   // ---- two-handed ready guard: both hands on the haft, locked in chest space; the whole grip bobs with the stride ----
   else if (parts.twoHand && !st.mounted) {
     const H = parts.hold === undefined ? (parts.hold = solveHold(parts)) : parts.hold;
@@ -3810,7 +3839,56 @@ function heroLocomotion(parts, body, st, t, v, gw, run, cyc, breath, duty, crouc
     }
   }
   const tl = parts.tails;
-  if (tl) { const cv = Math.min(1, v / 6); for (let i = 0; i < tl.length; i++) { const p = tl[i]; p.rotation.x = cv * (0.55 + Math.sin(TAU * ph * 2 + i) * 0.1) + (1 - cv) * Math.sin(t * 1.8 + i) * 0.06 + body.rotation.x; p.rotation.z = cv * Math.sin(TAU * ph + i * 1.3) * 0.12 + (1 - cv) * Math.sin(t * 1.4 + i * 1.3) * 0.05; } }
+  if (tl) { // hair tails: damped spring toward a speed / acceleration / turn target, plus a stride bounce (secondary motion)
+    const cv = Math.min(1, v / 6), dts = Math.min(0.05, parts.dtS || 0), hs = parts.hairS ||= new Float32Array(4);
+    const tx = cv * 0.55 + Math.max(-0.4, Math.min(0.5, (parts.acc || 0) * 0.04)), tz = -(st.turn || 0) * 0.5;
+    if (dts > 0) { hs[1] += ((tx - hs[0]) * 90 - hs[1] * 11) * dts; hs[0] += hs[1] * dts; hs[3] += ((tz - hs[2]) * 70 - hs[3] * 9) * dts; hs[2] += hs[3] * dts; } else { hs[0] = tx; hs[2] = 0; }
+    for (let i = 0; i < tl.length; i++) { const p = tl[i]; p.rotation.x = hs[0] + cv * Math.sin(TAU * ph * 2 + i) * 0.1 + (1 - cv) * Math.sin(t * 1.8 + i) * 0.06 + body.rotation.x; p.rotation.z = Math.max(-0.5, Math.min(0.5, hs[2])) + cv * Math.sin(TAU * ph + i * 1.3) * 0.12 + (1 - cv) * Math.sin(t * 1.4 + i * 1.3) * 0.05; } }
+}
+// ---- death / respawn / idle personality (classic heroes) ----
+const lerp3 = (o, a, b, k) => o.set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k);
+const DP = { // [kneel (knees buckle, slump), down (on the back)]
+  bodyR: [[0.32, 0, 0.06], [-1.5, 0, 0.12]], bodyP: [[0, -0.27, 0.06], [0, 0.24, 0]],
+  armL: [[-0.25, 0, -0.2], [-0.6, 0, -1.3]], armR: [[-0.35, 0, 0.25], [-0.6, 0, 1.3]], fore: [[-0.5, -0.5], [-0.4, -0.4]],
+  legL: [[-0.75, 0, -0.14], [-0.35, 0, -0.12]], legR: [[-0.2, 0, 0.16], [0.1, 0, 0.15]], shin: [[1.45, 1.75], [0.5, 0.15]], foot: [[0.2, -0.35], [0.3, 0.4]],
+  head: [[0.45, 0.15, 0.1], [0.3, 0.5, 0]],
+};
+const _z3 = [0, 0, 0];
+function deathPose(parts, body, e) { // e: seconds since death
+  const k1 = ease(Math.min(1, e / 0.3)), k2 = Math.min(1, Math.max(0, (e - 0.26) / 0.5)), f = k2 * k2, bounce = e > 0.76 ? Math.sin(Math.min(1, (e - 0.76) / 0.22) * Math.PI) * 0.07 : 0;
+  const P = (key, i) => { const a = DP[key][0], b = DP[key][1]; return i == null ? [a, b] : [a[i], b[i]]; };
+  const two = (key, o, i) => { const [a, b] = P(key); const v0 = i == null ? _z3 : 0; if (i == null) { lerp3(o, _z3, a, k1); o.set(o.x + (b[0] - o.x) * f, o.y + (b[1] - o.y) * f, o.z + (b[2] - o.z) * f); } return o; };
+  two('bodyR', body.rotation); body.rotation.x += bounce; two('bodyP', body.position); two('armL', parts.armL.rotation); two('armR', parts.armR.rotation); two('legL', parts.legL.rotation); two('legR', parts.legR.rotation); two('head', parts.head.rotation);
+  if (parts.chest) parts.chest.rotation.set(0.2 * k1 * (1 - f), 0, 0);
+  const sc = (pair, j) => pair[0][j] * k1 + (pair[1][j] - pair[0][j] * k1) * f;
+  parts.foreL.rotation.x = sc(DP.fore, 0); parts.foreR.rotation.x = sc(DP.fore, 1);
+  if (parts.shinL) { parts.shinL.rotation.x = sc(DP.shin, 0); parts.shinR.rotation.x = sc(DP.shin, 1); parts.footL.rotation.set(sc(DP.foot, 0), 0, 0); parts.footR.rotation.set(sc(DP.foot, 1), 0, 0); }
+}
+// idle fidgets after a few seconds standing (class flavoured), turn-in-place steps, respawn rise
+const FIDGET = { fighter: ['shoulder', 'look'], cleric: ['pray', 'look'], archer: ['look', 'string'], mage: ['tap', 'look'] };
+function heroExtras(parts, body, st, t, dt) {
+  const gw = parts.gwS ?? 0, busy = st.atk > 0 || st.hit > 0 || gw > 0.05;
+  // respawn: rise from a kneel over 0.9 s
+  if (parts.reviveAt != null) { const r = (t - parts.reviveAt) / 0.9; if (r >= 1 || r < 0) parts.reviveAt = null; else { const w = 1 - ease(r);
+    body.position.y -= 0.27 * w; body.rotation.x += 0.3 * w; parts.legL.rotation.x -= 0.75 * w; parts.legR.rotation.x -= 0.2 * w; if (parts.shinL) { parts.shinL.rotation.x += 1.4 * w; parts.shinR.rotation.x += 1.7 * w; parts.footL.rotation.x += 0.2 * w; parts.footR.rotation.x -= 0.35 * w; }
+    parts.head.rotation.x += 0.35 * w * w; } }
+  // turn in place: the upper body leads, feet step around
+  const turn = Math.max(-1, Math.min(1, st.turn || 0)), tk = (1 - gw) * Math.min(1, Math.abs(turn) * 4);
+  if (tk > 0.02 && parts.shinL) { const ph = t * 9, a = Math.max(0, Math.sin(ph)), b = Math.max(0, -Math.sin(ph));
+    parts.legL.rotation.x -= 0.28 * a * tk; parts.shinL.rotation.x += 0.55 * a * tk; parts.legR.rotation.x -= 0.28 * b * tk; parts.shinR.rotation.x += 0.55 * b * tk;
+    parts.chest.rotation.y += 0.3 * turn * (1 - gw); parts.head.rotation.y += 0.35 * turn * (1 - gw); }
+  // idle fidgets
+  parts.idleT = busy || tk > 0.1 ? 0 : (parts.idleT || 0) + (dt || 0);
+  const start = 5 + (parts.seed || 0) % 3, dur = 2.2;
+  if (parts.idleT > start) {
+    const u = (parts.idleT - start) / dur; if (u >= 1) { parts.idleT = 0; parts.fidgetN = (parts.fidgetN || 0) + 1; return; }
+    const w = Math.sin(Math.PI * u), list = FIDGET[parts.cls] || ['look'], kind = list[(parts.fidgetN || 0) % list.length], H = parts.head, C2 = parts.chest;
+    if (kind === 'look') { H.rotation.y += 0.65 * Math.sin(u * TAU) * w; H.rotation.x -= 0.08 * w; C2.rotation.y += 0.12 * Math.sin(u * TAU) * w; }
+    else if (kind === 'shoulder') { C2.rotation.z += 0.12 * Math.sin(u * TAU * 2) * w; H.rotation.z -= 0.25 * Math.sin(u * TAU * 2) * w; C2.rotation.x -= 0.06 * w; if (!parts.twoHand) { parts.armL.rotation.z -= 0.25 * w; parts.armL.rotation.x -= 0.2 * Math.sin(u * TAU * 2) * w; } }
+    else if (kind === 'pray') { H.rotation.x += 0.3 * w; C2.rotation.x += 0.08 * w; body.position.y -= 0.02 * w; }
+    else if (kind === 'string') { H.rotation.y += 0.45 * w; H.rotation.x += 0.2 * w; parts.armL.rotation.x -= 0.35 * w; parts.armR.rotation.x -= 0.5 * w; parts.foreR.rotation.x -= 0.6 * w; }
+    else if (kind === 'tap') { const tap = Math.max(0, Math.sin(u * TAU * 3)) * w; parts.armR.rotation.x -= 0.25 * tap; body.position.y += 0.015 * tap; H.rotation.x -= 0.1 * w; H.rotation.z += 0.12 * w; }
+  }
 }
 export function animate(group, st) {
   const { parts, body } = group.userData;
@@ -3850,29 +3928,22 @@ export function animate(group, st) {
   if (parts.ribbon) { const cv = Math.min(1, v / 6); parts.ribbon.rotation.x = cv * (1.0 + Math.sin(t * 12) * 0.12) + (1 - cv) * (0.05 + Math.sin(t * 1.6) * 0.06); parts.ribbon.rotation.z = Math.sin(t * 2.1) * 0.1; }
   if (parts.scarf) { const cv = Math.min(1, v / 6); parts.scarf.rotation.x = cv * (0.9 + Math.sin(t * 13) * 0.15) + (1 - cv) * (0.1 + Math.sin(t * 1.7) * 0.08); parts.scarf.rotation.z = Math.sin(t * 2.3) * 0.12; }
   if (parts.halo) { parts.halo.rotation.z = t * 0.4; parts.halo.position.y = (parts.halo.userData.y0 ??= parts.halo.position.y) + Math.sin(t * 1.6) * 0.03; }
-  if (parts.face) { // rows: 0.75 open, 0.5 blink, 0.25 angry (attacking), 0 hurt
+  if (parts.face) { // atlas rows (FACE.N): 0 open, 1 blink, 2 angry (attacking), 3 hurt, 4 cast (focused shout), 5 ko
     const b = (t * 0.83 + parts.seed * 1.9) % 4.2;
-    parts.face.offset.y = st.dead || st.hit > 0.25 ? 0 : st.atk > 0.12 && st.atk < 0.85 ? 0.25 : b < 0.13 || (b > 0.3 && b < 0.4 && parts.seed > 6) ? 0.5 : 0.75;
+    const row = st.dead ? 5 : st.hit > 0.25 ? 3 : st.atk > 0.08 && st.atk < 0.85 ? (st.cast ? 4 : 2) : b < 0.13 || (b > 0.3 && b < 0.4 && parts.seed > 6) ? 1 : 0;
+    parts.face.offset.y = 1 - (row + 1) / FACE.N;
   }
   if (st.dead) {
-    if (hero) { // knocked onto the back: stagger, topple with arms flung out, settle with a small bounce
-      const d = (parts.deadT = (parts.deadT || 0) + 1);
-      const k = Math.min(1, d / 22), fall = k * k;
-      body.rotation.set(-1.5 * fall + (k >= 1 ? Math.sin(Math.min(1, (d - 22) / 8) * Math.PI) * 0.06 : 0), 0, 0.12 * fall);
-      body.position.set(0, 0.05 * Math.sin(k * Math.PI) + 0.24 * fall, 0);
-      if (parts.chest) parts.chest.rotation.set(0, 0, 0);
-      parts.armL.rotation.set(-0.6 * k, 0, -1.3 * k); parts.armR.rotation.set(-0.6 * k, 0, 1.3 * k);
-      parts.foreL.rotation.x = -0.4 * k; parts.foreR.rotation.x = -0.4 * k;
-      parts.legL.rotation.set(-0.35 * k, 0, -0.12 * k); parts.legR.rotation.set(0.1 * k, 0, 0.15 * k);
-      if (parts.shinL) { parts.shinL.rotation.x = 0.5 * k; parts.shinR.rotation.x = 0.15 * k; parts.footL.rotation.set(0.3 * k, 0, 0); parts.footR.rotation.set(0.4 * k, 0, 0); }
-      parts.head.rotation.set(0.3 * k, 0.5 * k, 0);
-      if (parts.weapon && parts.wRest) parts.weapon.rotation.set(parts.wRest[0], parts.wRest[1], parts.wRest[2]);
+    if (hero) { // knees buckle, slump, then topple onto the back with arms flung out and a small bounce (time based)
+      if (parts.deadAt == null) parts.deadAt = t;
+      deathPose(parts, body, st.deadE ?? Math.max(0, t - parts.deadAt));
+      if (parts.weapon && parts.wRest && !parts.sup) parts.weapon.rotation.set(parts.wRest[0], parts.wRest[1], parts.wRest[2]);
       if (parts.pauL) pauFollow(parts);
       return;
     }
     body.rotation.z = Math.min(Math.PI / 2, body.rotation.z + 0.15); body.position.y = Math.max(-0.3, body.position.y - 0.02); return;
   }
-  parts.deadT = 0;
+  if (parts.deadAt != null) { parts.deadAt = null; parts.reviveAt = t; } // respawn: rise from a kneel
   body.rotation.z = 0;
   const breath = Math.sin(t * 2.2);
   if (!hero) { // monsters built from the humanoid rig: simple swing
@@ -3884,14 +3955,14 @@ export function animate(group, st) {
     if (parts.float) body.position.y = 0.4 + Math.sin(t * 2.5) * 0.15;
     else body.position.y = st.moving ? Math.abs(Math.sin(t * 10)) * 0.07 : breath * 0.012;
   } else {
-    heroLocomotion(parts, body, st, t, v, gw, run, cyc, breath, duty, crouch, bobA);
+    parts.dtS = dt; heroLocomotion(parts, body, st, t, v, gw, run, cyc, breath, duty, crouch, bobA);
   }
   if (st.mounted && parts.legL) { // riding: straddle the saddle with bent knees, hands forward on the reins
     parts.legL.rotation.set(-1.05, 0, -0.45); parts.legR.rotation.set(-1.05, 0, 0.45);
     if (parts.shinL) { parts.shinL.rotation.x = 1.15; parts.shinR.rotation.x = 1.15; parts.footL.rotation.set(-0.15, 0, 0); parts.footR.rotation.set(-0.15, 0, 0); }
-    const bob = st.moving ? Math.abs(Math.sin(t * 10)) * 0.025 : Math.sin(t * 1.8) * 0.008;
-    body.position.set(0, bob, 0); body.rotation.set(st.moving ? 0.12 : 0.03, 0, 0);
-    if (parts.chest) parts.chest.rotation.set(0, 0, 0);
+    const g = Math.sin(t * 10), bob = st.moving ? Math.pow(0.5 + 0.5 * g, 1.6) * 0.04 : Math.sin(t * 1.8) * 0.008; // posting trot in time with the mount's gait
+    body.position.set(0, bob, st.moving ? 0.015 * g : 0); body.rotation.set(st.moving ? 0.12 + 0.04 * Math.sin(t * 10 + 1.2) : 0.03, st.moving ? 0 : Math.sin(t * 0.5) * 0.04, 0);
+    if (parts.chest) parts.chest.rotation.set(st.moving ? -0.03 * Math.sin(t * 10 + 1.2) : 0, 0, st.moving ? 0.02 * Math.sin(t * 5) : 0);
     if (parts.foreL) {
       parts.armL.rotation.set(-0.75 + (st.moving ? Math.sin(t * 10) * 0.05 : 0), 0, 0.12); parts.armR.rotation.set(-0.75 + (st.moving ? Math.sin(t * 10 + 0.4) * 0.05 : 0), 0, -0.12);
       parts.foreL.rotation.x = -0.7; parts.foreR.rotation.x = -0.7;
@@ -3904,7 +3975,7 @@ export function animate(group, st) {
     const p = st.atk; // 0..1: wind-up -> strike -> follow-through
     const swing = Math.sin(p * Math.PI);
     if (hero && parts.sup) { if (parts.wType === 'crossbow') crossbowAttack(parts, body, st, p); }
-    else if (hero && !st.bow && !st.cast && parts.armR) {
+    else if (hero && !st.bow && (!st.cast || parts.cls === 'fighter') && parts.armR) {
       const up = p < 0.35 ? ease(p / 0.35) : 0, down = p >= 0.35 ? ease(Math.min(1, (p - 0.35) / 0.25)) : 0, rec = p > 0.6 ? ease((p - 0.6) / 0.4) : 0;
       parts.armR.rotation.x = (-2.7 * up) + (p >= 0.35 ? -2.7 + 3.2 * down : 0) * (1 - rec);
       parts.armR.rotation.z = 0.1 + swing * 0.25;
@@ -3916,6 +3987,9 @@ export function animate(group, st) {
         parts.chest.rotation.y *= 0.4; body.rotation.x += p >= 0.35 ? down * 0.12 * (1 - rec) : 0;
       }
       body.rotation.x += p >= 0.35 ? down * 0.12 * (1 - rec) : -0.05 * up;
+      const pw = st.cast ? 1.5 : 1; // fighter skills: bigger wind-up, torso spin and step-in
+      body.position.y -= 0.05 * up * pw * (1 - down); body.position.z += 0.12 * pw * down * (1 - rec); // crouch into the wind-up, step into the blow
+      parts.chest.rotation.y *= pw; body.rotation.y += (st.cast ? 0.35 : 0.12) * (up * (1 - down) - 0.8 * down * (1 - rec));
     } else {
       if (parts.armR) { parts.armR.rotation.x = -swing * 2.2; parts.armR.rotation.z = swing * 0.3; }
       if (st.bow && parts.wType === 'crossbow' && parts.hold?.aim) { const H = parts.hold.aim; parts.armR.rotation.set(H.aR[0], H.aR[1], H.aR[2]); parts.foreR.rotation.x = H.aR[3]; parts.armL.rotation.set(H.aL[0], H.aL[1], H.aL[2]); parts.foreL.rotation.x = H.aL[3]; if (hero) parts.chest.rotation.y = -0.2 * swing; } // crossbow: raised to the shoulder
@@ -3936,13 +4010,17 @@ export function animate(group, st) {
     if (!parts.twoHand && !st.mounted) w.rotation.x += (-0.25 - parts.armR.rotation.x - parts.foreR.rotation.x) * 0.8 * (1 - wt);
     if (parts.wType === 'wand' && st.cast && st.atk > 0) { const k = Math.sin(st.atk * Math.PI); w.rotation.x += (3.1 - w.rotation.x) * k; } // wand points along the casting arm
   }
+  if (hero && !st.mounted) heroExtras(parts, body, st, t, dt);
   const h = st.hit > 0 ? Math.min(1, st.hit) : 0;
   if (h > 0) { // hit-react: quick flinch backward, head snaps, arms jerk out
     const f = Math.sin(h * Math.PI * 0.5) * (0.85 + 0.15 * Math.sin(t * 40));
-    if (hero) {
-      body.rotation.x -= 0.22 * f; body.position.z = -0.06 * f;
-      parts.head.rotation.x -= 0.3 * f;
-      parts.armL.rotation.z -= 0.35 * f; parts.armR.rotation.z += 0.35 * f; parts.armL.rotation.x -= 0.25 * f;
+    if (hero) { // flinch away from the attacker (st.hitDir: attacker angle relative to facing, 0 = in front)
+      const hd = st.hitDir ?? 0, fb = Math.cos(hd), lr = Math.sin(hd);
+      body.rotation.x -= 0.24 * f * fb; body.rotation.z += 0.2 * f * lr; body.position.z = -0.07 * f * fb; body.position.x -= 0.06 * f * lr; body.position.y -= 0.04 * f;
+      parts.chest.rotation.y -= 0.3 * f * lr; parts.chest.rotation.x -= 0.1 * f * fb;
+      parts.head.rotation.x -= 0.3 * f * fb; parts.head.rotation.z += 0.25 * f * lr;
+      if (!parts.twoHand && !parts.sup) { parts.armL.rotation.z -= 0.35 * f; parts.armR.rotation.z += 0.35 * f; parts.armL.rotation.x -= 0.25 * f; }
+      else { parts.armL.rotation.x -= 0.15 * f; parts.armR.rotation.x -= 0.15 * f; } // weapon hands stay on the grip
     } else { body.rotation.x = -0.15 * f; body.position.z = -0.08 * f; body.scale.y = (body.userData.sy ??= body.scale.y) * (1 - 0.08 * f); }
     parts.flinch = true;
   } else if (parts.flinch) { parts.flinch = false; body.position.z = 0; if (!hero) body.rotation.x = 0; if (body.userData.sy) body.scale.y = body.userData.sy; }
