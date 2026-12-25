@@ -3976,7 +3976,7 @@ export function animate(group, st) {
       if (parts.atkVar % 2 === 1 && !st.cast) { // every other swing: horizontal sweep (wind up out to the right, cut across the body, follow through)
         const sw2 = (p < 0.35 ? up : 1) * (1 - rec), cut = down;
         parts.armR.rotation.set(-1.35 - 0.15 * sw2, 0, (1.1 - 1.75 * cut) * sw2); parts.foreR.rotation.x = -0.35 - 0.5 * up * (1 - cut);
-        parts.chest.rotation.y = (0.55 * up - 1.2 * cut) * (1 - rec);
+        parts.chest.rotation.y = (0.35 * up - 0.85 * cut) * (1 - rec);
         if (parts.twoHand) { parts.armL.rotation.set(parts.armR.rotation.x, 0, parts.armR.rotation.z + 0.45); parts.foreL.rotation.x = parts.foreR.rotation.x; } else { parts.armL.rotation.x = -0.5 * swing; parts.armL.rotation.z = -0.3 * swing; }
       }
       const pw = st.cast ? 1.5 : 1; // fighter skills: bigger wind-up, torso spin and step-in
