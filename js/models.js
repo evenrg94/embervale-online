@@ -134,12 +134,13 @@ const C = {
   box: (w, h, d) => cached(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d)),
   rbox: (w, h, d, r = 0.04) => roundedBox(w, h, d, r),
   cyl: (rt, rb, h, s = 14, open = false) => (s = lp(s, 0.6, 6), 0) || cached(`c${rt},${rb},${h},${s},${open}`, () => new THREE.CylinderGeometry(rt, rb, h, s, 1, open)),
-  sph: (r, w = 16, h = 12, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI) => (w = lp(w, 0.6, 7), h = lp(h, 0.6, 5), 0) || cached(`s${r},${w},${h},${ps},${pl},${ts},${tl}`, () => new THREE.SphereGeometry(r, w, h, ps, pl, ts, tl)),
+  sph: (r, w = 16, h = 12, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI) => (w = lp(w, 0.6, 7), h = lp(h, 0.6, 5), r < 0.045 && (w = Math.min(w, r < 0.025 ? 7 : 10), h = Math.min(h, r < 0.025 ? 5 : 7)), 0) || // tiny studs / gems / joints: few segments (a few pixels on screen)
+    cached(`s${r},${w},${h},${ps},${pl},${ts},${tl}`, () => new THREE.SphereGeometry(r, w, h, ps, pl, ts, tl)),
   cone: (r, h, s = 12) => (s = lp(s, 0.7, 4), 0) || cached(`k${r},${h},${s}`, () => new THREE.ConeGeometry(r, h, s)),
   ico: (r, d = 0) => cached(`i${r},${d}`, () => new THREE.IcosahedronGeometry(r, d)),
   oct: (r) => cached(`o${r}`, () => new THREE.OctahedronGeometry(r, 0)),
   cap: (r, l, s = 10) => (s = lp(s, 0.6, 6), 0) || cached(`p${r},${l},${s}`, () => new THREE.CapsuleGeometry(r, l, 3, s)),
-  tor: (r, t, rs = 6, ts = 18, arc = Math.PI * 2) => (rs = Math.min(rs, LP ? 4 : rs), ts = lp(ts, 0.6, 8), 0) || cached(`t${r},${t},${rs},${ts},${arc}`, () => new THREE.TorusGeometry(r, t, rs, ts, arc)),
+  tor: (r, t, rs = 6, ts = 18, arc = Math.PI * 2) => (rs = Math.min(rs, LP || t < 0.016 ? 4 : rs), ts = lp(ts, 0.6, 8), 0) || cached(`t${r},${t},${rs},${ts},${arc}`, () => new THREE.TorusGeometry(r, t, rs, ts, arc)),
 };
 // Lathe with v mapped by arc length (so painted hems land where expected). pts: [[radius, y], ...]
 const lathe = (pts, segs = 26, ps = 0, pl = Math.PI * 2) => cached(`L${pts.join(';')}|${segs}|${ps}|${pl}`, () => {
@@ -2538,8 +2539,8 @@ function headgear(type, color, trim, tier = 1, K, H, mOverride = null, plain = f
 const HAIRSTYLES = ['spiky', 'long', 'pony', 'twin', 'messy', 'braid', 'bob'];
 function buildHair(K, H, parts, hs, hairM, covered, tieM, capM = hairM) {
   const A = (m, geo, p, r, s, no) => K.add(H, m, geo, p, r, s, no);
-  const lock = (pts, r0, r1, flat = 0.55, par = H) => K.add(par, hairM, strandGeo(pts, r0, r1, flat, 7, 9), undefined, undefined, 1, 'thin');
-  const lockN = (pts, r0, r1, flat = 0.55) => K.add(H, hairM, strandGeo(pts, r0, r1, flat, 7, 9), undefined, undefined, 1, true); // bangs: no ink, keeps the face clean
+  const lock = (pts, r0, r1, flat = 0.55, par = H) => K.add(par, hairM, strandGeo(pts, r0, r1, flat, 6, 8), undefined, undefined, 1, 'thin');
+  const lockN = (pts, r0, r1, flat = 0.55) => K.add(H, hairM, strandGeo(pts, r0, r1, flat, 6, 8), undefined, undefined, 1, true); // bangs: no ink, keeps the face clean
   // scalp cap hugs the skull (same chin-shaped head, only a hair's thickness larger)
   if (!covered) A(capM, headGeo(0.303, 0, Math.PI * 2, 0, Math.PI * 0.5, 26, 10), [0, 0.03, -0.012]); // front hairline stays above the eyes
   A(capM, headGeo(0.298, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, covered ? Math.PI * 0.38 : Math.PI * 0.3, covered ? Math.PI * 0.36 : Math.PI * 0.44, 18, 8), [0, 0.0, -0.008]); // under-layer behind the locks (no skin gaps)
@@ -2952,7 +2953,7 @@ export function buildHumanoid(look) {
   for (const [leg, shin, foot, s] of [[parts.legL, parts.shinL, parts.footL, -1], [parts.legR, parts.shinR, parts.footR, 1]]) {
     // tapered thigh, knee cap, calf
     A(leg, pantsM, lathe([[0.085, -0.43], [0.1, -0.34], [0.12, -0.18], [0.126, -0.04], [0.11, 0.04], [0.07, 0.08]], 16));
-    A(shin, pantsM, C.sph(0.088, 12, 10), [0, 0, 0.005]);
+    A(shin, pantsM, C.sph(0.088, 10, 8), [0, 0, 0.005]);
     A(shin, pantsM, lathe([[0.066, -0.36], [0.078, -0.26], [0.094, -0.1], [0.088, 0.0], [0.07, 0.05]], 14));
     // pants extras
     if (PANTS.m === 'hide') for (const y of [-0.18, -0.27]) A(shin, rope, C.tor(0.088, 0.012, 4, 14), [0, y, 0], [Math.PI / 2 + 0.15 * s, 0, 0]);
@@ -2974,7 +2975,7 @@ export function buildHumanoid(look) {
     A(shin, bootM, lathe([[0.072, -0.39], [0.08, -0.3], [0.094, -0.14], [0.1, cuffY - 0.03], [0.104, cuffY]], 16));
     if (BOOTS.m !== 'base' && !bPlate) A(shin, bootM, lathe([[0.1, cuffY - 0.04], [0.122, cuffY - 0.01], [0.126, cuffY + 0.045], [0.104, cuffY + 0.055]], 16)); // folded cuff
     if (tall) { A(leg, bootM, lathe([[0.102, -0.44], [0.118, -0.34], [0.13, -0.3], [0.124, -0.28]], 16)); A(leg, bGold, C.tor(0.125, 0.012, 4, 16), [0, -0.29, 0], [Math.PI / 2, 0, 0]); }
-    A(foot, bootM, C.sph(0.1, 16, 12), [0, -0.02, 0.07], [0.04, 0, 0], [0.92, 0.55, 1.65]);
+    A(foot, bootM, C.sph(0.1, 13, 10), [0, -0.02, 0.07], [0.04, 0, 0], [0.92, 0.55, 1.65]);
     A(foot, bootM, lathe([[0.062, -0.065], [0.07, -0.03], [0.072, 0.0], [0.066, 0.03]], 12), [0, 0, -0.03]);
     A(foot, soleM, C.cyl(0.1, 0.1, 0.022, 18), [0, -0.064, 0.065], [0, 0, 0], [0.96, 1, 1.72]);
     A(foot, soleM, C.cyl(0.068, 0.07, 0.03, 12), [0, -0.058, -0.045]);
@@ -3337,7 +3338,7 @@ export function buildHumanoid(look) {
   const upperArm = lathe([[0.068, -0.31], [0.076, -0.24], [0.088, -0.1], [0.088, 0.0], [0.07, 0.06]], 14), foreArm = lathe([[0.05, -0.3], [0.056, -0.25], [0.072, -0.11], [0.07, 0.0], [0.06, 0.04]], 14);
   for (const [arm, fore, s] of [[parts.armL, parts.foreL, -1], [parts.armR, parts.foreR, 1]]) {
     const upM = sleeveKind === 'none' ? skin : sleeveM;
-    A(arm, upM, upperArm); A(arm, upM, C.sph(0.088, 12, 10), [0, 0, 0]);
+    A(arm, upM, upperArm); A(arm, upM, C.sph(0.088, 10, 8), [0, 0, 0]);
     A(arm, sleeveKind === 'none' || sleeveKind === 'short' ? skin : upM, C.sph(0.068, 10, 8), [0, -0.31, 0]); // elbow
     if (sleeveKind === 'short') A(arm, sleeveM, lathe([[0.084, -0.2], [0.094, -0.14], [0.095, 0.02], [0.08, 0.07]], 14));
     A(fore, forearmSkin ? skin : sleeveM, foreArm);
@@ -3354,7 +3355,7 @@ export function buildHumanoid(look) {
     const twoH = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe') || look.wtype === 'crossbow';
     const hm = gloveM || skin, hy = -0.335, grip = s > 0 && !!look.weapon && look.weapon !== 'bow' || (s < 0 && (look.weapon === 'bow' || twoH)), curl = grip ? 1.5 : 0.75;
     // mitten hand: palm + one knuckle roll and a curled finger roll (reads as a fist / open hand from game distance) + a clear thumb
-    A(fore, hm, C.sph(0.058, 12, 10), [0, hy, 0.0], [0, 0, 0], [0.66, 1.05, 0.98]);
+    A(fore, hm, C.sph(0.058, 10, 8), [0, hy, 0.0], [0, 0, 0], [0.66, 1.05, 0.98]);
     A(fore, hm, C.cap(0.026, 0.07, 8), [-s * 0.008, hy - 0.05, 0.0], [Math.PI / 2, 0, 0], [0.85, 1, 1]); // knuckles
     A(fore, hm, C.cap(0.022, 0.066, 8), [-s * (grip ? 0.036 : 0.016), hy - (grip ? 0.07 : 0.085), 0.0], [Math.PI / 2, 0, 0], [0.8, 1, 1]); // finger roll (curls around the grip)
     A(fore, hm, C.cap(0.02, 0.04, 8), [-s * (grip ? 0.034 : 0.03), hy - 0.03, 0.05], [0.6, 0, -s * (grip ? 0.9 : 0.5)]); // thumb
@@ -3368,7 +3369,7 @@ export function buildHumanoid(look) {
     H.add(mesh(G.sph(0.29, 26, 20), skin));
     put(H, mesh(G.sph(0.26, 22, 16), skin, 0, -0.1, 0.035)).scale.set(0.86, 0.76, 0.9);
   } else {
-    A(H, skin, headGeo(0.29, 0, Math.PI * 2, 0, Math.PI, 28, 22, chin));
+    A(H, skin, headGeo(0.29, 0, Math.PI * 2, 0, Math.PI, 26, 20, chin));
     for (const s of [-1, 1]) A(H, skin, C.sph(0.055, 10, 8), [s * 0.275, -0.02, 0.0], [0, 0, 0], [0.45, 1, 0.7], true);
     const irisC = look.eyes ?? [0x2a6ad8, 0x2fa84a, 0xc0482a, 0x8a3ad8, 0xd0a020, 0x20a8b0][seed % 6];
     const eyeShape = role === 'elder' ? 'soft' : heavy || style === 'archer' ? ['sharp', 'round', 'cat'][seed % 3] : ['round', 'soft', 'round', 'cat'][seed % 4];
