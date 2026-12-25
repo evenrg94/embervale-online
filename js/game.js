@@ -1363,7 +1363,7 @@ function hurtPlayer(raw, src, o = {}) {
   const ms = buffSum('manaShield');
   if (ms && dmg > 0) { const toMp = Math.min(p.mp, Math.round(dmg * ms)); p.mp -= toMp; dmg -= toMp; }
   if (dmg <= 0) return;
-  p.hp -= dmg; p.hitT = now(); if (G.mount && dmg > p.maxHp * 0.08) G.dismount();
+  p.hp -= dmg; p.hitT = now(); p.hitDir = src?.pos && p.mesh ? Math.atan2(src.pos.x - p.pos.x, src.pos.z - p.pos.z) - p.mesh.rotation.y : 0; if (G.mount && dmg > p.maxHp * 0.08) G.dismount();
   MECH.onHurt(dmg, src, o);
   floater(p.pos, '-' + dmg, 'hurt');
   if (p.hp <= 0) playerDie(src);
@@ -1432,7 +1432,7 @@ function giveLoot(it, src = lootSrc) {
   if (ok) {
     const c = it.type === 'gear' ? (it.unique && it.rarity === 'green' ? '#ffd86a' : D.RARITY[it.rarity].color) : '#e6e1d6'; // green uniques: gold name
     G.log(`Looted <b style="color:${c}">${itemIconHtml(it, itemIcon(it), 'gi')} ${itemName(it)}</b>${it.qty > 1 ? ' ×' + it.qty : ''}`);
-    if (it.rarity === 'blue' || it.rarity === 'orange' || (it.unique && it.rarity === 'green')) { const col = it.unique && it.rarity === 'green' ? '#ffd86a' : D.RARITY[it.rarity].color; G.toast(`<span style="color:${col}">★ ${itemName(it)} ★</span>`, true); pillar(G.p.pos, parseInt(col.slice(1), 16)); }
+    if (it.rarity === 'blue' || it.rarity === 'orange' || (it.unique && it.rarity === 'green')) { const col = it.unique && it.rarity === 'green' ? '#ffd86a' : D.RARITY[it.rarity].color; G.toast(`<span style="color:${col}">★ ${itemName(it)} ★</span>`, true); pillar(G.p.pos, parseInt(col.slice(1), 16)); G.p?.mesh?.userData?.parts?.setExpr?.('happy', 2); }
   }
   if (it.type === 'gear') track('drop', { rarity: it.rarity, slot: it.slot, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it) } : {}), name: itemName(it), set: it.set || it.jset, jewel: !!it.unique, boss: src?.boss ? src.key : undefined, src: lootSrcTag(src), dung: G.Z?.kind === 'dungeon' || undefined, lvl: it.lvl, zone: G.s.zone, bag: ok ? undefined : 'lost' });
   else if (it.type === 'cons' && TRACK_CONS.has(it.key)) track('loot_cons', { key: it.key, qty: it.qty || 1, src: lootSrcTag(src), lvl: src?.lvl, bag: ok ? undefined : 'lost' });
@@ -1539,6 +1539,7 @@ function levelCheck() {
   if (leveled && G.p) {
     G.recalc(); G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp;
     pillar(G.p.pos, 0xffd84a, 8); burst(G.p.pos, 0xffd84a, 24, 7, 1);
+    G.p.mesh?.userData?.parts?.setExpr?.('happy', 2.5); // hero face: level-up joy
     const newSk = D.SKILL_TREES[s.cls].filter((k) => k.reqLvl === s.level && (!k.promo || (s.promo || 0) >= k.promo) && (!k.path || k.path === s.promoPath2));
     G.toast(`Level ${s.level}!<br><span style="font-size:14px">+${D.STAT_POINTS_PER_LEVEL} stat points · +${D.SKILL_BONUS_LEVELS.includes(s.level) ? 2 : 1} skill point${D.SKILL_BONUS_LEVELS.includes(s.level) ? 's' : ''}</span>${newSk.length ? `<br><span style="font-size:14px">New skill${newSk.length > 1 ? 's' : ''} available: ${newSk.map((k) => `${k.icon} ${k.name}`).join(', ')}</span>` : ''}${s.level === D.LEVEL_CAP ? '<br><span style="font-size:14px">Level cap reached!</span>' : ''}`, true);
     G.ents.forEach((e) => { if (e.kind === 'mob') mobPlate(e); });
@@ -3558,7 +3559,7 @@ function tick() {
   if (p.anim.atk > 0) { p.anim.atk += dt * 3; if (p.anim.atk >= 1) { p.anim.atk = 0; p.anim.cast = false; } }
   syncPlayerMesh(moving, t);
   { const dx = p.pos.x - (p._lx ?? p.pos.x), dz = p.pos.z - (p._lz ?? p.pos.z); const v = dt > 0 ? Math.hypot(dx, dz) / dt : 0; p._lx = p.pos.x; p._lz = p.pos.z; p.speed = (p.speed || 0) + (Math.min(v, 15) - (p.speed || 0)) * Math.min(1, dt * 10); p.turn = dy; }
-  animate(p.mesh, { t, speed: G.mount ? 0 : p.speed, turn: p.turn, moving: moving && !G.mount, mounted: !!G.mount, atk: p.anim.atk, bow: p.anim.bow, cast: p.anim.cast, dead: p.dead, hit: p.hitT ? Math.max(0, 1 - (now() - p.hitT) / 0.3) : 0 });
+  animate(p.mesh, { t, speed: G.mount ? 0 : p.speed, turn: p.turn, moving: moving && !G.mount, mounted: !!G.mount, atk: p.anim.atk, bow: p.anim.bow, cast: p.anim.cast, dead: p.dead, hit: p.hitT ? Math.max(0, 1 - (now() - p.hitT) / 0.3) : 0, hitDir: p.hitDir || 0 });
   // entities
   for (const e of G.ents) {
     if (e.kind === 'npc') { applyLod(e.mesh); e.anim.t += dt; animate(e.mesh, { t: e.anim.t, moving: false, atk: 0 }); if (e.mark.visible) { e.mark.rotation.y = t * 2; e.mark.position.y = 4.1 + Math.sin(t * 3) * 0.15; } continue; }

@@ -2,6 +2,15 @@
 
 Newest first. Each entry lists what changed for players; technical notes are indented.
 
+## 2026-12-25 — v0.20.0: Hero makeover (movement, faces, hair, outfits)
+- Heroes move better: they flinch away from whoever hits them, die with a proper slump and rise back up on respawn, fidget when idle (shoulder roll, bowed head, bowstring check, staff tap), turn on the spot, and capes and hair trail as you run, stop and turn. Mounted heroes trot.
+- Fighters alternate an overhead chop and a horizontal sweep; skills use a bigger power swing. Weapons no longer clip through heads, capes or shields (greatsword now held in a high guard).
+- New faces: bigger, more detailed eyes, real brows, and expressions (blink, hit, cast, attack, knocked out, and a grin on level-up and rare drops).
+- New hair: a real hairline with separate pointed bangs, face-framing locks, cowlicks and swinging tails. Helmets show your bangs under the rim.
+- Outfits: softer shading and readable metal; Wyrmforged raid armour has its own dragon-scale look; expansion blue sets 3–5 each have their own theme (tide, glass and stars, cinder); white tiers T5–T8 now look different from each other; better plate, leather, cloth, belts and capes; hands have fingers.
+- Your hero keeps the same hair style, colours, eye shape and skin. Heroes are a little lighter to draw on phones.
+    - New js/hero_face.js (shared face atlas, 8 expressions, parts.setExpr / parts.expr); hairSway springs; parts.setHandPose; parts.clothPivots; 3-band toon ramp + rim + baked AO; distance-scaled ink; fighter pose data on SUP_POSE. Branch hero-merge (hero-dev + hero-look + hero-face).
+
 ## 2026-12-20 — v0.19.9: Auto-play learns boss mechanics
 
 - **Auto-play dodges.** Auto-hunt, auto-quest and dungeon auto-play see every boss, elite and champion telegraph and step out of it after a short, human-like delay. Melee step out and back in; ranged keep shooting while they move. In testing it avoided about 90-100% of telegraphed hits, took about half the damage per minute, used far fewer potions and did not die.
