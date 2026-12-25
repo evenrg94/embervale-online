@@ -2964,7 +2964,7 @@ export function buildHumanoid(look) {
   const role = hero && look.role && look.weapon == null ? look.role : hero && (style === 'npc' || look.weapon == null) && !SETS[style]?.some((s) => s.color === look.top) && (look.robe != null || look.hat || look.hood || look.apron || look.beard || look.shoulders) ? npcRole(look) : null;
   const tier = role === 'honor' ? 3 : role === 'guard' || role === 'quartermaster' ? (look.beard ? 1 : 2) : armorTier(look, style);
   const promo = !look.monster && style !== 'npc' ? Math.max(0, Math.min(2, look.promo | 0)) : 0, darkWiz = promo === 2 && style === 'mage';
-  const topC = darkWiz ? mix(look.top ?? 0x777777, 0x1a1024, 0.6) : look.top ?? 0x777777, trimC = darkWiz ? 0x9a4aff : look.trim ?? 0xd4a440, pantsC = look.pants ?? 0x4a3a2a, bootC = look.boots ?? 0x3a2a1a;
+  let topC = darkWiz ? mix(look.top ?? 0x777777, 0x1a1024, 0.6) : look.top ?? 0x777777; const trimC = darkWiz ? 0x9a4aff : look.trim ?? 0xd4a440, pantsC = look.pants ?? 0x4a3a2a, bootC = look.boots ?? 0x3a2a1a;
   const seed = look.seed ?? 0;
   const K = new Kit();
   const skinC = look.skin ?? 0xf6d2b0, skin = mat(skinC);
@@ -2989,10 +2989,11 @@ export function buildHumanoid(look) {
   const vet = guardPlate || (role === 'honor' ? { m: 'set', pvp: 3, lv: 5, set: 1, green: true, t: 3 } : null); // the honor quartermaster wears the Vanguard set he sells
   const TOP = vet || gearGrade(look, 'top', tier, npcLike), PANTS = vet || gearGrade(look, 'pants', tier, npcLike), BOOTS = vet || gearGrade(look, 'boots', tier, npcLike), HELM = gearGrade(look, 'helmet', tier, npcLike);
   const gm = !!look.gear, caster = style === 'mage' || style === 'cleric', archer = style === 'archer', fighter = style === 'fighter';
+  if (gm && !fighter && TOP.m === 'plate' && !darkWiz) { const T = TOP.T ?? 4; topC = T >= 8 ? mix(topC, 0x1a1220, 0.55) : T >= 7 ? mix(topC, 0xfff8ec, 0.38) : T >= 6 ? darken(topC, 0.72) : T >= 5 ? mix(topC, 0x2a3a6a, 0.2) : topC; } // white tiers 5..8 read at a glance
   const STEEL = 0xb8c0ca, HIDE = 0x8a5a36, LEATH = 0x6a4428, LINEN = 0xe9dcc2;
   const tierOfSet = (G) => G.m === 'set' ? Math.min(3, G.set + 1) : G.m === 'plate' ? ((G.T ?? 0) >= 7 ? 3 : G.t >= 4 ? 2 : 1) : G.green && G.lv >= 1 ? 1 : 0; // ornament level 0..3
   // white tiers 4..8 each get their own metal: Emberforged dark, blued steel, gunmetal, polished silver, black-gold
-  const steelFor = (G, c) => { const T = G.T ?? G.t; return T >= 8 ? mix(0x2a2228, c, 0.3) : T >= 7 ? mix(0xe4e8ee, c, 0.18) : T >= 6 ? mix(0x5a6270, c, 0.3) : T >= 5 ? mix(0x6a88b0, c, 0.28) : G.t >= 4 ? mix(0x4a3e44, c, 0.42) : mix(STEEL, c, 0.22); };
+  const steelFor = (G, c) => { const T = G.T ?? G.t; return T >= 8 ? mix(0x2a2630, c, 0.04) : T >= 7 ? mix(0xf0f2f6, c, 0.06) : T >= 6 ? mix(0x9a7444, c, 0.1) : T >= 5 ? mix(0x4a6ab0, c, 0.1) : G.t >= 4 ? mix(0x4a3e44, c, 0.42) : mix(STEEL, c, 0.22); };
   const trimFor = (G) => G.lv >= 3 || G.green ? trimC : G.lv >= 1 ? 0xb08850 : 0x5a3a22;
   const rope = mat(0xc8a878), studM = mat(0xc8ccd4, { metal: true, rough: 0.3 });
   const chest = pivot(0, 0, 0); body.add(chest); parts.chest = chest; // upper body twists against the pelvis while walking
@@ -3424,6 +3425,11 @@ export function buildHumanoid(look) {
   robed = robed || (caster && !TOP.legacy && TOP.m !== 'base' && !(TOP.m === 'hide'));
   if (TOP.m === 'plate' && (TOP.T ?? 0) >= 6 && (archer || style === 'cleric')) { const z = archer ? 0.36 : 0.345; A(chest, otGold, C.tor(0.05, 0.012, 5, 16), [0, 1.42, z]); A(chest, gem, C.sph(0.04, 10, 8), [0, 1.42, z], [0, 0, 0], [1, 1, 0.6]); }
   if (TOP.m === 'plate' && (TOP.T ?? 0) >= 8 && beltKind === 'leather') beltKind = 'gold';
+  if (TOP.m === 'plate' && (TOP.T ?? 0) >= 7 && (archer || style === 'mage')) { // T7+: trimmed shoulder mantle (archer: short, left side cut for the bow string)
+    const mm = tmat(clothTex(archer ? mix(topC, 0x2a1a10, 0.35) : darken(topC, 0.7), trimC, 0.3, true, 3), { side: THREE.DoubleSide });
+    A(chest, mm, lathe([[0.15, 1.71], [0.28, 1.65], [0.4, 1.52], [0.44, archer ? 1.46 : 1.4]], 24, archer ? 0.9 : 0, archer ? Math.PI * 2 - 1.5 : Math.PI * 2));
+    A(chest, otGold, C.tor(0.05, 0.014, 5, 14), [archer ? 0.16 : 0, 1.6, 0.25]); A(chest, gem, C.oct(0.03), [archer ? 0.16 : 0, 1.6, 0.27], [0, 0, 0], [1, 1.3, 0.6]);
+  }
   // archer kit: quiver always, scarf from tier 1
   if (archer) {
     const qv = pivot(-0.1, 1.3, -0.3); qv.rotation.z = 0.45; chest.add(qv);
