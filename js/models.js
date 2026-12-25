@@ -3520,7 +3520,7 @@ export function buildHumanoid(look) {
     const fg = pivot(-s * 0.008, hy - 0.036, 0.004), th = pivot(-s * 0.022, hy + 0.004, 0.046); fg.userData.hand = th.userData.hand = true; fore.add(fg, th);
     A(fg, hm, softBox(0.046, 0.082, 0.1, 0.021), [0, -0.036, 0]); // four fingers as one paddle (reads as a hand at play distance) // four fingers as one soft block (reads as a hand at play distance)
     A(th, hm, C.sph(0.036, 7, 6), [0, -0.028, 0], [0, 0, 0], [0.52, 1, 0.56]);
-    if (gloveM) A(fore, gloveM, lathe([[0.058, -0.305], [0.071, -0.268], [0.074, -0.246], [0.064, -0.236]], 12)); // glove cuff
+    if (gloveM) A(fore, gloveM, lathe([[0.056, -0.31], [0.066, -0.282], [0.068, -0.262], [0.058, -0.252]], 12)); // glove cuff
     parts[s < 0 ? 'fingersL' : 'fingersR'] = fg; parts[s < 0 ? 'thumbL' : 'thumbR'] = th; (parts.handPose ||= {})[s < 0 ? 'L' : 'R'] = grip ? 'grip' : 'relax';
     if (gloveM && sleeveKind === 'plate') A(fore, otGold, C.sph(0.03, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), [s * 0.025, hy + 0.0, 0.0], [0, 0, -s * Math.PI / 2], [1.2, 0.6, 1.6]);
     arm.add(fore); chest.add(arm);
