@@ -111,6 +111,14 @@ function roundedBox(w, h, d, r) { // box with bevelled edges via smooth sphere-p
   }
   g.computeVertexNormals(); g.userData.shared = true; rbCache.set(k, g); return g;
 }
+function softBox(w, h, d, r) { // rounded box with welded (smooth) normals: no outline cracks along its face seams
+  return cached(`sb${w},${h},${d},${r}`, () => {
+    const g = roundedBox(w, h, d, r).clone(), p = g.attributes.position, n = g.attributes.normal, acc = new Map(), key = (i) => `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`;
+    for (let i = 0; i < p.count; i++) { const k = key(i), a = acc.get(k) || [0, 0, 0]; a[0] += n.getX(i); a[1] += n.getY(i); a[2] += n.getZ(i); acc.set(k, a); }
+    for (let i = 0; i < p.count; i++) { const a = acc.get(key(i)), l = Math.hypot(a[0], a[1], a[2]) || 1; n.setXYZ(i, a[0] / l, a[1] / l, a[2] / l); }
+    return g;
+  });
+}
 function mesh(geo, material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z);
@@ -134,12 +142,12 @@ const C = {
   box: (w, h, d) => cached(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d)),
   rbox: (w, h, d, r = 0.04) => roundedBox(w, h, d, r),
   cyl: (rt, rb, h, s = 14, open = false) => (s = lp(s, 0.6, 6), 0) || cached(`c${rt},${rb},${h},${s},${open}`, () => new THREE.CylinderGeometry(rt, rb, h, s, 1, open)),
-  sph: (r, w = 16, h = 12, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI) => (w = lp(w, 0.6, 7), h = lp(h, 0.6, 5), 0) || cached(`s${r},${w},${h},${ps},${pl},${ts},${tl}`, () => new THREE.SphereGeometry(r, w, h, ps, pl, ts, tl)),
+  sph: (r, w = 16, h = 12, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI) => (w = lp(w, 0.6, 7), h = lp(h, 0.6, 5), r < 0.045 && (w = Math.min(w, r < 0.025 ? 7 : 10), h = Math.min(h, r < 0.025 ? 5 : 7)), 0) || cached(`s${r},${w},${h},${ps},${pl},${ts},${tl}`, () => new THREE.SphereGeometry(r, w, h, ps, pl, ts, tl)),
   cone: (r, h, s = 12) => (s = lp(s, 0.7, 4), 0) || cached(`k${r},${h},${s}`, () => new THREE.ConeGeometry(r, h, s)),
   ico: (r, d = 0) => cached(`i${r},${d}`, () => new THREE.IcosahedronGeometry(r, d)),
   oct: (r) => cached(`o${r}`, () => new THREE.OctahedronGeometry(r, 0)),
   cap: (r, l, s = 10) => (s = lp(s, 0.6, 6), 0) || cached(`p${r},${l},${s}`, () => new THREE.CapsuleGeometry(r, l, 3, s)),
-  tor: (r, t, rs = 6, ts = 18, arc = Math.PI * 2) => (rs = Math.min(rs, LP ? 4 : rs), ts = lp(ts, 0.6, 8), 0) || cached(`t${r},${t},${rs},${ts},${arc}`, () => new THREE.TorusGeometry(r, t, rs, ts, arc)),
+  tor: (r, t, rs = 6, ts = 18, arc = Math.PI * 2) => (rs = Math.min(rs, LP || t < 0.016 ? 4 : rs), ts = lp(ts, 0.6, 8), 0) || cached(`t${r},${t},${rs},${ts},${arc}`, () => new THREE.TorusGeometry(r, t, rs, ts, arc)),
 };
 // Lathe with v mapped by arc length (so painted hems land where expected). pts: [[radius, y], ...]
 const lathe = (pts, segs = 26, ps = 0, pl = Math.PI * 2) => cached(`L${pts.join(';')}|${segs}|${ps}|${pl}`, () => {
@@ -271,14 +279,14 @@ function matInfo(m) {
   return { m, metal, em, map, emap, mr, key: map ? `T${map.uuid}|${emap ? emap.uuid : ''}|${emHex}|${mr}` : `C${emHex}|${mr}` };
 }
 // ---- hero toon look: 3-band ramp (shadow / mid / lit), rim light, metal kept bright (no black reflections) ----
-const heroRamp = (() => { const d = new Uint8Array([118, 112, 128, 255, 118, 112, 128, 255, 196, 192, 196, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 4, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
+const heroRamp = (() => { const d = new Uint8Array([100, 94, 116, 255, 100, 94, 116, 255, 192, 186, 194, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 4, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
 let armorEnvTex = null;
 function armorEnv() { // studio env for hero armour: bright sky, warm mid ground (the game env reflects near-black below the horizon)
   if (armorEnvTex) return armorEnvTex;
   const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, '#fff8ea'); g.addColorStop(0.3, '#c8d6ee'); g.addColorStop(0.48, '#ffffff'); g.addColorStop(0.55, '#a89480'); g.addColorStop(0.8, '#6a5a4c'); g.addColorStop(1, '#4a3e34');
+  const g = x.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, '#fff6e0'); g.addColorStop(0.35, '#b8c8e8'); g.addColorStop(0.5, '#ffffff'); g.addColorStop(0.56, '#7a6a5c'); g.addColorStop(0.8, '#4a3e34'); g.addColorStop(1, '#3a3028');
   x.fillStyle = g; x.fillRect(0, 0, 256, 128);
-  x.fillStyle = 'rgba(255,255,255,.95)'; x.fillRect(36, 16, 46, 24); x.fillRect(166, 24, 30, 16); x.fillStyle = 'rgba(255,240,210,.6)'; x.fillRect(0, 62, 256, 3);
+  x.fillStyle = 'rgba(255,255,255,.9)'; x.fillRect(40, 18, 40, 22); x.fillRect(170, 26, 26, 14);
   armorEnvTex = new THREE.CanvasTexture(c); armorEnvTex.mapping = THREE.EquirectangularReflectionMapping; armorEnvTex.colorSpace = THREE.SRGBColorSpace;
   return armorEnvTex;
 }
@@ -287,8 +295,8 @@ function heroShade(m, rimK, metal) { // shader patch: view-space rim light (stro
     sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
       vec3 vdir = normalize(vViewPosition); float fr = 1.0 - clamp(dot(normal, vdir), 0.0, 1.0);
       float rim = smoothstep(0.6, 0.78, fr) * ${rimK.toFixed(2)} * (0.45 + 0.55 * clamp(normal.y + 0.35, 0.0, 1.0));
-      outgoingLight += rim * (diffuseColor.rgb * 0.7 + 0.22);
-      ${metal ? 'outgoingLight = max(outgoingLight, diffuseColor.rgb * 0.26);' : ''}
+      outgoingLight += rim * (diffuseColor.rgb * 0.9 + 0.08);
+      ${metal ? 'outgoingLight = max(outgoingLight, diffuseColor.rgb * 0.2);' : ''}
     }
     #include <opaque_fragment>`);
   };
@@ -322,8 +330,8 @@ function buildAtlas(infos) { // infos: unique by key
   const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
   const map = tex(cc, true), emi = ec ? tex(ec, true) : null, mr = mc ? tex(mc, false) : null;
   const toon = new THREE.MeshToonMaterial({ map, vertexColors: true, gradientMap: heroRamp, side: THREE.DoubleSide });
-  const metal = new THREE.MeshStandardMaterial({ map, vertexColors: true, metalness: 1, roughness: 1, envMap: armorEnv(), envMapIntensity: 1.0, side: THREE.DoubleSide });
-  heroShade(toon, 0.34, 0); heroShade(metal, 0.3, 1);
+  const metal = new THREE.MeshStandardMaterial({ map, vertexColors: true, metalness: 1, roughness: 1, envMap: armorEnv(), envMapIntensity: 0.85, side: THREE.DoubleSide });
+  heroShade(toon, 0.36, 0); heroShade(metal, 0.26, 1);
   if (mr) { metal.metalnessMap = mr; metal.roughnessMap = mr; }
   toon.shadowSide = metal.shadowSide = THREE.BackSide; // double-sided shading, but cast like closed solids (no shadow acne)
   if (emi) for (const m of [toon, metal]) { m.emissiveMap = emi; m.emissive = new THREE.Color(0xffffff); m.emissiveIntensity = EMAX; }
@@ -644,8 +652,9 @@ function tmat(tex, opts = {}) { // textured material (toon, or glossy metal)
 }
 function capeGeo(w, h, key = '', t0 = 0, t1 = 1) { // curved, flared cloth panel; [t0,t1] = slice of its length (for the hinged lower half)
   return cached(`cape${w},${h}${key}${t0},${t1}`, () => {
-    const hs = h * (t1 - t0), g = new THREE.PlaneGeometry(w, hs, 8, Math.max(3, Math.round(10 * (t1 - t0)))), p = g.attributes.position;
-    const zf = (x, t) => -Math.cos((x / w) * Math.PI) * 0.1 - t * t * 0.18 + Math.sin(x * 9 + t * 4) * 0.025 * t;
+    const hs = h * (t1 - t0), g = new THREE.PlaneGeometry(w, hs, 10, Math.max(3, Math.round(10 * (t1 - t0)))), p = g.attributes.position;
+    // body curve + pleats that deepen toward the hem (5 soft folds) + a faint wave along the hem
+    const zf = (x, t) => -Math.cos((x / w) * Math.PI) * 0.1 - t * t * 0.18 + Math.sin(x * 9 + t * 4) * 0.025 * t + Math.sin((x / w + 0.5) * Math.PI * 5) * 0.03 * (0.25 + t);
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), t = t0 + (hs / 2 - p.getY(i)) / h; p.setXYZ(i, x * (1 + t * 0.45), -(t - t0) * h, zf(x, t) - zf(0, t0)); }
     g.computeVertexNormals(); return g;
   });
@@ -654,7 +663,7 @@ function capeGeo(w, h, key = '', t0 = 0, t1 = 1) { // curved, flared cloth panel
 function addCape(K, par, m, w, h, key = '') {
   const hinge = 0.42;
   K.add(par, m, capeGeo(w, h, key, 0, hinge), [0, 0, 0], [0, 0, 0], 1, true);
-  const zf = (x, t) => -Math.cos((x / w) * Math.PI) * 0.1 - t * t * 0.18 + Math.sin(x * 9 + t * 4) * 0.025 * t;
+  const zf = (x, t) => -Math.cos((x / w) * Math.PI) * 0.1 - t * t * 0.18 + Math.sin(x * 9 + t * 4) * 0.025 * t + Math.sin((x / w + 0.5) * Math.PI * 5) * 0.03 * (0.25 + t);
   const low = pivot(0, -hinge * h, zf(0, hinge) - zf(0, 0)); par.add(low);
   K.add(low, m, capeGeo(w, h, key, hinge, 1), [0, 0, 0], [0, 0, 0], 1, true);
   return low;
@@ -3035,7 +3044,7 @@ export function buildHumanoid(look) {
   for (const [leg, shin, foot, s] of [[parts.legL, parts.shinL, parts.footL, -1], [parts.legR, parts.shinR, parts.footR, 1]]) {
     // tapered thigh, knee cap, calf
     A(leg, pantsM, lathe([[0.085, -0.43], [0.1, -0.34], [0.12, -0.18], [0.126, -0.04], [0.11, 0.04], [0.07, 0.08]], 16));
-    A(shin, pantsM, C.sph(0.088, 12, 10), [0, 0, 0.005]);
+    A(shin, pantsM, C.sph(0.088, 11, 8), [0, 0, 0.005]);
     A(shin, pantsM, lathe([[0.066, -0.36], [0.078, -0.26], [0.094, -0.1], [0.088, 0.0], [0.07, 0.05]], 14));
     // pants extras
     if (PANTS.m === 'hide') for (const y of [-0.18, -0.27]) A(shin, rope, C.tor(0.088, 0.012, 4, 14), [0, y, 0], [Math.PI / 2 + 0.15 * s, 0, 0]);
@@ -3057,7 +3066,7 @@ export function buildHumanoid(look) {
     A(shin, bootM, lathe([[0.072, -0.39], [0.08, -0.3], [0.094, -0.14], [0.1, cuffY - 0.03], [0.104, cuffY]], 16));
     if (BOOTS.m !== 'base' && !bPlate) A(shin, bootM, lathe([[0.1, cuffY - 0.04], [0.122, cuffY - 0.01], [0.126, cuffY + 0.045], [0.104, cuffY + 0.055]], 16)); // folded cuff
     if (tall) { A(leg, bootM, lathe([[0.102, -0.44], [0.118, -0.34], [0.13, -0.3], [0.124, -0.28]], 16)); A(leg, bGold, C.tor(0.125, 0.012, 4, 16), [0, -0.29, 0], [Math.PI / 2, 0, 0]); }
-    A(foot, bootM, C.sph(0.1, 16, 12), [0, -0.02, 0.07], [0.04, 0, 0], [0.92, 0.55, 1.65]);
+    A(foot, bootM, C.sph(0.1, 13, 9), [0, -0.02, 0.07], [0.04, 0, 0], [0.92, 0.55, 1.65]);
     A(foot, bootM, lathe([[0.062, -0.065], [0.07, -0.03], [0.072, 0.0], [0.066, 0.03]], 12), [0, 0, -0.03]);
     A(foot, soleM, C.cyl(0.1, 0.1, 0.022, 18), [0, -0.064, 0.065], [0, 0, 0], [0.96, 1, 1.72]);
     A(foot, soleM, C.cyl(0.068, 0.07, 0.03, 12), [0, -0.058, -0.045]);
@@ -3225,7 +3234,9 @@ export function buildHumanoid(look) {
       if (archer) A(chest, darkLeather, strandGeo([[-0.2, 1.62, 0.21], [0.0, 1.35, 0.33], [0.22, 1.05, 0.28]], 0.026, 0.026, 0.3, 5, 8));
       if (archer) for (let i = 0; i < 4; i++) A(chest, mat(0xf0e8d8), C.cone(0.014, 0.06, 5), [-0.1 + i * 0.07, 1.48 - i * 0.075, 0.33 - Math.abs(i - 1.5) * 0.01], [Math.PI, 0, 0.6]); // fang trophies on the strap
     } else if (f === 'tide') {
-      if (cl) { mantle(Pc); ringOf(7, Math.PI * 0.6, Math.PI * 1.4, (a, i) => A(chest, F, flameGeo(), [Math.sin(a) * 0.34, 1.82 + (3 - Math.abs(i - 3)) * 0.03, Math.cos(a) * 0.3 - 0.02], [0, a + Math.PI, -Math.sin(a) * 0.5], [1.4, 1.9, 1])); if (style === 'cleric') stole(0x2a6a7a, 0xd8b060, 2); }
+      if (cl) { mantle(Pc); ringOf(5, Math.PI * 0.62, Math.PI * 1.38, (a, i) => A(chest, Ac, flameGeo(), [Math.sin(a) * 0.34, 1.9 + (2 - Math.abs(i - 2)) * 0.05, Math.cos(a) * 0.3 - 0.02], [0, a + Math.PI, -Math.sin(a) * 0.5], [1.7, 2.2, 1])); // wave-crest collar
+        if (style === 'cleric') { stole(0x2a6a7a, 0xd8b060, 2); const bl = pivot(0.28, 1.0, 0.15); bl.rotation.z = 0.12; bl.scale.setScalar(1.6); body.add(bl); A(bl, Ac, C.cyl(0.007, 0.007, 0.1, 4), [0, -0.05, 0]); A(bl, Ac, lathe([[0.012, -0.1], [0.04, -0.13], [0.05, -0.2], [0.064, -0.23]], 10)); A(bl, Gl, C.sph(0.02, 7, 5), [0, -0.235, 0]); } // tide bell at the hip
+        else { const halo = pivot(0, 2.05, -0.44); chest.add(halo); parts.halo = halo; halo.scale.setScalar(1.4); A(halo, Gl, C.tor(0.32, 0.012, 4, 32), [0, 0, 0], [0, 0, 0], 1, true); ringOf(6, 0, Math.PI * 5 / 3, (a) => A(halo, Gl, C.sph(0.03, 7, 5), [Math.cos(a) * 0.32, Math.sin(a) * 0.32, 0.02], [0, 0, a], [1, 1.6, 1], true)); } } // abyssal water ring
       else A(chest, P, lathe([[0.19, 1.6], [0.27, 1.62], [0.28, 1.71], [0.19, 1.75]], 20));
       A(chest, Ac, C.cyl(0.08, 0.08, 0.024, 16), [0, 1.4, Z + 0.025], [Math.PI / 2, 0, 0]); A(chest, Gl, C.sph(0.05, 10, 8), [0, 1.4, Z + 0.04], [0, 0, 0], [1, 1, 0.45]);
       for (let i = 0; i < 4; i++) A(chest, Ac, C.cone(0.012, 0.05, 4), [Math.sin(i * 1.571) * 0.1, 1.4 + Math.cos(i * 1.571) * 0.1, Z + 0.03], [0, 0, -i * 1.571], [1, 1, 0.5]); // compass points
@@ -3233,9 +3244,9 @@ export function buildHumanoid(look) {
     } else if (f === 'glass') {
       if (cl) mantle(Pc); A(chest, Ac, lathe([[0.17, 1.62], [0.23, 1.65], [0.26, 1.74], [0.2, 1.77]], 22));
       A(chest, Gl, C.oct(0.07), [0, 1.4, Z + 0.045], [0, 0, Math.PI / 4], [1, 1, 0.45]); for (let i = 0; i < 4; i++) A(chest, Ac, C.cone(0.014, 0.08, 4), [Math.sin(i * 1.571 + 0.785) * 0.1, 1.4 + Math.cos(i * 1.571 + 0.785) * 0.1, Z + 0.035], [0, 0, -(i * 1.571 + 0.785)], [1, 1, 0.5]);
-      if (fighter) ringOf(6, Math.PI * 0.6, Math.PI * 1.4, (a, i) => shard(A, chest, Gl, [Math.sin(a) * 0.3, 1.78 + (i % 2) * 0.05, Math.cos(a) * 0.26], 0.16 + (i % 2) * 0.06, [Math.cos(a) * -0.4, 0, Math.sin(a) * 0.4], 0.035));
+      if (fighter) ringOf(6, Math.PI * 0.6, Math.PI * 1.4, (a, i) => shard(A, chest, Gl, [Math.sin(a) * 0.32, 1.82 + (i % 2) * 0.06, Math.cos(a) * 0.28], 0.24 + (i % 2) * 0.1, [Math.cos(a) * -0.45, 0, Math.sin(a) * 0.45], 0.045));
       if (style === 'mage') { const ob = pivot(0, 1.25, 0); chest.add(ob); parts.orbit = ob; A(ob, Ac, C.tor(0.58, 0.008, 4, 40), [0, 0, 0], [Math.PI / 2 - 0.25, 0, 0.15], 1, true); for (let i = 0; i < 3; i++) { const a = i * 2.09; A(ob, i ? Gl : Ac, C.ico(0.045 + i * 0.012, 1), [Math.cos(a) * 0.58, Math.sin(a) * 0.14, Math.sin(a) * 0.56], [0, 0, 0], 1, true); } }
-      if (style === 'cleric' && !parts.halo) { const halo = pivot(0, 2.02, -0.42); chest.add(halo); parts.halo = halo; halo.scale.setScalar(1.35); A(halo, Ac, C.tor(0.3, 0.01, 4, 32), [0, 0, 0], [0, 0, 0], 1, true); ringOf(8, 0, Math.PI * 1.75, (a, i) => A(halo, Gl, C.oct(i % 2 ? 0.025 : 0.04), [Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0], [0, 0, a], [1, 1.6, 0.5], true)); }
+      if (style === 'cleric' && !parts.halo) { const halo = pivot(0, 2.14, -0.42); chest.add(halo); parts.halo = halo; halo.scale.setScalar(1.5); A(halo, Ac, C.tor(0.3, 0.01, 4, 32), [0, 0, 0], [0, 0, 0], 1, true); ringOf(8, 0, Math.PI * 1.75, (a, i) => A(halo, Gl, C.oct(i % 2 ? 0.025 : 0.04), [Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0], [0, 0, a], [1, 1.6, 0.5], true)); }
       if (archer) { const sc = mat(TH.ribbon); A(chest, sc, C.tor(0.15, 0.07, 8, 20), [0, 1.68, 0.01], [Math.PI / 2 + 0.15, 0, 0], [1.05, 1.1, 0.8]); const sp = pivot(0.06, 1.66, -0.15); chest.add(sp); parts.scarf = sp; A(sp, sc, strandGeo([[0, 0, 0], [0.04, -0.1, -0.08], [0.1, -0.32, -0.14], [0.14, -0.58, -0.12]], 0.06, 0.035, 0.3, 6, 8)); A(body, Gl, C.cap(0.022, 0.06, 6), [0.26, 0.93, 0.12], [0, 0, 0.2]); }
     } else if (f === 'cinder') {
       if (cl) { mantle(Pc); ringOf(7, Math.PI * 0.55, Math.PI * 1.45, (a, i) => A(chest, Gl, strandGeo([[0, 0, 0], [Math.sin(a) * 0.05, 0.1, Math.cos(a) * 0.04], [0, 0.2 + (i % 2) * 0.08, 0], [Math.sin(a) * -0.02, 0.3 + (i % 2) * 0.1, 0.02]], 0.06, 0.008, 0.45, 5, 7), [Math.sin(a) * 0.4, 1.7, Math.cos(a) * 0.36 - 0.04], [0, 0, -Math.sin(a) * 0.4], [1.5, 2.0, 1.5], true)); }
@@ -3262,7 +3273,7 @@ export function buildHumanoid(look) {
   // ---- blue set: per-set shoulder silhouettes (ride the arm pivots) ----
   const themeShoulder = (arm, s) => {
     const { P, A: Ac, G: Gl, F } = TM, n = TH.name;
-    const dome = (m, r, sc = [1.12, 0.78, 1.05], y = 0.04) => A(arm, m, C.sph(r, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), [s * 0.04, y, 0], [0, 0, -s * 0.38], sc);
+    const dome = (m, r, sc = [1.12, 0.78, 1.05], y = 0.04) => A(arm, m, C.sph(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), [s * 0.04, y, 0], [0, 0, -s * 0.38], sc);
     if (TH.pvp) { const L = TH.pvp, PP = PVP_PAL[L];
       if (L === 1) { if (s < 0) { dome(P, 0.18); A(arm, mat(0xc8a878), C.tor(0.12, 0.012, 4, 14), [s * 0.05, -0.04, 0], [Math.PI / 2, 0, 0]); } return; }
       const steel = Ac;
@@ -3312,9 +3323,11 @@ export function buildHumanoid(look) {
     const bm = kind === 'rope' ? rope : kind === 'gold' ? otGold : darkLeather;
     A(body, bm, lathe([[r, 1.0], [r + 0.014, 1.02], [r + 0.014, 1.05], [r, 1.07]], 26), [0, 0, 0], [0, 0, 0], [1, 1, 0.9]);
     if (kind === 'rope') { A(body, rope, strandGeo([[0, 0, 0], [0.02, -0.08, 0.02], [0.01, -0.18, 0.0]], 0.014, 0.01, 1, 5, 5), [0.1, 1.02, r * 0.9 - 0.01]); A(body, rope, C.sph(0.025, 8, 6), [0.1, 1.03, r * 0.9]); }
-    else { A(body, kind === 'gold' ? gem : gold, plaque(0.11, 0.085, 0.018), [0, 1.035, r * 0.9 + 0.008]); if (kind !== 'gold') A(body, darkLeather, plaque(0.05, 0.035, 0.02), [0, 1.035, r * 0.9 + 0.012]); }
+    else { A(body, kind === 'gold' ? gem : gold, plaque(0.11, 0.085, 0.018), [0, 1.035, r * 0.9 + 0.008]); if (kind !== 'gold') A(body, darkLeather, plaque(0.05, 0.035, 0.02), [0, 1.035, r * 0.9 + 0.012]);
+      if (kind !== 'gold') A(body, bm, strandGeo([[0, 0, 0], [0.012, -0.035, 0.008], [0.016, -0.085, 0.002]], 0.017, 0.015, 0.3, 4, 4), [0.075, 1.03, r * 0.9 + 0.012]); // belt tongue
+      for (const a of [-1.05, 1.05, 2.3, -2.3]) A(body, kind === 'gold' ? otGold : studM, C.sph(0.012, 6, 4), [Math.sin(a) * (r + 0.016), 1.035, Math.cos(a) * (r + 0.016) * 0.9]); } // rivets
   };
-  const pouch = (x, z, ry, m = leather) => { A(body, m, C.sph(0.07, 12, 10), [x, 0.95, z], [0, ry, 0], [1, 1.05, 0.65]); A(body, m, C.sph(0.072, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), [x, 0.97, z], [0, ry, 0], [1.05, 0.6, 0.72]); A(body, gold, C.sph(0.013, 6, 5), [x + Math.sin(ry) * 0.05, 0.96, z + Math.cos(ry) * 0.05]); };
+  const pouch = (x, z, ry, m = leather) => { A(body, m, C.sph(0.07, 10, 8), [x, 0.95, z], [0, ry, 0], [1, 1.05, 0.65]); A(body, m, C.sph(0.072, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), [x, 0.97, z], [0, ry, 0], [1.05, 0.6, 0.72]); A(body, gold, C.sph(0.013, 6, 5), [x + Math.sin(ry) * 0.05, 0.96, z + Math.cos(ry) * 0.05]); };
   const tabard = (m, len = 0.5, back = false) => { A(body, m, panel(0.31, 1.0 - len, 0.29 * build, 1.0, 0, 0.75, 8)); if (back) A(body, m, panel(0.31, 1.0 - len * 0.85, 0.29 * build, 1.0, Math.PI, 0.75, 8)); };
   const furCollar = () => { for (let i = 0; i < 11; i++) { const a = (i / 11) * Math.PI * 2; A(chest, mat(0xd8c4a0), strandGeo([[0, 0, 0], [Math.sin(a) * 0.05, 0.03, Math.cos(a) * 0.04], [Math.sin(a) * 0.1, -0.04, Math.cos(a) * 0.08]], 0.055, 0.012, 0.6, 5, 5), [Math.sin(a) * 0.15, 1.66, Math.cos(a) * 0.12], [0, 0, 0], 1, 'thin'); } };
   const robeSkirt = (m, len, open) => { // caster skirt; len: bottom height
@@ -3469,7 +3482,7 @@ export function buildHumanoid(look) {
   if (TH) for (const [arm, s] of [[parts.pauL, -1], [parts.pauR, 1]]) themeShoulder(arm, s);
   else if (fullPlate) for (const [arm, s] of [[parts.pauL, -1], [parts.pauR, 1]]) {
     const n = ot >= 2 ? 3 : 2;
-    for (let i = 0; i < n; i++) A(arm, tPlate, C.sph(0.22 - i * 0.025, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), [s * (0.04 + i * 0.015), 0.04 - i * 0.085, 0], [0, 0, -s * (0.35 + i * 0.15)], [1.12, 0.78, 1.05]);
+    for (let i = 0; i < n; i++) A(arm, tPlate, C.sph(0.22 - i * 0.025, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), [s * (0.04 + i * 0.015), 0.04 - i * 0.085, 0], [0, 0, -s * (0.35 + i * 0.15)], [1.12, 0.78, 1.05]);
     A(arm, otGold, C.tor(0.215, 0.018, 5, 22), [s * 0.045, 0.03, 0], [Math.PI / 2, -s * 0.35, 0], [1.12, 1.05, 1]);
     if (ot >= 1) A(arm, otGold, C.sph(0.04, 8, 6), [s * 0.12, 0.17, 0.0]);
     if (ot >= 2) A(arm, otGold, C.cone(0.045, 0.18 + ot * 0.03, 8), [s * 0.11, 0.24, 0], [0, 0, -s * 0.45]);
@@ -3481,7 +3494,7 @@ export function buildHumanoid(look) {
   const upperArm = lathe([[0.068, -0.31], [0.076, -0.24], [0.088, -0.1], [0.088, 0.0], [0.07, 0.06]], 14), foreArm = lathe([[0.05, -0.3], [0.056, -0.25], [0.072, -0.11], [0.07, 0.0], [0.06, 0.04]], 14);
   for (const [arm, fore, s] of [[parts.armL, parts.foreL, -1], [parts.armR, parts.foreR, 1]]) {
     const upM = sleeveKind === 'none' ? skin : sleeveM;
-    A(arm, upM, upperArm); A(arm, upM, C.sph(0.088, 12, 10), [0, 0, 0]);
+    A(arm, upM, upperArm); A(arm, upM, C.sph(0.088, 11, 8), [0, 0, 0]);
     A(arm, sleeveKind === 'none' || sleeveKind === 'short' ? skin : upM, C.sph(0.068, 10, 8), [0, -0.31, 0]); // elbow
     if (sleeveKind === 'short') A(arm, sleeveM, lathe([[0.084, -0.2], [0.094, -0.14], [0.095, 0.02], [0.08, 0.07]], 14));
     A(fore, forearmSkin ? skin : sleeveM, foreArm);
@@ -3497,11 +3510,10 @@ export function buildHumanoid(look) {
     // hand: palm + fused fingers (mitten) on a knuckle pivot + thumb pivot, so parts.setHandPose can curl them (grip / fist / open)
     const twoH = look.weapon === 'sword' && (look.wtype === 'greatsword' || look.wtype === 'greataxe') || look.wtype === 'crossbow';
     const hm = gloveM || skin, hy = -0.335, grip = s > 0 && !!look.weapon && look.weapon !== 'bow' || (s < 0 && (look.weapon === 'bow' || twoH));
-    A(fore, hm, C.sph(0.062, 12, 9), [0, hy + 0.004, 0.0], [0, 0, 0], [0.62, 1.0, 0.95]);
-    const fg = pivot(-s * 0.006, hy - 0.04, 0.0), th = pivot(-s * 0.024, hy - 0.002, 0.04); fg.userData.hand = th.userData.hand = true; fore.add(fg, th);
-    A(fg, hm, C.cap(0.03, 0.026, 8), [0, -0.036, 0], [0, 0, 0], [0.72, 1, 1.72]); // four fingers as one soft block (reads as a hand at play distance)
-    A(fg, hm, C.sph(0.022, 8, 6), [s * 0.002, -0.004, 0.0], [0, 0, 0], [1, 0.8, 2.5]); // knuckle ridge
-    A(th, hm, C.cap(0.017, 0.03, 6), [0, -0.026, 0], [0, 0, 0], [0.9, 1, 1]);
+    A(fore, hm, softBox(0.07, 0.085, 0.104, 0.03), [-s * 0.004, hy + 0.0, 0.004]); // palm: soft block
+    const fg = pivot(-s * 0.008, hy - 0.036, 0.004), th = pivot(-s * 0.022, hy + 0.004, 0.046); fg.userData.hand = th.userData.hand = true; fore.add(fg, th);
+    A(fg, hm, softBox(0.046, 0.082, 0.1, 0.021), [0, -0.036, 0]); // four fingers as one paddle (reads as a hand at play distance) // four fingers as one soft block (reads as a hand at play distance)
+    A(th, hm, C.sph(0.036, 7, 6), [0, -0.028, 0], [0, 0, 0], [0.52, 1, 0.56]);
     if (gloveM) A(fore, gloveM, lathe([[0.058, -0.305], [0.071, -0.268], [0.074, -0.246], [0.064, -0.236]], 12)); // glove cuff
     parts[s < 0 ? 'fingersL' : 'fingersR'] = fg; parts[s < 0 ? 'thumbL' : 'thumbR'] = th; (parts.handPose ||= {})[s < 0 ? 'L' : 'R'] = grip ? 'grip' : 'relax';
     if (gloveM && sleeveKind === 'plate') A(fore, otGold, C.sph(0.03, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), [s * 0.025, hy + 0.0, 0.0], [0, 0, -s * Math.PI / 2], [1.2, 0.6, 1.6]);
@@ -3704,6 +3716,7 @@ export function buildHumanoid(look) {
       const rg = pivot(0, 0.12, 0); body.add(rg); parts.promoRing = rg; A(rg, gm, C.tor(0.55, 0.012, 4, 40), [0, 0, 0], [Math.PI / 2, 0, 0], 1, true);
     }
   }
+  parts.clothPivots = [parts.cape, parts.capeLow, parts.scarf, parts.ribbon, parts.banner].filter(Boolean); // sway candidates for the animator
   let detail;
   if (!look.monster) { // smooth joints: vertices near hips / knees / ankles / elbows blend into the neighbouring bone, and
     // skirts, tassets, tabards and robes below the belt follow the nearest thigh, so no seam or gap opens while moving
