@@ -3,6 +3,7 @@
 // geared hero stays at a few dozen draw calls. All canvas textures and source geometries are cached by key.
 import * as THREE from 'three';
 import { SETS } from './data.js';
+import { FACE, faceAtlas, faceMaterial, initFace, faceUpdate } from './hero_face.js';
 
 // Cel-shaded (anime) materials. Metal stays glossy PBR. opts: {emissive, ei, opacity, metal, rough, flat, std}
 const toonRamp = (() => { const d = new Uint8Array([90, 90, 90, 255, 170, 170, 170, 255, 235, 235, 235, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 4, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
@@ -152,9 +153,9 @@ const lathe = (pts, segs = 26, ps = 0, pl = Math.PI * 2) => cached(`L${pts.join(
 });
 // Tapered, flattened tube swept along a curve: hair locks, scarves, bow limbs, horns.
 // pts: control points [[x,y,z]...] (Catmull-Rom). flat <1 squashes along the curve normal (lies flat on the head).
-function strandGeo(pts, r0, r1, flat = 0.6, radial = 7, segs = 8, twist = 0) {
+function strandGeo(pts, r0, r1, flat = 0.6, radial = 7, segs = 8, twist = 0, vA = 1, vB = 0.2) { // [vA, vB] = texture v range root -> tip (split hair locks continue the texture)
   radial = lp(radial, 0.75, 4); segs = lp(segs, 0.7, 3);
-  return cached(`S${pts.join(';')}|${r0}|${r1}|${flat}|${radial}|${segs}|${twist}`, () => {
+  return cached(`S${pts.join(';')}|${r0}|${r1}|${flat}|${radial}|${segs}|${twist}${vA !== 1 || vB !== 0.2 ? `|${vA},${vB}` : ''}`, () => {
     const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
     const fr = curve.computeFrenetFrames(segs, false);
     const pos = [], nor = [], uvs = [], idx = [], P = new THREE.Vector3(), N = new THREE.Vector3(), V = new THREE.Vector3();
@@ -166,7 +167,7 @@ function strandGeo(pts, r0, r1, flat = 0.6, radial = 7, segs = 8, twist = 0) {
         N.copy(fr.normals[i]).multiplyScalar(ca * flat).addScaledVector(fr.binormals[i], sa);
         V.copy(P).addScaledVector(N, r); pos.push(V.x, V.y, V.z);
         N.copy(fr.normals[i]).multiplyScalar(ca / Math.max(flat, 0.2)).addScaledVector(fr.binormals[i], sa).normalize(); nor.push(N.x, N.y, N.z);
-        uvs.push(j / radial, 1 - t * 0.8);
+        uvs.push(j / radial, vA + (vB - vA) * t);
       }
     }
     for (let i = 0; i < segs; i++) for (let j = 0; j < radial; j++) { const a = i * (radial + 1) + j, b = a + radial + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
@@ -488,22 +489,30 @@ function crestTex(base, trim, crest, tier = 1) {
     const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(0,0,0,.25)'); g.addColorStop(0.5, 'rgba(255,255,255,.08)'); g.addColorStop(1, 'rgba(0,0,0,.25)'); x.fillStyle = g; x.fillRect(0, 0, w, h);
   });
 }
-// Hair: dark roots, glossy "angel ring" highlight band, fine strand lines
-function hairTex(base) { // strand locks: u = around the lock, v = root (top) -> tip. No cross bands: sheen runs along the lock.
-  return paint(`hair2${base}`, 64, 128, (x, w, h) => {
-    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(base, 0.92)); g.addColorStop(0.5, css(base, 1.04)); g.addColorStop(1, css(base, 0.9)); x.fillStyle = g; x.fillRect(0, 0, w, h);
-    const sh = x.createLinearGradient(0, 0, w, 0); sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.2, 'rgba(255,255,255,0.22)'); sh.addColorStop(0.35, 'rgba(255,255,255,0)'); sh.addColorStop(0.6, 'rgba(0,0,0,0.12)'); sh.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = sh; x.fillRect(0, 0, w, h);
+// Hair: root -> tip colour gradient, a crisp toon highlight band (lines up into a broken "angel ring" across the locks), fine strands
+function hairTex(base) { // strand locks: u = around the lock, v = root (canvas top) -> tip (0.8 h)
+  return paint(`hair3${base}`, 64, 128, (x, w, h) => {
+    const dk = lum(base) < 0.08, g = x.createLinearGradient(0, 0, 0, h * 0.8);
+    g.addColorStop(0, css(base, dk ? 0.9 : 0.78)); g.addColorStop(0.35, css(base, 1.0)); g.addColorStop(1, css(lighten(base, dk ? 0.1 : 0.16), 1.04)); x.fillStyle = g; x.fillRect(0, 0, w, h);
     const r = rng(base % 997 + 1);
-    for (let i = 0; i < 16; i++) { x.strokeStyle = r() < 0.5 ? rgba(base, 0.22, 0.6) : rgba(base, 0.2, 1.35); x.lineWidth = 1; const sx = r() * w; x.beginPath(); x.moveTo(sx, 0); x.lineTo(sx, h); x.stroke(); }
+    for (let i = 0; i < 18; i++) { x.strokeStyle = r() < 0.55 ? rgba(base, 0.28, 0.55) : rgba(lighten(base, 0.3), 0.22); x.lineWidth = 1 + (i % 3 === 0); const sx = r() * w; x.beginPath(); x.moveTo(sx, r() * h * 0.2); x.lineTo(sx + (r() - 0.5) * 3, h); x.stroke(); }
+    // toon highlight band: hard-edged, jagged lower edge (strand tips), around the whole lock
+    const hl = rgba(lighten(base, dk ? 0.4 : 0.55), dk ? 0.5 : 0.5), y0 = h * 0.17;
+    x.fillStyle = hl; x.beginPath(); x.moveTo(0, y0);
+    for (let i = 0; i <= 8; i++) { const xx = i / 8 * w; x.lineTo(xx, y0 + (i % 2 ? 3 : 0)); }
+    for (let i = 16; i >= 0; i--) { const xx = i / 16 * w; x.lineTo(xx, y0 + h * (0.05 + (i % 2 ? 0.05 : 0.015) + ((i * 7) % 5) * 0.01)); }
+    x.closePath(); x.fill();
+    x.fillStyle = 'rgba(255,255,255,0.35)'; for (let i = 0; i < 4; i++) x.fillRect((i * 0.25 + 0.06) * w, y0 + 2, 2, h * 0.06);
   });
 }
-function hairCapTex(base) { // scalp cap: crown at the top of the canvas, meridian strands, a soft broken "angel ring"
-  return paint(`hcap${base}`, 128, 128, (x, w, h) => {
-    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(base, 1.06)); g.addColorStop(1, css(base, 0.78)); x.fillStyle = g; x.fillRect(0, 0, w, h);
+function hairCapTex(base) { // scalp cap: crown at the top of the canvas (v = 1 - theta / 1.9), meridian strands, a crisp broken angel ring
+  return paint(`hcap3${base}`, 128, 128, (x, w, h) => {
+    const dk = lum(base) < 0.08, g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(base, 1.02)); g.addColorStop(0.5, css(base, 0.95)); g.addColorStop(1, css(base, dk ? 0.85 : 0.74)); x.fillStyle = g; x.fillRect(0, 0, w, h);
     const r = rng(base % 991 + 9);
-    for (let i = 0; i < 40; i++) { x.strokeStyle = r() < 0.5 ? rgba(base, 0.3, 0.62) : rgba(base, 0.25, 1.35); x.lineWidth = 1 + r(); const sx = r() * w; x.beginPath(); x.moveTo(sx, 0); x.lineTo(sx + (r() - 0.5) * 6, h); x.stroke(); }
-    for (let i = 0; i < 10; i++) { const cx = (i + 0.5) * w / 10, cy = h * (0.42 + (i % 2) * 0.05); const rg = x.createRadialGradient(cx, cy, 0, cx, cy, 9); rg.addColorStop(0, 'rgba(255,255,255,0.3)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = rg; x.beginPath(); x.ellipse(cx, cy, 7, 5, 0, 0, 7); x.fill(); }
+    for (let i = 0; i < 46; i++) { x.strokeStyle = r() < 0.5 ? rgba(base, 0.3, 0.58) : rgba(lighten(base, 0.3), 0.22); x.lineWidth = 1 + r(); const sx = r() * w; x.beginPath(); x.moveTo(sx, 0); x.lineTo(sx + (r() - 0.5) * 6, h); x.stroke(); }
+    const hl = rgba(lighten(base, dk ? 0.42 : 0.6), dk ? 0.55 : 0.62), cy = h * 0.4;
+    for (let i = 0; i < 12; i++) { const cx = (i + 0.5) * w / 12, hw = w / 12 * 0.42, y = cy + (i % 2) * 3, hh = 6 + (i % 3) * 2;
+      x.fillStyle = hl; x.beginPath(); x.moveTo(cx - hw, y); x.lineTo(cx + hw, y); x.lineTo(cx + hw * 0.6, y + hh); x.lineTo(cx, y + hh + 4); x.lineTo(cx - hw * 0.6, y + hh * 0.8); x.closePath(); x.fill(); }
   });
 }
 // Priest's stole: two wide faces at u=0 and u=0.5, gold edges, repeating holy motif along v
@@ -527,74 +536,7 @@ function shieldTex(base, trim, tier) {
     if (tier >= 3) { x.strokeStyle = css(trim, 1.2); x.lineWidth = 3; for (const s of [-1, 1]) { x.beginPath(); x.moveTo(w / 2 + s * 14, h * 0.2); x.bezierCurveTo(w / 2 + s * 50, h * 0.1, w / 2 + s * 46, h * 0.4, w / 2 + s * 20, h * 0.36); x.stroke(); x.beginPath(); x.moveTo(w / 2 + s * 14, h * 0.75); x.bezierCurveTo(w / 2 + s * 44, h * 0.82, w / 2 + s * 40, h * 0.55, w / 2 + s * 18, h * 0.6); x.stroke(); } }
   });
 }
-// Anime face decal: big glossy eyes, brows, mouth, blush. Atlas rows (top->bottom): open, closed (blink), angry (attacking), hurt (> <).
-const FACE = { W: 384, H: 288, L: 1.9, th0: 0.27 * Math.PI };
-FACE.k = FACE.W / FACE.L; FACE.thL = FACE.H / FACE.k;
-function faceTex(iris, brow, eye, mouth, fem = true, dark = false, warpaint = 0) {
-  return paint(`face${iris}${brow}${eye}${mouth}${fem}${dark}${warpaint}`, FACE.W, FACE.H * 4, (x, W) => {
-    const k = FACE.k, fx = (a) => W / 2 + a * k, fy = (th) => (th - FACE.th0) * k;
-    const sharp = eye === 'sharp', soft = eye === 'soft', cat = eye === 'cat';
-    for (let half = 0; half < 4; half++) {
-      const angry = half === 2, hurt = half === 3;
-      x.save(); x.translate(0, half * FACE.H);
-      // blush with hatch marks
-      for (const s of [-1, 1]) {
-        const bx = fx(s * 0.43), by = fy(1.97);
-        const rg = x.createRadialGradient(bx, by, 0, bx, by, 34); rg.addColorStop(0, dark ? 'rgba(255,80,105,0.7)' : 'rgba(255,120,130,0.55)'); rg.addColorStop(1, 'rgba(255,100,120,0)');
-        x.fillStyle = rg; x.beginPath(); x.ellipse(bx, by, 36, 18, 0, 0, 7); x.fill();
-        x.strokeStyle = dark ? 'rgba(255,190,200,0.75)' : 'rgba(230,80,90,0.55)'; x.lineWidth = 2; for (let i = -1; i <= 1; i++) { x.beginPath(); x.moveTo(bx + i * 9 + 4, by - 6); x.lineTo(bx + i * 9 - 3, by + 6); x.stroke(); }
-      }
-      if (warpaint) for (const s of [-1, 1]) { x.fillStyle = warpaint === 2 ? 'rgba(120,60,200,0.85)' : 'rgba(200,30,30,0.85)'; for (let k = 0; k < 2; k++) { const bx = fx(s * (0.32 + k * 0.1)), by = fy(1.86); x.beginPath(); x.moveTo(bx - 4, by - 12); x.lineTo(bx + 4, by - 12); x.lineTo(bx + 1, by + 22); x.closePath(); x.fill(); } }
-      // nose: tiny shade
-      x.fillStyle = dark ? 'rgba(40,15,10,0.45)' : 'rgba(190,110,90,0.55)'; x.beginPath(); x.ellipse(fx(0.01), fy(1.86), 3, 4, 0, 0, 7); x.fill();
-      // mouth
-      const mx = fx(0), my = fy(2.1);
-      x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = dark ? '#2a0a0a' : '#5a2020'; x.lineWidth = 3.5;
-      if (angry) { x.fillStyle = '#7a2222'; x.beginPath(); x.moveTo(mx - 17, my - 3); x.lineTo(mx + 17, my - 3); x.quadraticCurveTo(mx + 12, my + 18, mx, my + 18); x.quadraticCurveTo(mx - 12, my + 18, mx - 17, my - 3); x.fill(); x.stroke(); x.fillStyle = '#fff'; x.fillRect(mx - 13, my - 2, 26, 5); }
-      else if (hurt) { x.beginPath(); x.moveTo(mx - 16, my + 4); for (let i = 1; i <= 4; i++) x.quadraticCurveTo(mx - 16 + i * 8 - 4, my + (i % 2 ? -4 : 8), mx - 16 + i * 8, my + 3); x.stroke(); }
-      else if (mouth === 'open') { x.fillStyle = '#7a2222'; x.beginPath(); x.moveTo(mx - 15, my - 4); x.quadraticCurveTo(mx, my - 1, mx + 15, my - 4); x.quadraticCurveTo(mx + 10, my + 16, mx, my + 16); x.quadraticCurveTo(mx - 10, my + 16, mx - 15, my - 4); x.fill(); x.stroke(); x.fillStyle = '#e86a6a'; x.beginPath(); x.ellipse(mx, my + 10, 8, 5, 0, 0, 7); x.fill(); }
-      else if (mouth === 'cat') { x.beginPath(); x.moveTo(mx - 14, my - 2); x.quadraticCurveTo(mx - 7, my + 8, mx, my); x.quadraticCurveTo(mx + 7, my + 8, mx + 14, my - 2); x.stroke(); }
-      else if (mouth === 'flat') { x.beginPath(); x.moveTo(mx - 10, my + 2); x.quadraticCurveTo(mx, my, mx + 12, my - 1); x.stroke(); }
-      else if (mouth === 'o') { x.fillStyle = '#7a2222'; x.beginPath(); x.ellipse(mx, my + 2, 6, 7, 0, 0, 7); x.fill(); x.stroke(); }
-      else { x.beginPath(); x.moveTo(mx - 13, my - 3); x.quadraticCurveTo(mx, my + 9, mx + 13, my - 3); x.stroke(); }
-      // brows
-      x.strokeStyle = css(brow, dark ? 0.55 : 0.8); x.lineWidth = fem ? 4.5 : 7;
-      for (const s of [-1, 1]) { const bx = fx(s * 0.37), by = fy(1.2); x.beginPath(); if (angry) { x.moveTo(bx - s * 28, by + 16); x.lineTo(bx + s * 30, by - 8); } else if (hurt) { x.moveTo(bx - s * 28, by - 10); x.quadraticCurveTo(bx, by - 4, bx + s * 30, by + 6); } else if (sharp) { x.moveTo(bx - s * 26, by + 6); x.quadraticCurveTo(bx, by - 2, bx + s * 30, by - 6); } else if (soft) { x.moveTo(bx - s * 26, by - 2); x.quadraticCurveTo(bx, by - 8, bx + s * 30, by + 4); } else { x.moveTo(bx - s * 26, by + 2); x.quadraticCurveTo(bx, by - 8, bx + s * 30, by); } x.stroke(); }
-      for (const s of [-1, 1]) { // eyes (s=-1 viewer-left)
-        const cx = fx(s * 0.36), cy = fy(1.61) + (fem ? 0 : 5) + (angry ? 6 : 0), hw = fem ? 38 : 36, hh = (sharp ? 46 : 54) * (fem ? 1 : 0.84) * (angry ? 0.72 : 1);
-        if (hurt) { x.strokeStyle = '#1e1014'; x.lineWidth = 7; x.beginPath(); x.moveTo(cx + s * hw * 0.6, cy - 22); x.lineTo(cx - s * hw * 0.55, cy); x.lineTo(cx + s * hw * 0.6, cy + 22); x.stroke(); continue; }
-        const inner = [cx - s * hw * 0.92, cy + (sharp ? 4 : 10) + (angry ? 6 : 0)], outer = [cx + s * hw, cy + (soft ? 16 : sharp ? -14 : cat ? -10 : 2)];
-        if (half === 1) { // closed: content arc with lashes
-          x.strokeStyle = '#1e1014'; x.lineWidth = 6; x.beginPath(); x.moveTo(inner[0], cy + 14); x.quadraticCurveTo(cx, cy + 30, outer[0], cy + 10); x.stroke();
-          x.lineWidth = 3; x.beginPath(); x.moveTo(outer[0], cy + 10); x.lineTo(outer[0] + s * 9, cy + 4); x.stroke();
-          continue;
-        }
-        const top = cy - hh, bot = cy + hh * 0.82;
-        const shape = () => { x.beginPath(); x.moveTo(...inner); x.bezierCurveTo(inner[0], top + (sharp ? 18 : 4), outer[0] - s * 10, top + (sharp ? 6 : 0), ...outer); x.bezierCurveTo(outer[0], bot - 6, inner[0] + s * 8, bot + 2, ...inner); x.closePath(); };
-        x.save(); shape(); x.clip();
-        x.fillStyle = '#fbfbff'; x.fillRect(cx - 60, top - 10, 120, hh * 2 + 20);
-        x.fillStyle = 'rgba(120,130,170,0.35)'; x.fillRect(cx - 60, top - 10, 120, hh * 0.45);
-        const ir = sharp ? 25 : 28, iy = cy + 4, iry = hh * (sharp ? 0.84 : 0.8);
-        const ig = x.createLinearGradient(0, iy - iry, 0, iy + iry); ig.addColorStop(0, css(iris, 0.28)); ig.addColorStop(0.45, css(iris, 0.9)); ig.addColorStop(0.85, css(lighten(iris, 0.35))); ig.addColorStop(1, css(lighten(iris, 0.55)));
-        x.fillStyle = ig; x.beginPath(); x.ellipse(cx + s * 2, iy, ir, iry, 0, 0, 7); x.fill();
-        x.strokeStyle = css(iris, 0.3); x.lineWidth = 3; x.stroke();
-        x.fillStyle = css(iris, 0.18); x.beginPath(); x.ellipse(cx + s * 2, iy - 2, ir * 0.42, iry * 0.5, 0, 0, 7); x.fill();
-        x.fillStyle = rgba(lighten(iris, 0.6), 0.75); x.beginPath(); x.ellipse(cx + s * 2, iy + iry * 0.62, ir * 0.6, iry * 0.18, 0, 0, 7); x.fill();
-        x.fillStyle = '#fff'; x.beginPath(); x.ellipse(cx - 9, iy - iry * 0.42, 9, 12, -0.3, 0, 7); x.fill();
-        x.beginPath(); x.arc(cx + 11, iy + iry * 0.3, 4.5, 0, 7); x.fill();
-        x.restore();
-        // upper lash line (thick, winged), lower lash
-        const lw = fem ? 1 : 0.55; // lash weight
-        x.fillStyle = '#1e1014'; x.beginPath(); x.moveTo(inner[0], inner[1] + 2); x.bezierCurveTo(inner[0], top + (sharp ? 14 : 0), outer[0] - s * 10, top + (sharp ? 2 : -4), outer[0] + s * (fem ? 10 : 3), outer[1] - (fem ? 10 : 4));
-        x.lineTo(outer[0] + s * 2, outer[1] + 4); x.bezierCurveTo(outer[0] - s * 10, top + (sharp ? 12 : 8) + 8 * (1 - lw), inner[0] + s * 4, top + (sharp ? 22 : 10) + 8 * (1 - lw), inner[0] + s * 1, inner[1] + 4); x.fill();
-        if (fem) { x.strokeStyle = '#1e1014'; x.lineWidth = 3; for (let i = 0; i < 2; i++) { const lx = outer[0] - s * (4 + i * 9), ly = top + 6 + i * 2; x.beginPath(); x.moveTo(lx, ly + 6); x.lineTo(lx + s * 8, ly - 6); x.stroke(); } }
-        if (fem) { x.strokeStyle = '#1e1014'; x.lineWidth = 4; x.beginPath(); x.moveTo(outer[0] + s * 6, outer[1] - 8); x.lineTo(outer[0] + s * 14, outer[1] - 16); x.stroke(); }
-        x.lineWidth = 2.5; x.strokeStyle = 'rgba(40,20,24,0.8)'; x.beginPath(); x.moveTo(outer[0] - s * 4, bot - 10); x.quadraticCurveTo(cx + s * 6, bot + 2, cx - s * 12, bot - 2); x.stroke();
-      }
-      x.restore();
-    }
-  });
-}
+// Anime face decal: see hero_face.js (8-cell expression atlas shared per face config, parts.setExpr, auto-blink)
 const tmatCache = new Map();
 function tmat(tex, opts = {}) { // textured material (toon, or glossy metal)
   const key = tex.uuid + JSON.stringify({ ...opts, emap: opts.emap?.uuid });
@@ -2517,83 +2459,164 @@ function headgear(type, color, trim, tier = 1, K, H, mOverride = null, plain = f
 
 // ---------- HAIR ----------
 const HAIRSTYLES = ['spiky', 'long', 'pony', 'twin', 'messy', 'braid', 'bob'];
-function buildHair(K, H, parts, hs, hairM, covered, tieM, capM = hairM) {
+// scalp cap whose hairline follows the head: high on the forehead (bangs fall over the skin there), over the ears, low at the nape
+function capGeo(R, thF, thS, thB, ws = 28, hs = 11) {
+  return cached(`hcap${R},${thF},${thS},${thB},${ws},${hs}`, () => {
+    const g = new THREE.SphereGeometry(R, ws, hs, 0, Math.PI * 2, 0, 1), p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      const phi = uv.getX(i) * Math.PI * 2, v = 1 - uv.getY(i), c = Math.sin(phi); // c = cos(angle from the front)
+      const thM = c > 0 ? thS + (thF - thS) * Math.pow(c, 1.6) : thS + (thB - thS) * Math.pow(-c, 1.1), th = v * thM;
+      let x = -R * Math.cos(phi) * Math.sin(th), y = R * Math.cos(th), z = R * Math.sin(phi) * Math.sin(th);
+      const t = Math.max(0, -y / R); x *= 1 - 0.2 * t * t; z *= z > 0 ? 1 - 0.05 * t : 1 - 0.12 * t; y *= 1 + 0.07 * t; if (y > 0) z *= 1 - 0.04 * (y / R); // headGeo shaping
+      p.setXYZ(i, x, y, z); uv.setY(i, 1 - th / 1.9);
+    }
+    g.computeVertexNormals(); return g;
+  });
+}
+// bang layouts: [root azimuth, tip azimuth offset, tip polar angle (rad from the crown), half width]
+const BANGS = {
+  boy: [[-0.68, -0.16, 1.27, 0.07], [-0.45, -0.12, 1.39, 0.078], [-0.22, 0.1, 1.32, 0.082], [0.0, -0.07, 1.43, 0.085], [0.22, 0.14, 1.3, 0.08], [0.45, 0.1, 1.38, 0.078], [0.68, 0.18, 1.26, 0.07]],
+  girl: [[-0.7, -0.03, 1.42, 0.07], [-0.47, -0.07, 1.35, 0.078], [-0.23, -0.12, 1.42, 0.082], [-0.02, 0.15, 1.31, 0.08], [0.21, 0.1, 1.4, 0.08], [0.45, 0.06, 1.34, 0.078], [0.69, 0.03, 1.43, 0.07]],
+  bob: [-0.72, -0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54, 0.72].map((a, i) => [a, a * 0.04, i % 2 ? 1.36 : 1.4, 0.066]),
+};
+// parts.hairPivots: {bangs, sideL, sideR, back, tails, tips} — secondary-motion pivots (see hairSway). parts.tails stays the swing pivot list.
+function buildHair(K, H, parts, hs, hairM, covered, tieM, capM = hairM, fem = true) {
   const A = (m, geo, p, r, s, no) => K.add(H, m, geo, p, r, s, no);
-  const lock = (pts, r0, r1, flat = 0.55, par = H) => K.add(par, hairM, strandGeo(pts, r0, r1, flat, 7, 9), undefined, undefined, 1, 'thin');
-  const lockN = (pts, r0, r1, flat = 0.55) => K.add(H, hairM, strandGeo(pts, r0, r1, flat, 7, 9), undefined, undefined, 1, true); // bangs: no ink, keeps the face clean
-  // scalp cap hugs the skull (same chin-shaped head, only a hair's thickness larger)
-  if (!covered) A(capM, headGeo(0.303, 0, Math.PI * 2, 0, Math.PI * 0.5, 26, 10), [0, 0.03, -0.012]); // front hairline stays above the eyes
-  A(capM, headGeo(0.298, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, covered ? Math.PI * 0.38 : Math.PI * 0.3, covered ? Math.PI * 0.36 : Math.PI * 0.44, 18, 8), [0, 0.0, -0.008]); // under-layer behind the locks (no skin gaps)
-  // back of the head: two staggered rows of flat locks following the skull, pointed tips at the nape (no smooth dome)
+  const absP = (par) => { let x = 0, y = 0, z = 0; for (let o = par; o && o !== H; o = o.parent) { x += o.position.x; y += o.position.y; z += o.position.z; } return [x, y, z]; }; // pivots are unrotated at build time
+  const rel = (pts, par) => { if (par === H) return pts; const [qx, qy, qz] = absP(par); return pts.map(([x, y, z]) => [+(x - qx).toFixed(4), +(y - qy).toFixed(4), +(z - qz).toFixed(4)]); }; // all lock points are given in head space
+  const lock = (pts, r0, r1, flat = 0.55, par = H, segs = 7, vA = 1, vB = 0.2) => K.add(par, hairM, strandGeo(rel(pts, par), r0, r1, flat, 6, segs, 0, vA, vB), undefined, undefined, 1, 'thin'); // 6-sided: locks are flat lenses
+  const piv = (x, y, z, par = H) => { const p = pivot(x, y, z); par.add(p); return p; };
+  const HP = parts.hairPivots = { bangs: null, sideL: null, sideR: null, back: null, tails: [], tips: [] };
+  // lock split at curve fraction k: the upper part rides `par`, the lower part rides `tipPar` (placed at the split point) for follow-through
+  const split = (pts, r0, r1, flat, k, par, tipPar) => {
+    const cv = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
+    const smp = (t0, t1, n) => { const o = []; for (let i = 0; i <= n; i++) { const v = cv.getPointAt(t0 + (t1 - t0) * i / n); o.push([+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4)]); } return o; };
+    const rr = (t) => r0 + (r1 - r0) * Math.pow(t, 0.9);
+    const k1 = Math.min(1, k + 0.1);
+    lock(smp(0, k1, 3), r0, rr(k1), flat, par, 6, 1, +(1 - 0.8 * k1).toFixed(3));
+    lock(smp(k, 1, 4), rr(k) * 1.06, r1, flat, tipPar, 7, +(1 - 0.8 * k).toFixed(3), 0.2);
+  };
+  const splitPivot = (pts, k, par) => { const v = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))).getPointAt(k), [qx, qy, qz] = absP(par); return piv(v.x - qx, v.y - qy, v.z - qz, par); };
   const P = (th, a, r) => [r * Math.sin(th) * Math.sin(a), r * Math.cos(th), r * Math.sin(th) * Math.cos(a)];
+  const long = hs === 'long' || hs === 'twin' || hs === 'braid' || hs === 'bob', helm = covered === 'helm';
+  // scalp cap + under-layer behind the locks (no skin gaps)
+  if (!helm) A(capM, capGeo(0.303, 1.0, 1.42, 1.72), [0, 0.004, -0.006]);
+  A(capM, headGeo(0.298, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, covered ? Math.PI * 0.38 : Math.PI * 0.3, covered ? Math.PI * 0.36 : Math.PI * 0.44, 18, 8), [0, 0.0, -0.008]);
+  // back of the head: two staggered rows of flat locks following the skull, pointed tips at the nape
   const nape = { spiky: 1.95, messy: 2.0, pony: 1.9, twin: 2.05, long: 2.1, braid: 2.05, bob: 2.15 }[hs] ?? 2.0;
   for (let row = 0; row < 2; row++) {
     const n = row ? 10 : 11, step = row ? 0.3 : 0.28, r0 = 0.305 + row * 0.02;
     for (let i = 0; i < n; i++) {
       const a = Math.PI + (i - (n - 1) / 2) * step, side = Math.abs(i - (n - 1) / 2) / ((n - 1) / 2);
-      const t0 = covered ? 1.05 : row ? 0.55 : 0.75, t1 = (row ? nape - 0.3 : nape + 0.2) - side * 0.35 - (i % 2) * 0.08;
+      const t0 = covered ? 1.05 : row ? 0.55 : 0.75, t1 = (row ? nape - 0.3 : nape + 0.2) - side * 0.35 - (i % 2) * 0.08 - ((i * 5) % 3) * 0.03;
       const kink = (row ? -1 : 1) * (i % 2 ? 0.06 : -0.05);
-      lock([P(t0, a, r0 - 0.01), P((t0 + t1) / 2, a + kink * 0.5, r0), P(t1 - 0.12, a + kink, r0 + 0.004), P(t1, a + kink * 1.6, r0 + 0.035)], row ? 0.11 : 0.12, 0.014, 0.33);
+      lock([P(t0, a, r0 - 0.01), P((t0 + t1) / 2, a + kink * 0.5, r0), P(t1 - 0.12, a + kink, r0 + 0.004), P(t1, a + kink * 1.6, r0 + 0.035)], row ? 0.11 : 0.12, 0.014, 0.33, H, 6);
     }
   }
-  // bangs: swept, layered locks over the forehead (shorter under helmets)
-  const bl = covered ? 0.75 : 1;
-  const bangs = hs === 'messy' || hs === 'spiky' ? [[-0.2, -0.6], [-0.1, 0.25], [0, -0.3], [0.1, 0.35], [0.2, -0.2]] : hs === 'bob' ? [[-0.22, 0.1], [-0.11, 0.05], [0, 0], [0.11, -0.05], [0.22, -0.1]] : [[-0.2, 0.25], [-0.1, 0.15], [0.02, -0.1], [0.12, -0.2], [0.21, -0.3]];
-  bangs.forEach(([bx, sw], i) => {
-    const len = (0.2 + (i % 2) * 0.05) * bl;
-    if (covered) lockN([[bx * 0.8, 0.17, 0.22 - Math.abs(bx) * 0.3], [bx * 0.95, 0.13, 0.3 - Math.abs(bx) * 0.25], [bx + sw * 0.05, 0.06, 0.31 - Math.abs(bx) * 0.25], [bx + sw * 0.1, 0.0, 0.3 - Math.abs(bx) * 0.3]], 0.07, 0.02, 0.45);
-    else lockN([[bx * 0.6, 0.27, 0.08], [bx * 0.95, 0.24, 0.27], [bx + sw * 0.05, 0.24 - len * 0.6, 0.33 - Math.abs(bx) * 0.25], [bx + sw * 0.1, 0.24 - len, 0.31 - Math.abs(bx) * 0.3]], 0.075, 0.02, 0.45);
+  // bangs: pointed locks over the forehead with skin showing between the tips (shorter, fewer under helmets)
+  const bp = HP.bangs = piv(0, 0.27, 0.06);
+  const layout = hs === 'bob' ? BANGS.bob : hs === 'spiky' || hs === 'messy' || (hs === 'pony' && !fem) ? BANGS.boy : BANGS.girl;
+  layout.forEach(([a0, sw, thT, w], i) => {
+    if (helm) { if (Math.abs(a0) > 0.5) return; lock([P(1.06, a0, 0.338), P(1.22, a0 + sw * 0.5, 0.328), P(thT + 0.07, a0 + sw, 0.31)], w * 0.95, 0.01, 0.42, bp, 6); return; } // peeks out under the helmet rim
+    lock([P(0.3, a0 * 0.45, 0.288), P(0.72, a0 + sw * 0.2, 0.332), P(1.04, a0 + sw * 0.55, 0.33), P(thT, a0 + sw, 0.31)], w, 0.01, 0.42, bp, 7);
   });
-  // side locks framing the face
+  if (!helm && hs !== 'bob') // an accent lock crossing over the fringe
+    lock([P(0.4, 0.1, 0.3), P(0.8, fem ? -0.2 : 0.3, 0.342), P(1.1, fem ? -0.36 : 0.44, 0.336), P(fem ? 1.3 : 1.24, fem ? -0.46 : 0.56, 0.316)], 0.06, 0.008, 0.42, bp, 8);
+  // side locks framing the face (sway pivots), plus a lock over each ear
   for (const s of [-1, 1]) {
-    const long = hs === 'long' || hs === 'twin' || hs === 'braid' || hs === 'bob';
-    lock([[s * 0.22, 0.2, 0.12], [s * 0.29, 0.05, 0.16], [s * 0.3, -0.12, 0.15], [s * 0.27, long ? -0.32 : -0.2, 0.13]], 0.07, 0.02, 0.5);
-    if (hs !== 'pony') lock([[s * 0.27, 0.14, -0.02], [s * 0.33, -0.02, 0.0], [s * 0.33, -0.18, -0.02]], 0.08, 0.025, 0.5);
+    const sp = piv(s * 0.24, 0.17, 0.12); if (s < 0) HP.sideL = sp; else HP.sideR = sp;
+    const L = long ? (hs === 'bob' ? -0.27 : -0.4) : hs === 'pony' ? -0.24 : -0.17;
+    lock([[s * 0.22, 0.2, 0.12], [s * 0.29, 0.05, 0.165], [s * 0.305, -0.12, 0.155], [s * 0.285, L * 0.8, 0.14], [s * 0.25, L, 0.15]], 0.07, 0.014, 0.5, sp, 9);
+    if (long || hs === 'pony') lock([[s * 0.17, 0.24, 0.17], [s * 0.25, 0.08, 0.235], [s * 0.27, -0.06, 0.215], [s * 0.255, L * 0.55, 0.2]], 0.045, 0.01, 0.5, sp, 7); // thin front strand
+    if (hs !== 'pony') lock([[s * 0.27, 0.14, -0.02], [s * 0.335, -0.02, 0.0], [s * 0.335, -0.18, -0.02], [s * 0.3, long ? -0.3 : -0.22, -0.03]], 0.08, 0.016, 0.5);
   }
-  const back = (pts, r0, r1, flat = 0.55, par = H) => lock(pts, r0, r1, flat, par);
-  if (hs === 'spiky' && !covered) {
-    // tufts rooted on the scalp, sweeping up and back; tips stay close to the head outline
-    [[0.15, 0.0, 0.5, 0.25], [0.3, 0.9, 0.62, 1.15], [0.3, -0.9, 0.62, -1.15], [0.45, 2.2, 0.95, 2.4], [0.45, -2.2, 0.95, -2.4], [0.5, Math.PI, 1.05, Math.PI], [0.75, 2.75, 1.3, 2.75], [0.75, -2.75, 1.3, -2.75], [0.2, 0.5, 0.35, 0.7]]
-      .forEach(([ta, a0, tb, a1], i) => { const rT = i === 8 ? 0.4 : 0.4 + (i % 3) * 0.02; lock([P(ta, a0, 0.27), P((ta + tb) / 2, (a0 + a1) / 2, 0.33), P(tb, a1, rT)], 0.085, 0.012, 0.55); });
+  if (hs === 'spiky' && !covered) { // tufts rooted on the scalp, sweeping up and back; tips stay close to the head outline
+    [[0.15, 0.0, 0.5, 0.25], [0.3, 0.9, 0.62, 1.15], [0.3, -0.9, 0.62, -1.15], [0.45, 2.2, 0.95, 2.4], [0.45, -2.2, 0.95, -2.4], [0.5, Math.PI, 1.05, Math.PI], [0.75, 2.75, 1.3, 2.75], [0.75, -2.75, 1.3, -2.75], [0.2, 0.5, 0.35, 0.7], [0.22, -0.55, 0.42, -0.75]]
+      .forEach(([ta, a0, tb, a1], i) => { const rT = i >= 8 ? 0.4 : 0.4 + (i % 3) * 0.02; lock([P(ta, a0, 0.27), P((ta + tb) / 2, (a0 + a1) / 2, 0.335), P(tb, a1, rT)], 0.085, 0.01, 0.55); });
   }
   if (hs === 'messy') {
-    const tufts = covered ? [] : [[0.05, 0.3, 0.02, -0.4], [-0.14, 0.28, -0.05, 0.6], [0.18, 0.26, -0.06, -0.8], [0, 0.22, -0.22, 0.2], [-0.2, 0.15, -0.18, 1.2], [0.22, 0.12, -0.18, -1.3]];
-    tufts.forEach(([x, y, z, rz]) => lock([[x * 0.8, y * 0.85, z], [x, y, z], [x - Math.sin(rz) * 0.07, y + 0.04, z - 0.04], [x - Math.sin(rz) * 0.11, y + 0.02, z - 0.08]], 0.075, 0.012, 0.6));
+    const tufts = covered ? [] : [[0.05, 0.3, 0.02, -0.4], [-0.14, 0.28, -0.05, 0.6], [0.18, 0.26, -0.06, -0.8], [0, 0.22, -0.22, 0.2], [-0.2, 0.15, -0.18, 1.2], [0.22, 0.12, -0.18, -1.3], [0.1, 0.2, -0.28, -0.5]];
+    tufts.forEach(([x, y, z, rz]) => lock([[x * 0.8, y * 0.85, z], [x, y, z], [x - Math.sin(rz) * 0.07, y + 0.045, z - 0.04], [x - Math.sin(rz) * 0.12, y + 0.025, z - 0.09]], 0.075, 0.01, 0.6));
   }
-  if (hs === 'long') {
-    for (let i = -3; i <= 3; i++) { const a = i * 0.36; back([[Math.sin(a) * 0.22, 0.2, -Math.cos(a) * 0.22], [Math.sin(a) * 0.32, -0.02, -Math.cos(a) * 0.3], [Math.sin(a) * 0.33, -0.35, -Math.cos(a) * 0.3], [Math.sin(a) * 0.3 + 0.02, -0.72 + Math.abs(i) * 0.05, -Math.cos(a) * 0.26]], 0.12, 0.04, 0.4); }
+  if (hs === 'long') { // upper half hugs the head, lower half on the back pivot (nape) for follow-through
+    const bk = HP.back = piv(0, -0.12, -0.3);
+    for (let i = -3; i <= 3; i++) { const a = i * 0.36, f = Math.abs(i) / 3;
+      split([[Math.sin(a) * 0.22, 0.2, -Math.cos(a) * 0.22], [Math.sin(a) * 0.32, -0.02, -Math.cos(a) * 0.3], [Math.sin(a) * 0.335, -0.35, -Math.cos(a) * 0.3], [Math.sin(a) * (0.31 + f * 0.03) + 0.02, -0.74 + Math.abs(i) * 0.05 - (i % 2) * 0.04, -Math.cos(a) * 0.26]], 0.12, 0.03, 0.4, 0.42, H, bk); }
   }
   if (hs === 'bob') {
-    for (let i = -4; i <= 4; i++) { const a = i * 0.36; back([[Math.sin(a) * 0.24, 0.18, -Math.cos(a) * 0.24], [Math.sin(a) * 0.34, 0.0, -Math.cos(a) * 0.33], [Math.sin(a) * 0.36, -0.15, -Math.cos(a) * 0.34], [Math.sin(a) * 0.31, -0.25, -Math.cos(a) * 0.28]], 0.12, 0.05, 0.35); }
+    for (let i = -4; i <= 4; i++) { const a = i * 0.36; lock([[Math.sin(a) * 0.24, 0.18, -Math.cos(a) * 0.24], [Math.sin(a) * 0.345, 0.0, -Math.cos(a) * 0.335], [Math.sin(a) * 0.36, -0.16, -Math.cos(a) * 0.345], [Math.sin(a) * 0.3, -0.26 - (i % 2) * 0.02, -Math.cos(a) * 0.27]], 0.12, 0.03, 0.35); }
   }
-  // swinging tails live in their own pivots (secondary motion in animate)
-  const tails = [];
-  const tail = (x, y, z) => { const p = pivot(x, y, z); H.add(p); tails.push(p); return p; };
+  // swinging tails live in their own pivots (parts.tails: swung by the locomotion code); their lower halves ride tip pivots
+  const tails = HP.tails;
+  const tail = (x, y, z) => { const p = piv(x, y, z); tails.push(p); return p; };
   if (hs === 'pony') {
-    const p = tail(0, covered ? 0.02 : 0.12, -0.3);
-    back([[0, 0, 0], [0, 0.06, -0.12], [0, -0.15, -0.2], [0.02, -0.45, -0.16], [0.04, -0.7, -0.1]], 0.1, 0.03, 0.8, p);
-    back([[0, 0, 0], [0.04, 0.03, -0.1], [0.07, -0.2, -0.14], [0.08, -0.5, -0.06]], 0.07, 0.02, 0.8, p);
+    const p = tail(0, covered ? 0.02 : 0.12, -0.3), o = p.position, W = (pts) => pts.map(([x, y, z]) => [x + o.x, y + o.y, z + o.z]);
+    const main = W([[0, 0, 0], [0, 0.06, -0.12], [0, -0.15, -0.2], [0.02, -0.45, -0.16], [0.04, -0.72, -0.1]]);
+    const tp = splitPivot(main, 0.45, p); HP.tips.push(tp);
+    split(main, 0.1, 0.025, 0.8, 0.45, p, tp);
+    split(W([[0, 0, 0], [0.05, 0.03, -0.1], [0.08, -0.2, -0.15], [0.09, -0.5, -0.07]]), 0.07, 0.018, 0.8, 0.5, p, tp);
+    split(W([[0, 0, 0], [-0.05, 0.04, -0.1], [-0.08, -0.22, -0.16], [-0.05, -0.58, -0.11]]), 0.068, 0.018, 0.8, 0.48, p, tp);
     K.add(p, tieM, C.tor(0.055, 0.022, 5, 12), [0, 0, -0.02], [0.3, 0, 0]);
   }
-  if (hs === 'twin') { // both tails share one swinging pivot (fewer draw calls)
+  if (hs === 'twin') { // both tails share one swinging pivot (fewer bones); each lower half has its own tip pivot
     const p = tail(0, covered ? 0.02 : 0.14, -0.1);
     for (const s of [-1, 1]) {
-      const o = (pts) => pts.map(([x, y, z]) => [x + s * 0.27, y, z]);
-      back(o([[0, 0, 0], [s * 0.1, 0.02, -0.04], [s * 0.18, -0.2, -0.06], [s * 0.16, -0.5, -0.02], [s * 0.1, -0.78, 0.0]]), 0.1, 0.03, 0.75, p);
-      back(o([[0, 0, 0], [s * 0.08, -0.02, -0.07], [s * 0.12, -0.3, -0.1], [s * 0.08, -0.6, -0.08]]), 0.07, 0.02, 0.75, p);
+      const o = (pts) => pts.map(([x, y, z]) => [x + s * 0.27 + p.position.x, y + p.position.y, z + p.position.z]);
+      const main = o([[0, 0, 0], [s * 0.1, 0.02, -0.04], [s * 0.18, -0.2, -0.06], [s * 0.16, -0.5, -0.02], [s * 0.1, -0.8, 0.0]]);
+      const tp = splitPivot(main, 0.42, p); HP.tips.push(tp);
+      split(main, 0.1, 0.025, 0.75, 0.42, p, tp);
+      split(o([[0, 0, 0], [s * 0.08, -0.02, -0.07], [s * 0.13, -0.3, -0.1], [s * 0.09, -0.62, -0.08]]), 0.07, 0.018, 0.75, 0.45, p, tp);
+      split(o([[0, 0, 0], [s * 0.06, 0.0, 0.03], [s * 0.14, -0.26, 0.03], [s * 0.13, -0.56, 0.05]]), 0.06, 0.016, 0.75, 0.45, p, tp);
       K.add(p, tieM, C.sph(0.05, 10, 8), [s * 0.29, 0, 0]);
       for (const r of [-1, 1]) K.add(p, tieM, C.cone(0.06, 0.13, 4), [s * 0.29, 0.02, r * 0.07], [r * Math.PI / 2, 0, 0], [1, 1, 0.4]);
     }
   }
   if (hs === 'braid') {
-    for (let i = -2; i <= 2; i++) { const a = i * 0.4; back([[Math.sin(a) * 0.22, 0.18, -Math.cos(a) * 0.22], [Math.sin(a) * 0.32, -0.02, -Math.cos(a) * 0.3], [Math.sin(a) * 0.3, -0.24, -Math.cos(a) * 0.28]], 0.11, 0.05, 0.4); }
-    const p = tail(0, -0.18, -0.28);
-    for (let i = 0; i < 7; i++) K.add(p, hairM, C.sph(0.07 - i * 0.004, 10, 8), [(i % 2 ? 0.025 : -0.025), -i * 0.085, -0.02 * i], [0, 0, (i % 2 ? 0.5 : -0.5)], [1, 1.25, 0.85]);
-    K.add(p, tieM, C.tor(0.04, 0.016, 5, 10), [0, -0.62, -0.13], [Math.PI / 2, 0, 0]);
-    back([[0, -0.64, -0.13], [0.01, -0.74, -0.14], [0, -0.82, -0.13]], 0.05, 0.015, 0.8, p);
+    for (let i = -2; i <= 2; i++) { const a = i * 0.4; lock([[Math.sin(a) * 0.22, 0.18, -Math.cos(a) * 0.22], [Math.sin(a) * 0.32, -0.02, -Math.cos(a) * 0.3], [Math.sin(a) * 0.3, -0.24, -Math.cos(a) * 0.28]], 0.11, 0.05, 0.4); }
+    const p = tail(0, -0.18, -0.28), tp = piv(0.0, -0.32, -0.07, p); HP.tips.push(tp);
+    for (let i = 0; i < 7; i++) { const pos = [(i % 2 ? 0.025 : -0.025), -i * 0.085, -0.02 * i], par = i < 4 ? p : tp, q = par === p ? [0, 0, 0] : [0, -0.32, -0.07];
+      K.add(par, hairM, C.sph(0.07 - i * 0.004, 10, 8), [pos[0] - q[0], pos[1] - q[1], pos[2] - q[2]], [0, 0, (i % 2 ? 0.5 : -0.5)], [1, 1.25, 0.85]); }
+    K.add(tp, tieM, C.tor(0.04, 0.016, 5, 10), [0, -0.3, -0.06], [Math.PI / 2, 0, 0]);
+    lock([[0, -0.32, -0.06], [0.015, -0.42, -0.07], [-0.01, -0.52, -0.06]].map(([x, y, z]) => [x, y - 0.5, z - 0.35]), 0.05, 0.012, 0.8, tp, 6);
   }
-  if (!covered && hs !== 'spiky') lock([[0.0, 0.3, 0.02], [0.02, 0.38, 0.0], [0.08, 0.43, 0.04], [0.12, 0.4, 0.09]], 0.025, 0.008, 0.8); // ahoge
+  // ahoge / crown detail per style
+  if (!covered) {
+    if (hs === 'long' || hs === 'twin' || hs === 'bob' || hs === 'braid') lock([[0.0, 0.3, 0.02], [0.02, 0.385, 0.0], [0.08, 0.435, 0.04], [0.13, 0.405, 0.095]], 0.025, 0.006, 0.8);
+    else if (hs === 'messy') { lock([[0.02, 0.3, -0.02], [0.04, 0.38, -0.04], [0.1, 0.41, -0.02]], 0.03, 0.006, 0.8); lock([[-0.02, 0.3, -0.04], [-0.05, 0.37, -0.07], [-0.11, 0.38, -0.05]], 0.026, 0.006, 0.8); }
+  }
   parts.tails = tails;
+}
+// Hair secondary motion (allocation-free). Springs on the bangs / side locks / back hair / tail tips, excited by speed, acceleration,
+// turning and head motion. A movement system can take over by setting parts.hairExternal = true and posing parts.hairPivots itself.
+const HAIR_CH = 6; // per channel: angle x, vel x, angle z, vel z, + 2 spare
+function hairSway(group, parts, st, t, dt, v) {
+  const HP = parts.hairPivots; if (!HP || parts.hairExternal) return;
+  const list = HP.list || (HP.list = [[HP.bangs, 0], [HP.sideL, 1], [HP.sideR, 1], [HP.back, 2], ...HP.tips.map((p) => [p, 3])].filter((e) => e[0]));
+  const S = HP.S || (HP.S = new Float32Array(list.length * HAIR_CH + 8)), o = list.length * HAIR_CH;
+  const hr = parts.head.rotation, yaw = group.rotation.y + (parts.chest ? parts.chest.rotation.y : 0) + hr.y, pit = hr.x + (parts.body ? 0 : 0);
+  if (dt <= 0 || dt > 0.2 || !S[o + 3]) { S[o] = yaw; S[o + 1] = pit; S[o + 3] = 1; if (dt <= 0) return; }
+  let dy = yaw - S[o]; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2; S[o] = yaw;
+  const yawV = Math.max(-12, Math.min(12, dy / dt)), pitV = Math.max(-12, Math.min(12, (pit - S[o + 1]) / dt)); S[o + 1] = pit;
+  const cv = Math.min(1, v / 7), acc = Math.max(-14, Math.min(14, parts.acc || 0)), hit = st.hit || 0;
+  // tail swing velocity (tips counter-lag their tail)
+  let tailV = 0; if (HP.tails[0]) { const tr = HP.tails[0].rotation.x; tailV = Math.max(-10, Math.min(10, (tr - (S[o + 4] || tr)) / dt)); S[o + 4] = tr; }
+  const n = Math.min(4, Math.max(1, Math.ceil(dt / 0.017))), h = dt / n;
+  for (let i = 0; i < list.length; i++) {
+    const [p, kind] = list[i], j = i * HAIR_CH;
+    // kind: 0 bangs (stiff, tiny), 1 side locks, 2 back hair, 3 tail tips
+    const k = kind === 0 ? 220 : kind === 1 ? 90 : kind === 2 ? 60 : 70, d = kind === 0 ? 18 : kind === 1 ? 9 : kind === 2 ? 7 : 7;
+    const amp = kind === 0 ? 0.12 : kind === 1 ? 0.6 : 1;
+    const side = kind === 1 ? (p === HP.sideL ? -1 : 1) : 0;
+    const tx = amp * (cv * (kind === 3 ? 0.25 : 0.32) + acc * 0.012 + hit * 0.25) + Math.sin(t * 1.3 + i * 1.7) * 0.015 * amp;
+    const tz = amp * (yawV * 0.035 + Math.sin(t * 1.1 + i * 2.3) * 0.02) + side * cv * 0.05;
+    for (let s = 0; s < n; s++) {
+      S[j + 1] += (k * (tx - S[j]) - d * S[j + 1] - amp * pitV * 6 - (kind === 3 ? tailV * 5 : 0)) * h; S[j] += S[j + 1] * h;
+      S[j + 3] += (k * (tz - S[j + 2]) - d * S[j + 3]) * h; S[j + 2] += S[j + 3] * h;
+    }
+    const lx = kind === 2 ? [-0.05, 0.6] : kind === 1 ? [-0.25, 0.4] : kind === 0 ? [-0.06, 0.08] : [-0.5, 0.7];
+    S[j] = Math.max(lx[0], Math.min(lx[1], S[j])); S[j + 2] = Math.max(-0.4, Math.min(0.4, S[j + 2]));
+    p.rotation.x = S[j]; p.rotation.z = kind === 1 ? Math.max(side < 0 ? -0.08 : -0.3, Math.min(side < 0 ? 0.3 : 0.08, S[j + 2])) : S[j + 2];
+  }
 }
 
 // ---------- NPC roles (derived from look fields so each townsperson reads differently) ----------
@@ -3346,18 +3369,18 @@ export function buildHumanoid(look) {
     const irisC = look.eyes ?? [0x2a6ad8, 0x2fa84a, 0xc0482a, 0x8a3ad8, 0xd0a020, 0x20a8b0][seed % 6];
     const eyeShape = role === 'elder' ? 'soft' : heavy || style === 'archer' ? ['sharp', 'round', 'cat'][seed % 3] : ['round', 'soft', 'round', 'cat'][seed % 4];
     const mouth = role === 'elder' || role === 'guard' || role === 'quartermaster' ? 'flat' : ['smile', 'open', 'cat', 'smile', 'flat'][seed % 5];
-    const ftex = faceTex(irisC, look.hair ?? 0x4a3020, eyeShape, mouth, fem, lum(skinC) < 0.5, promo >= 1 && fighter && promo === 1 ? 1 : promo === 2 && style === 'mage' ? 2 : 0).clone();
-    ftex.repeat.set(1, 0.25); ftex.offset.set(0, 0.75); ftex.needsUpdate = true;
-    const fm = new THREE.MeshToonMaterial({ map: ftex, gradientMap: toonRamp, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    const face = new THREE.Mesh(headGeo(0.293, Math.PI / 2 - FACE.L / 2, FACE.L, FACE.th0, FACE.thL, 20, 16, chin), fm);
-    face.userData.noOutline = true; face.renderOrder = 1; H.add(face); parts.face = ftex;
+    const atlas = faceAtlas({ iris: irisC, brow: look.hair ?? 0x4a3020, eye: eyeShape, mouth, fem, skin: skinC, warpaint: promo >= 1 && fighter && promo === 1 ? 1 : promo === 2 && style === 'mage' ? 2 : 0 });
+    const fm = faceMaterial(atlas, toonRamp), ftex = fm.map;
+    const face = new THREE.Mesh(headGeo(0.293, Math.PI / 2 - FACE.L / 2, FACE.L, FACE.th0, FACE.thL, 22, 18, chin), fm);
+    face.userData.noOutline = true; face.renderOrder = 1; H.add(face); parts.face = ftex; initFace(parts, ftex, seed);
     const hairC = look.hair ?? 0x4a3020;
     const hairM = tmat(hairTex(hairC));
     let hs = role === 'honor' ? 'spiky' : look.hairStyle ?? (fem ? ['long', 'twin', 'pony', 'braid', 'bob'] : ['spiky', 'messy', 'pony', 'spiky'])[seed % (fem ? 5 : 4)];
     if (npc && role) hs = { elder: 'long', smith: 'messy', quartermaster: 'messy', healer: 'braid', jeweler: 'twin', chronicler: 'long', honor: 'spiky', keeper: 'bob', traveler: 'long', farmer: 'messy', ranger: 'pony', seer: 'long' }[role] || (role === 'guard' ? ['spiky', 'messy', 'pony'][seed % 3] : HAIRSTYLES[(Math.abs((look.hair ?? 0) ^ (topC >> 3)) + seed) % HAIRSTYLES.length]);
-    const covered = !!((look.head && !(look.gear && !look.gear.helmet)) || look.hood || look.hat);
+    const helmT = look.head && !(look.gear && !look.gear.helmet) && !(gm && HELM.m === 'base') ? look.head : null; // hair under headgear: 'helm' (helmets/coifs: short bangs, no cap) | 'open' (hoods/hats: full fringe, no tall tufts)
+    const covered = helmT && helmT !== 'hood' && helmT !== 'hat' ? 'helm' : helmT || look.hood || look.hat ? 'open' : false;
     const tieM = mat(tier >= 2 ? trimC : [0xd02a2a, 0xffffff, 0x2a6ad8, 0xffc0d8][seed % 4]);
-    buildHair(K, H, parts, HAIRSTYLES.includes(hs) ? hs : 'spiky', hairM, covered, tieM, tmat(hairCapTex(hairC)));
+    buildHair(K, H, parts, HAIRSTYLES.includes(hs) ? hs : 'spiky', hairM, covered, tieM, tmat(hairCapTex(hairC)), fem);
     if (look.beard) { // full beard from sideburns along the jaw, moustache, longer for elders
       const L = role === 'elder' ? 0.78 : 0.52;
       for (const s of [-1, 1]) {
@@ -3546,6 +3569,10 @@ export function buildHumanoid(look) {
       return 0;
     };
   }
+  if (parts.head && !look.monster) { // head + hair budget (debug stat): visible tris and ink-hull tris of everything rigged to the head
+    let tv = 0, th = 0; for (const bk of K.b.values()) { let p = bk.parent; while (p && p !== parts.head) p = p.parent; if (p !== parts.head) continue;
+      for (const [g] of bk.list) { const n = (g.index ? g.index.count : g.attributes.position.count) / 3; tv += n; if (bk.no !== true) th += n; } for (const [g] of bk.smalls) tv += (g.index ? g.index.count : g.attributes.position.count) / 3; }
+    parts.headTris = [tv, th]; }
   if (!look.monster) { // heroes, rivals, NPCs: rigid-skinned merged meshes (a handful of draw calls)
     const sk = K.bakeSkinned(body, !!look.outline);
     detail = sk.hull ? [sk.hull] : []; parts.skinned = sk;
@@ -3850,10 +3877,8 @@ export function animate(group, st) {
   if (parts.ribbon) { const cv = Math.min(1, v / 6); parts.ribbon.rotation.x = cv * (1.0 + Math.sin(t * 12) * 0.12) + (1 - cv) * (0.05 + Math.sin(t * 1.6) * 0.06); parts.ribbon.rotation.z = Math.sin(t * 2.1) * 0.1; }
   if (parts.scarf) { const cv = Math.min(1, v / 6); parts.scarf.rotation.x = cv * (0.9 + Math.sin(t * 13) * 0.15) + (1 - cv) * (0.1 + Math.sin(t * 1.7) * 0.08); parts.scarf.rotation.z = Math.sin(t * 2.3) * 0.12; }
   if (parts.halo) { parts.halo.rotation.z = t * 0.4; parts.halo.position.y = (parts.halo.userData.y0 ??= parts.halo.position.y) + Math.sin(t * 1.6) * 0.03; }
-  if (parts.face) { // rows: 0.75 open, 0.5 blink, 0.25 angry (attacking), 0 hurt
-    const b = (t * 0.83 + parts.seed * 1.9) % 4.2;
-    parts.face.offset.y = st.dead || st.hit > 0.25 ? 0 : st.atk > 0.12 && st.atk < 0.85 ? 0.25 : b < 0.13 || (b > 0.3 && b < 0.4 && parts.seed > 6) ? 0.5 : 0.75;
-  }
+  if (parts.faceS) faceUpdate(parts, st, t); // expressions + auto-blink (hero_face.js)
+  if (parts.hairPivots) hairSway(group, parts, st, t, dt, v); // hair secondary motion
   if (st.dead) {
     if (hero) { // knocked onto the back: stagger, topple with arms flung out, settle with a small bounce
       const d = (parts.deadT = (parts.deadT || 0) + 1);

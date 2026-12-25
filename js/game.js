@@ -1432,7 +1432,7 @@ function giveLoot(it, src = lootSrc) {
   if (ok) {
     const c = it.type === 'gear' ? (it.unique && it.rarity === 'green' ? '#ffd86a' : D.RARITY[it.rarity].color) : '#e6e1d6'; // green uniques: gold name
     G.log(`Looted <b style="color:${c}">${itemIconHtml(it, itemIcon(it), 'gi')} ${itemName(it)}</b>${it.qty > 1 ? ' ×' + it.qty : ''}`);
-    if (it.rarity === 'blue' || it.rarity === 'orange' || (it.unique && it.rarity === 'green')) { const col = it.unique && it.rarity === 'green' ? '#ffd86a' : D.RARITY[it.rarity].color; G.toast(`<span style="color:${col}">★ ${itemName(it)} ★</span>`, true); pillar(G.p.pos, parseInt(col.slice(1), 16)); }
+    if (it.rarity === 'blue' || it.rarity === 'orange' || (it.unique && it.rarity === 'green')) { const col = it.unique && it.rarity === 'green' ? '#ffd86a' : D.RARITY[it.rarity].color; G.toast(`<span style="color:${col}">★ ${itemName(it)} ★</span>`, true); pillar(G.p.pos, parseInt(col.slice(1), 16)); G.p?.mesh?.userData?.parts?.setExpr?.('happy', 2); }
   }
   if (it.type === 'gear') track('drop', { rarity: it.rarity, slot: it.slot, ...(it.slot === 'weapon' ? { wtype: wtypeOf(it) } : {}), name: itemName(it), set: it.set || it.jset, jewel: !!it.unique, boss: src?.boss ? src.key : undefined, src: lootSrcTag(src), dung: G.Z?.kind === 'dungeon' || undefined, lvl: it.lvl, zone: G.s.zone, bag: ok ? undefined : 'lost' });
   else if (it.type === 'cons' && TRACK_CONS.has(it.key)) track('loot_cons', { key: it.key, qty: it.qty || 1, src: lootSrcTag(src), lvl: src?.lvl, bag: ok ? undefined : 'lost' });
@@ -1539,6 +1539,7 @@ function levelCheck() {
   if (leveled && G.p) {
     G.recalc(); G.p.hp = G.p.maxHp; G.p.mp = G.p.maxMp;
     pillar(G.p.pos, 0xffd84a, 8); burst(G.p.pos, 0xffd84a, 24, 7, 1);
+    G.p.mesh?.userData?.parts?.setExpr?.('happy', 2.5); // hero face: level-up joy
     const newSk = D.SKILL_TREES[s.cls].filter((k) => k.reqLvl === s.level && (!k.promo || (s.promo || 0) >= k.promo) && (!k.path || k.path === s.promoPath2));
     G.toast(`Level ${s.level}!<br><span style="font-size:14px">+${D.STAT_POINTS_PER_LEVEL} stat points · +${D.SKILL_BONUS_LEVELS.includes(s.level) ? 2 : 1} skill point${D.SKILL_BONUS_LEVELS.includes(s.level) ? 's' : ''}</span>${newSk.length ? `<br><span style="font-size:14px">New skill${newSk.length > 1 ? 's' : ''} available: ${newSk.map((k) => `${k.icon} ${k.name}`).join(', ')}</span>` : ''}${s.level === D.LEVEL_CAP ? '<br><span style="font-size:14px">Level cap reached!</span>' : ''}`, true);
     G.ents.forEach((e) => { if (e.kind === 'mob') mobPlate(e); });
