@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 
 // canvas space = sphere angles: x = azimuth (rad, 0 = straight ahead), y = polar angle from the crown (rad)
-export const FACE = { K: 232, CW: 320, CH: 320, PAD: 6, COLS: 2, ROWS: 4, th0: 0.96 };
+export const FACE = { K: 232, CW: 320, CH: 320, PAD: 24, COLS: 1, ROWS: 8, th0: 0.96 };
 FACE.L = FACE.CW / FACE.K; FACE.thL = FACE.CH / FACE.K;
 FACE.TW = FACE.COLS * (FACE.CW + 2 * FACE.PAD); FACE.TH = FACE.ROWS * (FACE.CH + 2 * FACE.PAD);
 export const EXPRS = ['neutral', 'half', 'blink', 'hit', 'cast', 'attack', 'dead', 'happy'];
@@ -47,6 +47,9 @@ export function faceMaterial(atlas, toonRamp) {
   setCell(tex, 0);
   return m;
 }
+const cellY = (i) => 1 - (Math.floor(i / FACE.COLS) * (FACE.CH + 2 * FACE.PAD) + FACE.PAD + FACE.CH) / FACE.TH;
+// expression -> texture offset.y (single-column atlas: offset.x is constant), for animation code that picks rows itself
+export const FACE_ROWS = Object.freeze({ idle: cellY(0), neutral: cellY(0), half: cellY(1), blink: cellY(2), hit: cellY(3), cast: cellY(4), attack: cellY(5), dead: cellY(6), happy: cellY(7) });
 function setCell(tex, i) {
   const col = i % FACE.COLS, row = Math.floor(i / FACE.COLS);
   tex.offset.set((col * (FACE.CW + 2 * FACE.PAD) + FACE.PAD) / FACE.TW, 1 - (row * (FACE.CH + 2 * FACE.PAD) + FACE.PAD + FACE.CH) / FACE.TH);
@@ -55,17 +58,19 @@ function setCell(tex, i) {
 export function initFace(parts, tex, seed = 0) {
   const F = parts.faceS = { tex, cur: -1, expr: 'neutral', until: 0, req: null, reqHold: 0, next: -1, lastT: -1, blinkAt: -9, seed: (Math.abs(seed * 7919) % 997) / 997 };
   parts.setExpr = (name, hold) => { if (!(name in CELL)) return; F.req = name; F.reqHold = hold ?? HOLD[name]; };
-  parts.exprNames = EXPRS;
+  parts.exprNames = EXPRS; parts.faceRows = FACE_ROWS;
   setFaceCell(F, 0);
 }
-function setFaceCell(F, i) { if (F.cur !== i) { F.cur = i; setCell(F.tex, i); } }
+function setFaceCell(F, i) { F.cur = i; setCell(F.tex, i); } // set every frame (cheap) so nothing else can leave a stale row
 // st: animate() state. Game-state expressions (dead > hit > attack/cast) override hook-set ones; blink runs underneath.
 export function faceUpdate(parts, st, t) {
   const F = parts.faceS; if (!F) return;
   if (t < F.lastT || t - F.lastT > 8 || F.next < 0) { F.next = t + 1.6 + F.seed * 2.5; if (F.until !== Infinity) F.until = 0; } // new/jumped clock (portraits, viewers): no blink straight away
   F.lastT = t;
   if (F.req) { F.expr = F.req; F.until = t + F.reqHold; F.req = null; }
-  let e = st.dead ? 'dead' : st.hit > 0.25 ? 'hit' : st.atk > 0.12 && st.atk < 0.85 ? (st.cast ? 'cast' : 'attack') : null;
+  // parts.expr (set per frame by the movement code: 'dead'|'hit'|'cast'|'attack'|'blink'|null) wins; else derive from st
+  const pe = parts.expr === 'idle' ? 'neutral' : parts.expr;
+  let e = pe && pe in CELL ? pe : st.dead ? 'dead' : st.hit > 0.25 ? 'hit' : st.atk > 0.12 && st.atk < 0.85 ? (st.cast ? 'cast' : 'attack') : null;
   if (!e && F.until > t) e = F.expr;
   if (!e || e === 'neutral' || e === 'cast') { // auto-blink: half -> closed -> half over ~0.16 s, every 3-6 s, sometimes twice
     if (t >= F.next) { F.blinkAt = t; F.seed = (F.seed * 9301 + 0.4927) % 1; F.next = t + 3 + F.seed * 3; if (F.seed < 0.18) F.next = t + 0.32; }

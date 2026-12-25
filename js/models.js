@@ -2607,13 +2607,13 @@ function hairSway(group, parts, st, t, dt, v) {
     const k = kind === 0 ? 220 : kind === 1 ? 90 : kind === 2 ? 60 : 70, d = kind === 0 ? 18 : kind === 1 ? 9 : kind === 2 ? 7 : 7;
     const amp = kind === 0 ? 0.12 : kind === 1 ? 0.6 : 1;
     const side = kind === 1 ? (p === HP.sideL ? -1 : 1) : 0;
-    const tx = amp * (cv * (kind === 3 ? 0.25 : 0.32) + acc * 0.012 + hit * 0.25) + Math.sin(t * 1.3 + i * 1.7) * 0.015 * amp;
+    const tx = amp * (cv * (kind === 3 ? 0.12 : 0.32) + acc * 0.012 + hit * 0.25) + Math.sin(t * 1.3 + i * 1.7) * 0.015 * amp;
     const tz = amp * (yawV * 0.035 + Math.sin(t * 1.1 + i * 2.3) * 0.02) + side * cv * 0.05;
     for (let s = 0; s < n; s++) {
       S[j + 1] += (k * (tx - S[j]) - d * S[j + 1] - amp * pitV * 6 - (kind === 3 ? tailV * 5 : 0)) * h; S[j] += S[j + 1] * h;
       S[j + 3] += (k * (tz - S[j + 2]) - d * S[j + 3]) * h; S[j + 2] += S[j + 3] * h;
     }
-    const lx = kind === 2 ? [-0.05, 0.6] : kind === 1 ? [-0.25, 0.4] : kind === 0 ? [-0.06, 0.08] : [-0.5, 0.7];
+    const lx = kind === 2 ? [-0.05, 0.6] : kind === 1 ? [-0.25, 0.4] : kind === 0 ? [-0.06, 0.08] : [-0.35, 0.4];
     S[j] = Math.max(lx[0], Math.min(lx[1], S[j])); S[j + 2] = Math.max(-0.4, Math.min(0.4, S[j + 2]));
     p.rotation.x = S[j]; p.rotation.z = kind === 1 ? Math.max(side < 0 ? -0.08 : -0.3, Math.min(side < 0 ? 0.3 : 0.08, S[j + 2])) : S[j + 2];
   }
