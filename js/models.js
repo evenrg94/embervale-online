@@ -2561,7 +2561,9 @@ function buildHair(K, H, parts, hs, hairM, covered, tieM, capM = hairM, fem = tr
   const bp = HP.bangs = piv(0, 0.27, 0.06);
   const layout = hs === 'bob' ? BANGS.bob : hs === 'spiky' || hs === 'messy' || (hs === 'pony' && !fem) ? BANGS.boy : BANGS.girl;
   layout.forEach(([a0, sw, thT, w], i) => {
-    if (helm) { if (Math.abs(a0) > 0.5) return; lock([P(1.06, a0, 0.338), P(1.22, a0 + sw * 0.5, 0.328), P(thT + 0.07, a0 + sw, 0.31)], w * 0.95, 0.01, 0.42, bp, 6); return; } // peeks out under the helmet rim
+    if (helm) { // short fringe tucked inside the helmet rim: close to the skin, no ink hull (it would poke through the band), mid/tip colour of the hair gradient
+      if (Math.abs(a0) > 0.72) return;
+      K.add(bp, hairM, strandGeo(rel([P(1.08, a0 * 0.95, 0.318), P(1.26, a0 + sw * 0.5, 0.316), P(Math.max(thT + 0.15, 1.47) + (i % 2) * 0.04, a0 + sw, 0.305)], bp), w * 1.05, 0.012, 0.4, 6, 6, 0, 0.62, 0.2), undefined, undefined, 1, true); return; }
     lock([P(0.3, a0 * 0.45, 0.288), P(0.72, a0 + sw * 0.2, 0.332), P(1.04, a0 + sw * 0.55, 0.33), P(thT, a0 + sw, 0.31)], w, 0.01, 0.42, bp, 7);
   });
   if (!helm && hs !== 'bob') // an accent lock crossing over the fringe
