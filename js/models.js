@@ -3253,7 +3253,7 @@ export function buildHumanoid(look) {
       if (cl) { mantle(Pc); ringOf(7, Math.PI * 0.55, Math.PI * 1.45, (a, i) => A(chest, Gl, strandGeo([[0, 0, 0], [Math.sin(a) * 0.05, 0.1, Math.cos(a) * 0.04], [0, 0.2 + (i % 2) * 0.08, 0], [Math.sin(a) * -0.02, 0.3 + (i % 2) * 0.1, 0.02]], 0.06, 0.008, 0.45, 5, 7), [Math.sin(a) * 0.4, 1.7, Math.cos(a) * 0.36 - 0.04], [0, 0, -Math.sin(a) * 0.4], [1.5, 2.0, 1.5], true)); }
       else A(chest, P, lathe([[0.19, 1.6], [0.27, 1.62], [0.28, 1.71], [0.19, 1.75]], 20));
       ringOf(7, -1.15, 1.15, (a, i) => A(chest, Ac, C.cone(0.024, 0.1 + (3 - Math.abs(i - 3)) * 0.025, 6), [Math.sin(a) * 0.22, 1.7, Math.cos(a) * 0.19], [-0.3 * Math.cos(a), 0, 0.3 * Math.sin(a)])); // ash crown collar
-      A(chest, Ac, C.tor(0.07, 0.016, 5, 16), [0, 1.39, Z + 0.03]); A(chest, Gl, flameGeo(), [0, 1.37, Z + 0.045], [0, 0, 0], [1.05, 1.05, 1]);
+      A(chest, Ac, C.tor(0.07, 0.016, 5, 16), [0, 1.39, Z + 0.03]); A(chest, Gl, flameGeo(), [0, 1.37, Z + 0.045], [0, 0, 0], [0.75, 0.75, 1]);
       if (archer) { const vs = pivot(0.06, 1.66, -0.15); chest.add(vs); parts.scarf = vs; const vm = mat(TH.ribbon); A(chest, vm, C.tor(0.15, 0.07, 8, 20), [0, 1.68, 0.01], [Math.PI / 2 + 0.15, 0, 0], [1.05, 1.1, 0.8]); for (const k of [0, 1]) A(vs, vm, strandGeo([[0, 0, 0], [0.04 - k * 0.06, -0.1, -0.08], [0.1 - k * 0.12, -0.32, -0.14], [0.14 - k * 0.14, -0.62 + k * 0.12, -0.12]], 0.06, 0.012, 0.3, 6, 8)); }
     }
   };
@@ -3510,7 +3510,7 @@ export function buildHumanoid(look) {
       A(arm, otGold, C.sph(0.07, 10, 8), [0, -0.31, 0.02]); A(fore, sleeveM, C.sph(0.082, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), [0, 0.0, -0.03], [-Math.PI / 2 - 0.4, 0, 0], [1, 0.9, 1]);
       A(fore, sleeveM, lathe([[0.066, -0.27], [0.085, -0.22], [0.084, -0.08], [0.076, -0.02]], 14)); A(fore, otGold, C.tor(0.083, 0.011, 4, 14), [0, -0.23, 0], [Math.PI / 2, 0, 0]);
     }
-    if (sleeveKind === 'leather' || (archer && TOP.m !== 'base')) { A(fore, TOP.lv >= 3 ? tPlate : tmat(leatherTex(darken(topLeatherC, 0.75), Math.max(0, TOP.lv - 1))), lathe([[0.062, -0.28], [0.072, -0.22], [0.08, -0.1], [0.075, -0.06]], 14)); if (TOP.lv >= 2) A(fore, otGold, C.tor(0.076, 0.009, 4, 14), [0, -0.12, 0], [Math.PI / 2, 0, 0]); }
+    if (sleeveKind === 'leather' || (archer && TOP.m !== 'base')) { A(fore, TOP.lv >= 3 ? (TH ? TM.P : tPlate) : tmat(leatherTex(darken(topLeatherC, 0.75), Math.max(0, TOP.lv - 1))), lathe([[0.062, -0.28], [0.072, -0.22], [0.08, -0.1], [0.075, -0.06]], 14)); if (TOP.lv >= 2) A(fore, otGold, C.tor(0.076, 0.009, 4, 14), [0, -0.12, 0], [Math.PI / 2, 0, 0]); }
     if (parts.wraps) for (const y of [-0.22, -0.27]) A(fore, mat(0xd8c8a8), C.tor(0.058, 0.011, 4, 12), [0, y, 0], [Math.PI / 2 + s * 0.2, 0, 0]);
     if (style === 'cleric' && TOP.lv >= 2) A(fore, otGold, C.tor(0.06, 0.011, 4, 14), [0, -0.27, 0], [Math.PI / 2, 0, 0]);
     // hand: palm + fused fingers (mitten) on a knuckle pivot + thumb pivot, so parts.setHandPose can curl them (grip / fist / open)
